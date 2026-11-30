@@ -242,6 +242,7 @@ pub fn ratify_optional_unwrap(source: &str, module: &str) -> RatificationReport 
     let off = PlainDrillConfig::default();
     let on = PlainDrillConfig {
         unwrap_optional_annotation: true,
+        ..PlainDrillConfig::default()
     };
 
     let (graph_off, residuals_off) = extract_plain_from_source_with_config(source, module, off);
