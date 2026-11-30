@@ -87,6 +87,13 @@ pub enum PlainResidualReason {
     /// (`Generic[T]`, a call, …) — the inherits edge is dropped. `detail`
     /// is the base expression's kind tag.
     UnresolvedBase,
+    /// A Django relation field (`ForeignKey` / `ManyToManyField` /
+    /// `OneToOneField`) whose related model is neither a name, a string
+    /// literal nor a dotted name (`to=` built by a call, …). The [`Field`]
+    /// is emitted with its `relation_kind` but without a `target`. `detail`
+    /// is the expression's kind tag. Only produced with
+    /// [`PlainDrillConfig::django_model_fields`] on.
+    UnresolvedRelationTarget,
 }
 
 impl PlainResidualReason {
@@ -102,6 +109,7 @@ impl PlainResidualReason {
             Self::NonLiteralAssign => "non_literal_assign",
             Self::NonNameAssignTarget => "non_name_assign_target",
             Self::UnresolvedBase => "unresolved_base",
+            Self::UnresolvedRelationTarget => "unresolved_relation_target",
         }
     }
 }
@@ -147,6 +155,16 @@ pub struct PlainDrillConfig {
     /// shape (`int & str`, an arithmetic annotation, …) is untouched —
     /// this rule recognises exactly one shape, never guesses.
     pub unwrap_optional_annotation: bool,
+    /// Read a class-level `name = models.<Kind>(...)` (a Django model
+    /// field) as a [`Field`] instead of a
+    /// [`PlainResidualReason::NonLiteralAssign`] row. Only a call whose
+    /// receiver is the bare name `models` and whose constructor is
+    /// `ForeignKey` or ends in `Field` qualifies; `models.Manager()`,
+    /// `models.Index(...)` and a bare `CharField(...)` imported by name stay
+    /// residuals. Off by default because `models.X(...)` is a Django
+    /// convention, not a Python one: another codebase may have its own
+    /// `models` module. See [`django_field`] for the mapping.
+    pub django_model_fields: bool,
 }
 
 /// The non-`None` operand of a `BinOp(BitOr)` when exactly one side is a
@@ -519,6 +537,18 @@ fn walk_plain_class(
                             field_type: Some(field_type),
                             ..Field::default()
                         });
+                    } else if config.django_model_fields
+                        && let Some((field, unresolved)) =
+                            django_field(name, &assign.value, &class_name)
+                    {
+                        if let Some(kind) = unresolved {
+                            residuals.push(residual(
+                                PlainResidualReason::UnresolvedRelationTarget,
+                                Some(name.to_string()),
+                                Some(kind.to_string()),
+                            ));
+                        }
+                        fields.push(field);
                     } else {
                         residuals.push(residual(
                             PlainResidualReason::NonLiteralAssign,
@@ -566,6 +596,106 @@ fn walk_plain_class(
         functions,
         inherits,
         ..Model::default()
+    }
+}
+
+/// Read `name = models.<Kind>(...)` as a Django model field.
+///
+/// Returns `None` unless the call's receiver is the bare name `models` and
+/// `<Kind>` is `ForeignKey` or ends in `Field`. Otherwise returns the
+/// [`Field`] together with the kind tag of a relation target that could not
+/// be read (for an [`PlainResidualReason::UnresolvedRelationTarget`] row).
+///
+/// | Django | `Field` |
+/// | --- | --- |
+/// | `ForeignKey` | `relation_kind = "many2one"` |
+/// | `ManyToManyField` | `relation_kind = "many2many"` |
+/// | `OneToOneField` | `relation_kind = "one2one"` |
+/// | any other `<X>Field` | `field_type = "<x>"`: the constructor lowercased with the `Field` suffix removed (`CharField` → `char`, `DateTimeField` → `datetime`), the same vocabulary the Odoo arm emits |
+/// | first positional or `to=` | `target`: a name or dotted name verbatim, a string literal verbatim; `"self"` resolves to the enclosing class, which is what Django defines it to mean |
+/// | `null=` | `not_null`: Django columns are `NOT NULL` unless `null=True`, so an absent `null=` or `null=False` gives `Some(true)`, `null=True` gives `None`, and a non-literal `null=` gives `None`. A `ManyToManyField` has no column and never sets it |
+///
+/// The relation vocabulary is Odoo's (`many2one`, `many2many`) because the
+/// cardinality is the same and downstream lifts already read it. Odoo has no
+/// one-to-one field, so `one2one` is new. `related_name=` is not read: it
+/// names the reverse accessor on the target, which is not what
+/// [`Field::inverse_name`] holds (the forward field a One2many points back
+/// through).
+fn django_field(
+    name: &str,
+    value: &Expr,
+    class_name: &str,
+) -> Option<(Field, Option<&'static str>)> {
+    let Expr::Call(call) = value else {
+        return None;
+    };
+    let Expr::Attribute(func) = &*call.func else {
+        return None;
+    };
+    if name_id(&func.value) != Some("models") {
+        return None;
+    }
+    let kind = func.attr.id.as_str();
+    let relation_kind = match kind {
+        "ForeignKey" => Some("many2one"),
+        "ManyToManyField" => Some("many2many"),
+        "OneToOneField" => Some("one2one"),
+        _ if kind.ends_with("Field") && kind.len() > "Field".len() => None,
+        _ => return None,
+    };
+    let args = &call.arguments;
+    let mut unresolved = None;
+    let target = if relation_kind.is_some() {
+        let expr = args
+            .find_keyword("to")
+            .map(|kw| &kw.value)
+            .or_else(|| args.find_positional(0));
+        let read = expr.and_then(|e| match e {
+            Expr::StringLiteral(s) if s.value.to_str() == "self" => Some(class_name.to_string()),
+            Expr::StringLiteral(s) => Some(s.value.to_str().to_string()),
+            other => dotted_name(other),
+        });
+        if read.is_none() {
+            unresolved = Some(expr.map_or("missing", expr_kind));
+        }
+        read
+    } else {
+        None
+    };
+    let field_type = relation_kind
+        .is_none()
+        .then(|| kind.trim_end_matches("Field").to_lowercase());
+    let not_null = if relation_kind == Some("many2many") {
+        None
+    } else {
+        match args.find_keyword("null") {
+            None => Some(true),
+            Some(kw) => match &kw.value {
+                Expr::BooleanLiteral(b) if !b.value => Some(true),
+                _ => None,
+            },
+        }
+    };
+    Some((
+        Field {
+            name: name.to_string(),
+            target,
+            relation_kind: relation_kind.map(str::to_string),
+            field_type,
+            not_null,
+            ..Field::default()
+        },
+        unresolved,
+    ))
+}
+
+/// `a.b.C` → `"a.b.C"`, `C` → `"C"`; `None` for anything that is not a
+/// chain of attribute accesses ending in a name.
+fn dotted_name(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Name(n) => Some(n.id.to_string()),
+        Expr::Attribute(a) => dotted_name(&a.value).map(|head| format!("{head}.{}", a.attr.id)),
+        _ => None,
     }
 }
 
@@ -1004,6 +1134,7 @@ class Row:
 "#;
         let config = PlainDrillConfig {
             unwrap_optional_annotation: true,
+            ..PlainDrillConfig::default()
         };
         let (graph, rows) = extract_plain_from_source_with_config(src, "mod", config);
         let m = model(&graph, "mod_Row");
@@ -1027,6 +1158,7 @@ class Row:
 "#;
         let config = PlainDrillConfig {
             unwrap_optional_annotation: true,
+            ..PlainDrillConfig::default()
         };
         let (graph, rows) = extract_plain_from_source_with_config(src, "mod", config);
         let m = model(&graph, "mod_Row");
@@ -1053,6 +1185,148 @@ class Row:
         let m = model(&graph, "mod_Row");
         assert_eq!(m.fields[0].field_type, None);
         assert_eq!(count(&rows, PlainResidualReason::UnresolvedAnnotation), 1);
+    }
+
+    const DJANGO_MODEL: &str = r#"
+from django.conf import settings
+from django.db import models
+from django.db.models import CharField
+
+
+class Document(models.Model):
+    title = models.CharField(max_length=128, null=True)
+    archived = models.BooleanField(default=False)
+    added = models.DateTimeField(null=False)
+    correspondent = models.ForeignKey(Correspondent, null=True, on_delete=models.SET_NULL)
+    root = models.ForeignKey("self", null=True, on_delete=models.CASCADE)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    tags = models.ManyToManyField("documents.Tag", blank=True)
+    note = models.OneToOneField(to=Note, on_delete=models.CASCADE)
+    weird = models.ForeignKey(to=resolve("x"), on_delete=models.CASCADE)
+    flagged = models.BooleanField(null=flag_default())
+    objects = models.Manager()
+    bare = CharField(max_length=4)
+    serialized = serializers.CharField()
+"#;
+
+    fn django_on() -> PlainDrillConfig {
+        PlainDrillConfig {
+            django_model_fields: true,
+            ..PlainDrillConfig::default()
+        }
+    }
+
+    #[test]
+    fn django_model_fields_become_typed_and_relational_fields() {
+        let (graph, rows) =
+            extract_plain_from_source_with_config(DJANGO_MODEL, "documents.models", django_on());
+        let m = model(&graph, "documents_models_Document");
+        let get = |name: &str| {
+            m.fields
+                .iter()
+                .find(|f| f.name == name)
+                .unwrap_or_else(|| panic!("missing field {name}"))
+        };
+
+        assert_eq!(get("title").field_type.as_deref(), Some("char"));
+        assert_eq!(get("title").not_null, None, "null=True is nullable");
+        assert_eq!(get("archived").field_type.as_deref(), Some("boolean"));
+        assert_eq!(
+            get("archived").not_null,
+            Some(true),
+            "Django defaults to NOT NULL"
+        );
+        assert_eq!(get("added").field_type.as_deref(), Some("datetime"));
+        assert_eq!(get("added").not_null, Some(true), "null=False is NOT NULL");
+        assert_eq!(
+            get("flagged").not_null,
+            None,
+            "a non-literal null= is not guessed"
+        );
+
+        let corr = get("correspondent");
+        assert_eq!(corr.relation_kind.as_deref(), Some("many2one"));
+        assert_eq!(corr.target.as_deref(), Some("Correspondent"));
+        assert_eq!(
+            corr.field_type, None,
+            "a relation never also carries field_type"
+        );
+        assert_eq!(
+            get("root").target.as_deref(),
+            Some("Document"),
+            "\"self\" is the enclosing class"
+        );
+        assert_eq!(
+            get("owner").target.as_deref(),
+            Some("settings.AUTH_USER_MODEL")
+        );
+        let tags = get("tags");
+        assert_eq!(tags.relation_kind.as_deref(), Some("many2many"));
+        assert_eq!(tags.target.as_deref(), Some("documents.Tag"));
+        assert_eq!(tags.not_null, None, "a ManyToManyField has no column");
+        let note = get("note");
+        assert_eq!(note.relation_kind.as_deref(), Some("one2one"));
+        assert_eq!(
+            note.target.as_deref(),
+            Some("Note"),
+            "to= is read like the first positional"
+        );
+
+        let weird = get("weird");
+        assert_eq!(weird.relation_kind.as_deref(), Some("many2one"));
+        assert_eq!(weird.target, None);
+        assert_eq!(
+            count(&rows, PlainResidualReason::UnresolvedRelationTarget),
+            1
+        );
+
+        // Not Django model fields: a manager, a name imported bare, and a
+        // DRF serializer field. Each stays a NonLiteralAssign row.
+        for name in ["objects", "bare", "serialized"] {
+            assert!(
+                m.fields.iter().all(|f| f.name != name),
+                "{name} must not be a field"
+            );
+        }
+        assert_eq!(count(&rows, PlainResidualReason::NonLiteralAssign), 3);
+        assert_eq!(m.fields.len(), 10);
+
+        let t = expand(&ModelGraph {
+            namespace: "paperless".to_string(),
+            ..graph.clone()
+        });
+        let has =
+            |s: &str, p: &str, o: &str| t.iter().any(|tr| tr.s == s && tr.p == p && tr.o == o);
+        assert!(has(
+            "paperless:documents_models_Document.correspondent",
+            "relation_kind",
+            "many2one"
+        ));
+        assert!(has(
+            "paperless:documents_models_Document.correspondent",
+            "target",
+            "Correspondent"
+        ));
+        assert!(has(
+            "paperless:documents_models_Document.title",
+            "field_type",
+            "char"
+        ));
+    }
+
+    #[test]
+    fn django_model_fields_are_off_by_default() {
+        // The same source with the rule off: every models.X(...) stays a
+        // NonLiteralAssign row and no field is emitted for it.
+        let (graph, rows) =
+            extract_plain_from_source_with_residuals(DJANGO_MODEL, "documents.models");
+        let m = model(&graph, "documents_models_Document");
+        assert!(m.fields.is_empty());
+        assert_eq!(count(&rows, PlainResidualReason::NonLiteralAssign), 13);
+        assert_eq!(
+            count(&rows, PlainResidualReason::UnresolvedRelationTarget),
+            0
+        );
     }
 
     #[test]
