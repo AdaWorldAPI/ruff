@@ -161,7 +161,7 @@ impl<'db> CallableSignature<'db> {
             [signature]
                 if signature.generic_context.is_none()
                     && signature.definition.is_none()
-                    && signature.parameters == Parameters::bottom()
+                    && signature.parameters.is_bottom()
                     && signature.return_ty.is_divergent()
         )
     }
@@ -273,6 +273,12 @@ impl<'db> CallableSignature<'db> {
         previous: &Self,
         cycle: &salsa::Cycle,
     ) -> Self {
+        // A nested query can return its cycle-initial signature after an earlier iteration saw
+        // the declaration. Its synthetic parameters have no counterparts in that declaration.
+        if self.is_cycle_initial() {
+            return self.clone();
+        }
+
         if previous.overloads.len() == self.overloads.len() {
             Self {
                 overloads: self
@@ -5727,11 +5733,27 @@ impl<'db> Parameters<'db> {
 
         // Parameters are in contravariant position, so we need to flip the type mapping.
         let type_mapping = type_mapping.flip();
-        let value: Box<[_]> = self
+        let mut mapped = self
             .iter()
-            .map(|param| param.apply_type_mapping_impl(db, &type_mapping, tcx, visitor))
-            .collect();
-        let parameters = Self::new(value, kind);
+            .map(|param| param.apply_type_mapping_impl(db, &type_mapping, tcx, visitor));
+
+        // A specialization can affect only the return type. Keep sharing the parameter
+        // list until the mapping changes a parameter or the kind of the list.
+        let parameters = if kind != self.data.kind {
+            Self::new(mapped.collect::<Box<[_]>>(), kind)
+        } else if let Some((index, changed)) = mapped
+            .by_ref()
+            .enumerate()
+            .find(|(index, parameter)| *parameter != self.data.value[*index])
+        {
+            let mut value = Vec::with_capacity(self.len());
+            value.extend_from_slice(&self.data.value[..index]);
+            value.push(changed);
+            value.extend(mapped);
+            Self::new(value, kind)
+        } else {
+            self.clone()
+        };
         if matches!(type_mapping, TypeMapping::FreshenBoundTypeVars { .. })
             && let Some((_, variadic)) = parameters.variadic()
             && variadic.has_starred_annotation()
