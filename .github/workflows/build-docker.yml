@@ -19,6 +19,11 @@ on:
       - Dockerfile
 
 env:
+  # Fork note: OCI registry refs must be all-lowercase, but `github.repository_owner`
+  # preserves case (`AdaWorldAPI` on this fork; `astral-sh` upstream never hit this).
+  # This workflow-level value is a fallback only — every job below overrides it with
+  # its own first step that lowercases the owner into $GITHUB_ENV before any step
+  # that actually builds/pushes/tags an image reference.
   UV_LOCKED: 1
   ACTIONS_CACHE_MODE: none
   RUFF_BASE_IMG: ghcr.io/${{ github.repository_owner }}/ruff
@@ -42,6 +47,11 @@ jobs:
           - linux/amd64
           - linux/arm64
     steps:
+      - name: Lowercase the base image ref (OCI refs must be all-lowercase)
+        run: echo "RUFF_BASE_IMG=ghcr.io/${OWNER,,}/ruff" >>"$GITHUB_ENV"
+        env:
+          OWNER: ${{ github.repository_owner }}
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
@@ -124,6 +134,11 @@ jobs:
       id-token: write
       packages: write
     steps:
+      - name: Lowercase the base image ref (OCI refs must be all-lowercase)
+        run: echo "RUFF_BASE_IMG=ghcr.io/${OWNER,,}/ruff" >>"$GITHUB_ENV"
+        env:
+          OWNER: ${{ github.repository_owner }}
+
       - uses: $/.github/actions/setup-ruff-workspace
         with:
           group: jaq
@@ -203,6 +218,11 @@ jobs:
         # Mapping of base image followed by a comma followed by one or more base tags (comma separated)
         # Note, org.opencontainers.image.version label will use the first base tag (use the most specific tag first)
         image-mapping:
+      - name: Lowercase the base image ref (OCI refs must be all-lowercase)
+        run: echo "RUFF_BASE_IMG=ghcr.io/${OWNER,,}/ruff" >>"$GITHUB_ENV"
+        env:
+          OWNER: ${{ github.repository_owner }}
+
           - alpine:3.23,alpine3.23,alpine
           - debian:trixie-slim,trixie-slim,debian-slim
           - buildpack-deps:trixie,trixie,debian
@@ -302,6 +322,11 @@ jobs:
       - docker-publish-extra
     if: ${{ inputs.plan != '' && !fromJson(inputs.plan).announcement_tag_is_implicit }}
     permissions:
+      - name: Lowercase the base image ref (OCI refs must be all-lowercase)
+        run: echo "RUFF_BASE_IMG=ghcr.io/${OWNER,,}/ruff" >>"$GITHUB_ENV"
+        env:
+          OWNER: ${{ github.repository_owner }}
+
       attestations: write
       id-token: write
       packages: write
