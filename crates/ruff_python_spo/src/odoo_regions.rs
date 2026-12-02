@@ -791,7 +791,7 @@ fn arch_tags(content: &str) -> Vec<ArchTag> {
                 .iter()
                 .all(|a| a == "name" || a == "position")
             {
-                Some((name.clone(), attr_value(tag, "name")))
+                Some((name, attr_value(tag, "name")))
             } else {
                 // Odoo matches a shorthand spec on ALL its attributes; only
                 // `name` is tracked, so anything more stays unresolved.

@@ -227,7 +227,7 @@ impl Expander {
             // absence means nullable (the Rails default).
             if field.not_null == Some(true) {
                 self.push(
-                    field_iri.clone(),
+                    field_iri,
                     Predicate::ColumnNotNull,
                     "true".to_string(),
                     Provenance::Authoritative,

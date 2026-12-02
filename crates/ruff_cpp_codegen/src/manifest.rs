@@ -173,7 +173,7 @@ pub fn decompile(manifests: &[ClassManifest], namespace: &str) -> Vec<Triple> {
             }
             if let Some(over) = &method.overrides {
                 out.push(Triple::new(
-                    iri.clone(),
+                    iri,
                     Predicate::VirtuallyOverrides,
                     format!("{namespace}:{over}"),
                     Provenance::CppExtracted,

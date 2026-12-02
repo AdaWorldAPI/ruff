@@ -191,7 +191,7 @@ fn run_harvest(
         };
         let bundles = harvest_with_config(&rel, &source, &cfg);
         if !bundles.is_empty() {
-            source_map.insert(rel.clone(), source);
+            source_map.insert(rel, source);
             for b in bundles {
                 family_map.entry(b.family.clone()).or_default().push(b);
             }
