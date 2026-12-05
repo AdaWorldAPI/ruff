@@ -168,6 +168,51 @@ fn template_params(e: &Entity<'_>) -> Option<String> {
     Some(ps.join(","))
 }
 
+/// The names of a function template's parameters, in declaration order.
+fn template_param_names(e: &Entity<'_>) -> Vec<String> {
+    e.get_children()
+        .into_iter()
+        .filter(|c| {
+            matches!(
+                c.get_kind(),
+                EntityKind::TemplateTypeParameter
+                    | EntityKind::NonTypeTemplateParameter
+                    | EntityKind::TemplateTemplateParameter
+            )
+        })
+        .filter_map(|c| c.get_name())
+        .collect()
+}
+
+/// `text` with every whole identifier equal to `names[i]` replaced by `$i`.
+/// Two declarations of one template may name their parameters differently
+/// (`f(T)` in a header, `f(U)` at the definition); the position is what they
+/// share.
+fn positional(text: &str, names: &[String]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut word = String::new();
+    let flush = |word: &mut String, out: &mut String| {
+        match names.iter().position(|n| n == word) {
+            Some(i) => {
+                out.push('$');
+                out.push_str(&i.to_string());
+            }
+            None => out.push_str(word),
+        }
+        word.clear();
+    };
+    for ch in text.chars() {
+        if ch.is_alphanumeric() || ch == '_' {
+            word.push(ch);
+        } else {
+            flush(&mut word, &mut out);
+            out.push(ch);
+        }
+    }
+    flush(&mut word, &mut out);
+    out
+}
+
 /// A lambda, named by the file and byte offset of its expression (equivalently
 /// of its closure class, which libclang places at the same position).
 fn lambda_iri(e: &Entity<'_>, strip: &str) -> Option<String> {
@@ -201,7 +246,8 @@ pub(crate) fn cg_iri(e: &Entity<'_>, strip: &str) -> Option<String> {
     if let Some(tp) = template_params(e)
         && iri.starts_with(&head)
     {
-        iri.insert_str(head.len(), &format!("<{tp}>"));
+        let rest = positional(&iri[head.len()..], &template_param_names(e));
+        iri = format!("{head}<{tp}>{rest}");
     }
     // The translation unit is the only cursor without a semantic parent. (This
     // `clang` crate reports its kind as `NotImplemented`, so the kind cannot
@@ -912,5 +958,26 @@ mod tests {
             u.fnv64,
             "rows and digest share one snapshot"
         );
+    }
+
+    #[test]
+    fn a_template_declared_and_defined_with_different_names_joins() {
+        let a = harvest(
+            "tpl_names_a",
+            "template <class T> void f(T); void g() { f(1); }",
+        );
+        let b = harvest("tpl_names_b", "template <class U> void f(U) {}");
+        let called: BTreeSet<&str> = rows(&a, "CALLS_RESOLVED")
+            .into_iter()
+            .map(|(_, o)| o)
+            .collect();
+        assert_eq!(called, BTreeSet::from(["f<typename>($0)"]), "{:?}", a.rows);
+        assert!(defined(&b).contains("f<typename>($0)"), "{:?}", b.rows);
+    }
+
+    #[test]
+    fn positional_renames_whole_identifiers_only() {
+        let names = vec!["T".to_owned()];
+        assert_eq!(positional("(const T &,Tx,T)", &names), "(const $0 &,Tx,$0)");
     }
 }
