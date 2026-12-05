@@ -524,7 +524,8 @@ mod tests {
         let u = harvest("template", FIXTURE);
         let defs = rows(&u, "DEFINES");
         assert!(
-            defs.iter().any(|(s, _)| s.contains("Worker.search(")),
+            defs.iter()
+                .any(|(s, _)| s.ends_with("Worker.search(Pos &,int)")),
             "{defs:?}"
         );
         let calls = rows(&u, "CALLS_RESOLVED");

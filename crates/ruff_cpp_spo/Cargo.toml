@@ -81,3 +81,7 @@ required-features = ["libclang"]
 # example is a test target too. Without this, `cargo test` builds it but never
 # runs those tests, and a parser regression ships silently.
 test = true
+
+[[example]]
+name = "harvest_codegraph"
+required-features = ["libclang"]
