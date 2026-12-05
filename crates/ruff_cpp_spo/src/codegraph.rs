@@ -513,6 +513,8 @@ mod tests {
             return 0;
         }
         int dyn(int (*f)(int)) { return f(1); }
+        template<typename T> T twice(T x) { return x + x; }
+        double both() { return twice(1) + twice(2.0); }
     ";
 
     /// Fails if function templates are skipped: `Worker::search` is defined
@@ -553,17 +555,24 @@ mod tests {
         }
     }
 
-    /// A specialisation is the template: `search<Root>` from `run` and
-    /// `search<Pv>` from inside `search` are one callee.
+    /// A specialisation is the template: `twice(1)` and `twice(2.0)` call
+    /// `twice<int>` and `twice<double>`, whose own names spell `twice(int)` and
+    /// `twice(double)`. Both must land on the one `twice(T)` definition.
     #[test]
     fn specialisations_resolve_to_their_template() {
         let u = harvest("specialised", FIXTURE);
-        let into_search: BTreeSet<&str> = rows(&u, "CALLS_RESOLVED")
+        let into_twice: BTreeSet<&str> = rows(&u, "CALLS_RESOLVED")
             .into_iter()
-            .filter(|(_, o)| o.contains("Worker.search("))
+            .filter(|(s, _)| s.contains("both("))
             .map(|(_, o)| o)
             .collect();
-        assert_eq!(into_search.len(), 1, "{into_search:?}");
+        let defined: BTreeSet<&str> = rows(&u, "DEFINES")
+            .into_iter()
+            .map(|(s, _)| s)
+            .filter(|s| s.contains("twice("))
+            .collect();
+        assert_eq!(defined.len(), 1, "{defined:?}");
+        assert_eq!(into_twice, defined, "two specialisations, one template");
     }
 
     /// The virtual call dispatches; the pointer call is dynamic; neither is a
