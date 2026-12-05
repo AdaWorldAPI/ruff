@@ -987,7 +987,7 @@ impl<'s> Walk<'s> {
 
 /// The method IRI, byte-identical to what `ruff_spo_triplet::expand` builds
 /// for the same method — the join key every consumer relies on.
-fn method_iri(m: &Entity<'_>) -> Option<String> {
+pub(crate) fn method_iri(m: &Entity<'_>) -> Option<String> {
     let name = m.get_name()?;
     let parent = m.get_semantic_parent()?;
     let params: Vec<String> = m
