@@ -453,7 +453,7 @@ fn call_target(call: &Entity) -> CallTarget {
 /// have a call as its first child; neither references a function returning a
 /// function pointer.
 #[cfg(feature = "libclang")]
-fn calls_a_returned_function(call: &Entity, referenced: &Entity) -> bool {
+pub(crate) fn calls_a_returned_function(call: &Entity, referenced: &Entity) -> bool {
     let returns_function = referenced.get_result_type().is_some_and(|t| {
         let t = t.get_canonical_type();
         let pointee = match t.get_kind() {

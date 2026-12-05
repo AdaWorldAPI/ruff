@@ -70,6 +70,8 @@ mod clang_walker;
 // nothing in `clang_walker`'s output changes. See `events`'s module doc and
 // `.claude/plans/behavioral-ore-v1.md`.
 #[cfg(feature = "libclang")]
+pub mod codegraph;
+#[cfg(feature = "libclang")]
 pub mod events;
 #[cfg(feature = "libclang")]
 pub use clang_walker::{

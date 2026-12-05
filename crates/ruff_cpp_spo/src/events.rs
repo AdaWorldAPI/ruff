@@ -987,13 +987,19 @@ impl<'s> Walk<'s> {
 
 /// The method IRI, byte-identical to what `ruff_spo_triplet::expand` builds
 /// for the same method — the join key every consumer relies on.
-fn method_iri(m: &Entity<'_>) -> Option<String> {
+pub(crate) fn method_iri(m: &Entity<'_>) -> Option<String> {
     let name = m.get_name()?;
     let parent = m.get_semantic_parent()?;
-    let params: Vec<String> = m
-        .get_arguments()
+    // A function template's cursor has no argument list in libclang
+    // (`get_arguments` is `None`); its parameters are its `ParmDecl` children.
+    let args = m.get_arguments().unwrap_or_else(|| {
+        m.get_children()
+            .into_iter()
+            .filter(|c| c.get_kind() == EntityKind::ParmDecl)
+            .collect()
+    });
+    let params: Vec<String> = args
         .into_iter()
-        .flatten()
         .filter_map(|a| a.get_type().map(|t| t.get_display_name()))
         .collect();
     let refq = m
