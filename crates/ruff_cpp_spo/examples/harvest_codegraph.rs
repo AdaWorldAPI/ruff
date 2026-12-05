@@ -17,6 +17,11 @@
 //!   cargo run -p ruff_cpp_spo --features libclang --example harvest_codegraph
 //! ```
 
+#![expect(
+    clippy::print_stderr,
+    reason = "store-writing CLI example (mirrors harvest_network)"
+)]
+
 use std::path::Path;
 
 use ruff_cpp_spo::codegraph::{kythe_entries, relations, write_store};
@@ -50,8 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for d in &u.diagnostics {
             eprintln!("  {d}");
         }
-        let text = std::fs::read_to_string(f)?;
-        for line in kythe_entries(&u, &corpus, &text) {
+        for line in kythe_entries(&u, &corpus) {
             kythe.push_str(&line);
             kythe.push('\n');
         }
