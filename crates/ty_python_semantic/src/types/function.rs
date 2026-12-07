@@ -472,7 +472,7 @@ impl<'db> OverloadLiteral<'db> {
         let body_scope = self.body_scope(db);
         let index = semantic_index(db, body_scope.program_file(db));
         let node = function_node_ref(index, body_scope.file_scope_id(db));
-        index.expect_single_definition(node)
+        index.expect_single_definition(db, node)
     }
 
     /// Overload sets ending at different declarations share their earlier links.
@@ -487,7 +487,7 @@ impl<'db> OverloadLiteral<'db> {
         let module = parsed_module(db, file.python_file(db)).load(db);
         let index = semantic_index(db, file);
         let node = function_node_ref(index, scope.file_scope_id(db)).node(&module);
-        self.previous_overload(db, index, node, index.expect_single_definition(node))
+        self.previous_overload(db, index, node, index.expect_single_definition(db, node))
     }
 
     /// Find the previous overload using the declaration already available during inference.
@@ -515,7 +515,7 @@ impl<'db> OverloadLiteral<'db> {
         {
             return None;
         }
-        let use_def = index.use_def_map(local_scope);
+        let use_def = index.use_def_map(db, local_scope);
         let use_id = node.name.scoped_use_id(db, scope.program_file(db));
 
         let env = ProgramEnvironment::from_scope(scope);
@@ -569,21 +569,19 @@ impl<'db> OverloadLiteral<'db> {
     /// over-invalidation.
     pub(crate) fn signature(self, db: &'db dyn Db) -> Signature<'db> {
         let scope = self.body_scope(db);
-        let program_file = scope.program_file(db);
-        let python_file = program_file.python_file(db);
         let mut signature = if self.is_overload(db) {
             self.public_overload_signature(db).clone()
         } else {
             self.raw_signature(db, ReturnCallableTypeVarScope::Public)
         };
-        let module = parsed_module(db, python_file).load(db);
-        let index = semantic_index(db, program_file);
+        let index = semantic_index(db, scope.program_file(db));
+        let module = parsed_module(db, index.python_file).load(db);
         let file_scope_id = scope.file_scope_id(db);
         let function_node = function_node_ref(index, file_scope_id).node(&module);
         let is_generator = file_scope_id.is_generator_function(index);
 
         if function_node.is_async && !is_generator {
-            let env = ProgramEnvironment::from_file(program_file);
+            let env = ProgramEnvironment::from_program(index.program);
             signature.return_ty = KnownClass::CoroutineType.to_specialized_instance(
                 db,
                 &env,
@@ -667,7 +665,7 @@ impl<'db> OverloadLiteral<'db> {
                 return false;
             }
 
-            let Some(class_definition) = index.class_definition_of_method(scope) else {
+            let Some(class_definition) = index.class_definition_of_method(db, scope) else {
                 return false;
             };
 
@@ -691,14 +689,12 @@ impl<'db> OverloadLiteral<'db> {
         }
 
         let scope = self.body_scope(db);
-        let env = &ProgramEnvironment::from_scope(scope);
-        let program_file = scope.program_file(db);
-        let python_file = program_file.python_file(db);
-        let module = parsed_module(db, python_file).load(db);
-        let index = semantic_index(db, program_file);
+        let index = semantic_index(db, scope.program_file(db));
+        let env = &ProgramEnvironment::from_program(index.program);
+        let module = parsed_module(db, index.python_file).load(db);
         let file_scope_id = scope.file_scope_id(db);
         let function_stmt_node = function_node_ref(index, file_scope_id).node(&module);
-        let definition = index.expect_single_definition(function_stmt_node);
+        let definition = index.expect_single_definition(db, function_stmt_node);
         let pep695_ctx = function_stmt_node
             .type_params
             .as_ref()
@@ -740,7 +736,7 @@ impl<'db> OverloadLiteral<'db> {
             let class_scope_id = definition.scope(db);
             let class_scope = index.scope(class_scope_id.file_scope_id(db));
             let class_node = class_scope.node().as_class()?;
-            let class_def = index.expect_single_definition(class_node);
+            let class_def = index.expect_single_definition(db, class_node);
             let class_literal = original_class_type(db, class_def)?;
             let class_is_generic = class_literal.generic_context(db).is_some();
             let class_is_fallback = class_literal
@@ -1913,7 +1909,7 @@ impl<'db> FunctionType<'db> {
             return Type::unknown();
         }
 
-        let Some(class_definition) = index.class_definition_of_method(scope.file_scope_id(db))
+        let Some(class_definition) = index.class_definition_of_method(db, scope.file_scope_id(db))
         else {
             // For free functions, we simply use the type inferred from the function body.
             return infer_complete_scope_types(db, scope)
@@ -1981,7 +1977,7 @@ impl<'db> FunctionType<'db> {
         let index = semantic_index(db, scope.program_file(db));
         let class = original_class_type(
             db,
-            index.class_definition_of_method(scope.file_scope_id(db))?,
+            index.class_definition_of_method(db, scope.file_scope_id(db))?,
         )?;
 
         for base_class in class.iter_mro(db).skip(1) {
@@ -2418,7 +2414,7 @@ pub enum KnownFunction {
     #[strum(serialize = "field_validator")]
     PydanticFieldValidator,
 
-    /// `_pytest.fixtures.fixture`
+    /// `_pytest.fixtures.fixture` and `pytest_asyncio.plugin.fixture`
     #[strum(serialize = "fixture")]
     PytestFixture,
     /// `_pytest.fixtures.yield_fixture`
@@ -2548,9 +2544,13 @@ impl KnownFunction {
             Self::PydanticFieldValidator => {
                 matches!(module, KnownModule::PydanticFunctionalValidators)
             }
-            Self::PytestFixture | Self::PytestYieldFixture => {
-                matches!(module, KnownModule::PytestFixtures)
+            Self::PytestFixture => {
+                matches!(
+                    module,
+                    KnownModule::PytestFixtures | KnownModule::PytestAsyncioPlugin
+                )
             }
+            Self::PytestYieldFixture => matches!(module, KnownModule::PytestFixtures),
             Self::TotalOrdering => module.is_functools(),
             Self::GetattrStatic => module.is_inspect(),
             Self::StaticAssert => module.is_ty_extensions(),
