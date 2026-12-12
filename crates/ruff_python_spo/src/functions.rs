@@ -37,6 +37,17 @@
 //!   receiver is rendered by [`BodyWalker::receiver_label`]: a bound
 //!   record-var (including bare `self`) renders as its relation path: e.g.
 //!   `self.line_ids.unlink()` → `"line_ids.unlink"`.
+//! - **`self_calls`** — the methods the body calls on its own recordset, as
+//!   written: `self.<m>(…)`, and `<v>.<m>(…)` where `<v>` is a loop variable
+//!   bound directly over `self` (`for move in self: move._post()`). An
+//!   [`ORM_MUTATORS`] verb is a `calls` entry instead. The name is recorded
+//!   whether or not the class body defines it (`self.filtered(…)` records
+//!   `filtered`); resolving it against the class is the consumer's job, as
+//!   for the Ruby frontend's `Function::self_calls`. A call inside a `with`
+//!   item counts (`with self._check_balanced(c):` records `_check_balanced`).
+//!   The callee attribute is still visited as a load, so it also stays in
+//!   `reads` as before. Calls on another receiver expression
+//!   (`self.filtered(…)._post()`, `super()._post()`) are not recorded.
 //! - **helpers** — N/A for this frontend. Odoo/Python has no method
 //!   visibility keyword the way Ruby has `private`/`protected`; every
 //!   `Stmt::FunctionDef` in a model class body already lands in
@@ -99,6 +110,7 @@ pub(crate) fn analyze_method(func: &StmtFunctionDef) -> RawMethod {
         writes: dedup(walker.writes),
         guarded_writes: dedup(walker.guarded_writes),
         calls: dedup(walker.calls),
+        self_calls: dedup(walker.self_calls),
     }
 }
 
@@ -121,6 +133,8 @@ struct BodyWalker {
     guarded_writes: Vec<String>,
     /// Closed-set ORM-mutator dispatches, as `"<receiver>.<method>"`.
     calls: Vec<String>,
+    /// Methods called on the method's own recordset (see the module doc).
+    self_calls: Vec<String>,
 }
 
 impl BodyWalker {
@@ -133,6 +147,7 @@ impl BodyWalker {
             writes: Vec::new(),
             guarded_writes: Vec::new(),
             calls: Vec::new(),
+            self_calls: Vec::new(),
         }
     }
 
@@ -279,6 +294,18 @@ impl<'a> Visitor<'a> for BodyWalker {
             && let Some(prefix) = self.record_vars.get(base.id.as_str())
         {
             self.reads.push(join_path(prefix, attr.attr.id.as_str()));
+        } else if let Expr::Call(call) = expr
+            && let Expr::Attribute(attr) = &*call.func
+            && !ORM_MUTATORS.contains(&attr.attr.id.as_str())
+            && let Expr::Name(base) = &*attr.value
+            && self
+                .record_vars
+                .get(base.id.as_str())
+                .is_some_and(String::is_empty)
+        {
+            // A call on the method's own recordset: `self._post(soft=False)`
+            // → `"_post"`.
+            self.self_calls.push(attr.attr.id.as_str().to_string());
         } else if let Expr::Call(call) = expr
             && let Expr::Attribute(attr) = &*call.func
             && ORM_MUTATORS.contains(&attr.attr.id.as_str())
