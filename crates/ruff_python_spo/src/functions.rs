@@ -9,6 +9,27 @@
 //! `line.amount` register as a read of `line_ids.amount`, preserving the
 //! relation hop instead of collapsing it to a bare `amount`.
 //!
+//! # Which names denote a recordset
+//!
+//! `self` starts bound with the empty prefix. A loop variable, an assigned
+//! local or an annotated local is bound to whatever recordset its value
+//! denotes (`BodyWalker::binding_of`): a bound name, a relation of one
+//! (`self.line_ids`), a same-model ORM call on one (`self.filtered(...)`,
+//! `self.with_context(...)`), an element or slice of one, or a set operation
+//! (`-`, `|`, `&`) between recordsets of one binding. Any other value
+//! (`other_records`, `self.mapped(...)`, `self.env['res.partner']`) drops the
+//! name's binding, so a name never keeps a binding it no longer has:
+//!
+//! ```python
+//! for record in self: ...
+//! for record in other_records:
+//!     record.state = 'done'    # not a write: `record` is no longer `self`
+//! ```
+//!
+//! An unpacked target (`for record, value in pairs:`) and a `with ... as`
+//! target lose their binding. The walk follows source order, not control
+//! flow: a rebind inside one branch of an `if` holds for the code after it.
+//!
 //! # The DTO-arm quartet (populated here; mirrors `ruff_ruby_spo`)
 //!
 //! - **`writes`** (Authoritative) — `self.<f> = …` / `<record-var>.<f> = …`
@@ -38,8 +59,9 @@
 //!   record-var (including bare `self`) renders as its relation path: e.g.
 //!   `self.line_ids.unlink()` → `"line_ids.unlink"`.
 //! - **`self_calls`** — the methods the body calls on its own recordset, as
-//!   written: `self.<m>(…)`, and `<v>.<m>(…)` where `<v>` is a loop variable
-//!   bound directly over `self` (`for move in self: move._post()`). An
+//!   written: `self.<m>(…)`, and `<v>.<m>(…)` where `<v>` is bound to the own
+//!   recordset with the empty prefix (`for move in self: move._post()`,
+//!   `todo = self.filtered(…); todo._post()`). An
 //!   [`ORM_MUTATORS`] verb is a `calls` entry instead. The name is recorded
 //!   whether or not the class body defines it (`self.filtered(…)` records
 //!   `filtered`); resolving it against the class is the consumer's job, as
@@ -60,7 +82,7 @@
 use std::collections::{HashMap, HashSet};
 
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
-use ruff_python_ast::{BoolOp, CmpOp, Expr, Stmt, StmtFunctionDef, UnaryOp};
+use ruff_python_ast::{self as ast, BoolOp, CmpOp, Expr, Stmt, StmtFunctionDef, UnaryOp};
 
 use crate::{RawMethod, expr_str};
 
@@ -77,6 +99,32 @@ const ORM_MUTATORS: &[&str] = &[
     "update",
     "copy",
     "flush_recordset",
+];
+
+/// Odoo `BaseModel` methods whose result is a recordset of the same model as
+/// the receiver: `self.filtered(...)` is a subset of `self`, `self.sudo()`
+/// the same records in another environment, `self.browse(ids)` and
+/// `self.search(domain)` records of the receiver's model, `self.create(...)`
+/// and `self.copy()` new records of it. A local assigned from one of these
+/// keeps the receiver's binding (see [`BodyWalker::binding_of`]); any other
+/// call (`self.mapped("line_ids")`, `self._get_lines()`) may return another
+/// model, so it drops the binding. Deliberately closed, like
+/// [`ORM_MUTATORS`].
+const SAME_MODEL_METHODS: &[&str] = &[
+    "filtered",
+    "filtered_domain",
+    "sorted",
+    "with_context",
+    "with_company",
+    "with_user",
+    "with_env",
+    "with_prefetch",
+    "sudo",
+    "exists",
+    "browse",
+    "search",
+    "create",
+    "copy",
 ];
 
 /// Analyse a method into its decorator + body facts.
@@ -164,6 +212,80 @@ impl BodyWalker {
         None
     }
 
+    /// The relation prefix of the recordset `value` denotes, if it is one this
+    /// walker tracks:
+    ///
+    /// - a bound record variable: `moves = self`;
+    /// - a relation of one: `lines = self.line_ids`;
+    /// - a [`SAME_MODEL_METHODS`] call on one: `todo = self.filtered(...)`,
+    ///   `self = self.with_context(...)`;
+    /// - an element or slice of one: `first = self[0]` (a string key, as in
+    ///   `self.env['res.partner']`, is a registry lookup and is not);
+    /// - a set operation between recordsets of one binding:
+    ///   `to_post = self - future_moves`, `moves = a | b`.
+    ///
+    /// `None` for anything else, including a set operation whose operands
+    /// have different bindings.
+    fn binding_of(&self, value: &Expr) -> Option<String> {
+        match value {
+            Expr::Name(name) => self.record_vars.get(name.id.as_str()).cloned(),
+            Expr::Attribute(_) => self.relation_path(value),
+            Expr::Call(call)
+                if let Expr::Attribute(attr) = &*call.func
+                    && SAME_MODEL_METHODS.contains(&attr.attr.id.as_str()) =>
+            {
+                self.binding_of(&attr.value)
+            }
+            // `self.env['account.move.line']` is a registry lookup that
+            // returns another model; a recordset is indexed by integer or
+            // slice (`self[0]`, `self[:10]`), never by a string.
+            Expr::Subscript(sub) if !sub.slice.is_string_literal_expr() => {
+                self.binding_of(&sub.value)
+            }
+            Expr::BinOp(bin)
+                if matches!(
+                    bin.op,
+                    ast::Operator::Sub | ast::Operator::BitOr | ast::Operator::BitAnd
+                ) =>
+            {
+                let left = self.binding_of(&bin.left)?;
+                (self.binding_of(&bin.right).as_ref() == Some(&left)).then_some(left)
+            }
+            _ => None,
+        }
+    }
+
+    /// Rebind the names in an assignment or loop target. A single name takes
+    /// `prefix` (a tracked recordset) or loses its binding (`None`): after
+    /// `for record in other_records:` or `move = other_record`, the name no
+    /// longer denotes the recordset it was bound to before. Names inside a
+    /// tuple or starred target (`move, line = pair`) always lose their
+    /// binding, since the walker does not track what an unpacked element is.
+    fn rebind(&mut self, target: &Expr, prefix: Option<String>) {
+        match target {
+            Expr::Name(name) => match prefix {
+                Some(prefix) => {
+                    self.record_vars.insert(name.id.to_string(), prefix);
+                }
+                None => {
+                    self.record_vars.remove(name.id.as_str());
+                }
+            },
+            Expr::Tuple(tuple) => {
+                for elt in &tuple.elts {
+                    self.rebind(elt, None);
+                }
+            }
+            Expr::List(list) => {
+                for elt in &list.elts {
+                    self.rebind(elt, None);
+                }
+            }
+            Expr::Starred(starred) => self.rebind(&starred.value, None),
+            _ => {}
+        }
+    }
+
     /// Best-effort label for a call receiver, mirroring ruby's
     /// `receiver_label`: a bound record-var (including bare `self`) renders
     /// as its relation path (`""` prefix → `"self"`); an unresolved local
@@ -247,18 +369,12 @@ impl<'a> Visitor<'a> for BodyWalker {
                 // `for line in self.line_ids:` — traverse + bind via the relation.
                 self.traverses.push(rel.clone());
                 Some(rel)
-            } else if let Expr::Name(iter) = &*for_stmt.iter {
-                // `for r in <record-var>:` — same prefix as the iterated var.
-                self.record_vars.get(iter.id.as_str()).cloned()
             } else {
-                None
+                // `for r in <record-var>:`, `for r in self.filtered(...):` —
+                // the binding of the iterated recordset, or none.
+                self.binding_of(&for_stmt.iter)
             };
-            if let Some(prefix) = bind_prefix
-                && let Expr::Name(target) = &*for_stmt.target
-            {
-                self.record_vars
-                    .insert(target.id.as_str().to_string(), prefix);
-            }
+            self.rebind(&for_stmt.target, bind_prefix);
         } else if let Stmt::Raise(raise) = stmt
             && let Some(exc) = &raise.exc
             && let Expr::Call(call) = &**exc
@@ -283,6 +399,45 @@ impl<'a> Visitor<'a> for BodyWalker {
             self.claim_guarded_write(&if_stmt.body, &field);
         }
         walk_stmt(self, stmt);
+        // A local assignment rebinds its target names to what the right-hand
+        // side denotes ([`Self::binding_of`]). It runs after the walk, so the
+        // right-hand side is read through the old bindings, as Python
+        // evaluates it: `move = move.parent_id` reads `parent_id` on the old
+        // `move`. The walker reads statements in source order and does not
+        // follow control flow, so a rebind inside one branch of an `if`
+        // applies to everything after it.
+        match stmt {
+            Stmt::Assign(assign) => {
+                let prefix = self.binding_of(&assign.value);
+                for target in &assign.targets {
+                    self.rebind(target, prefix.clone());
+                }
+            }
+            Stmt::AnnAssign(assign) if let Some(value) = &assign.value => {
+                let prefix = self.binding_of(value);
+                self.rebind(&assign.target, prefix);
+            }
+            Stmt::AugAssign(assign) => {
+                // `to_post |= other_moves` keeps a recordset a recordset of
+                // the same binding only when the other side has it too.
+                let keep = matches!(
+                    assign.op,
+                    ast::Operator::Sub | ast::Operator::BitOr | ast::Operator::BitAnd
+                ) && self.binding_of(&assign.value).is_some()
+                    && self.binding_of(&assign.value) == self.binding_of(&assign.target);
+                if !keep {
+                    self.rebind(&assign.target, None);
+                }
+            }
+            Stmt::With(with) => {
+                for item in &with.items {
+                    if let Some(vars) = &item.optional_vars {
+                        self.rebind(vars, None);
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     fn visit_expr(&mut self, expr: &'a Expr) {
