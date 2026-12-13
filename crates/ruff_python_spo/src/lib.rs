@@ -929,7 +929,7 @@ class AccountMove(models.Model):
         for move in self:
             move._post()
         for line in self.line_ids:
-            line._post()
+            line._reconcile()
 
     def chained(self):
         self.filtered(lambda m: m.state == 'draft')._post()
@@ -971,7 +971,9 @@ class AccountMove(models.Model):
 
         // `move` is bound directly over `self`, `line` over `self.line_ids`:
         // only the first call is on the method's own recordset.
-        assert_eq!(func("post_each").self_calls, ["_post"]);
+        let post_each = func("post_each");
+        assert_eq!(post_each.self_calls, ["_post"]);
+        assert!(!post_each.self_calls.contains(&"_reconcile".to_string()));
 
         // A call whose receiver is another call, and a method referenced
         // without calling it, are not self calls; `filtered` itself is.
