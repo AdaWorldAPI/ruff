@@ -788,6 +788,7 @@ fn function_from_raw(m: crate::RawMethod) -> Function {
         // Ruby-arm facts, no Python analogue.
         self_calls: Vec::new(),
         receiver_reads: Vec::new(),
+        super_calls: Vec::new(),
     }
 }
 

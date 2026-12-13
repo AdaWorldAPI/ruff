@@ -387,6 +387,8 @@ pub(crate) fn function_from_body(
         onchange: Vec::new(),
         self_calls: Vec::new(),
         receiver_reads: Vec::new(),
+        // Python-arm fact; Ruby `super` is not harvested here.
+        super_calls: Vec::new(),
     };
     if let Some(body) = body {
         walk_method_body(body, ctx, &mut func);

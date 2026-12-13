@@ -22,6 +22,7 @@
 //! | write guarded by a blank/`None` test (J1)| [`Function::guarded_writes`]| `writes_if_blank` |
 //! | `self.create/write/unlink/…(…)`         | [`Function::calls`]  | `calls`              |
 //! | `self._post(…)` (any other own-recordset call) | [`Function::self_calls`] | none (struct field only) |
+//! | `super().write(…)`, `super(C, self).m(…)`, `C.m(self, …)` | [`Function::super_calls`] | none (struct field only) |
 //!
 //! Odoo relations carry their cardinality too: `target` (comodel),
 //! `inverse_name` (One2many inverse), and `relation_kind`
@@ -44,7 +45,7 @@ use std::fs;
 use std::path::Path;
 
 use ruff_python_ast::Expr;
-use ruff_spo_triplet::{Field, Function, Model, ModelGraph};
+use ruff_spo_triplet::{Field, Function, Model, ModelGraph, SuperCall};
 
 mod drill;
 mod functions;
@@ -150,6 +151,9 @@ pub(crate) struct RawMethod {
     /// Methods called on the method's own recordset (`self._post()`), as
     /// written; see `functions.rs`.
     pub self_calls: Vec<String>,
+    /// Calls into an inherited implementation (`super().write(vals)`), as
+    /// written; see `functions.rs`.
+    pub super_calls: Vec<SuperCall>,
 }
 
 /// Extract a [`ModelGraph`] from a single Python source string.
@@ -296,6 +300,7 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
                         self_calls: m.self_calls.clone(),
                         // Ruby-arm fact, no Python analogue.
                         receiver_reads: Vec::new(),
+                        super_calls: m.super_calls.clone(),
                     })
                     .collect(),
                 name,
@@ -940,6 +945,49 @@ class AccountMove(models.Model):
         self.write({'state': 'posted'})
 "#;
 
+    const SUPER_CALLS: &str = r#"
+from odoo import fields, models
+
+class AccountMove(models.Model):
+    _inherit = 'account.move'
+
+    def write(self, vals):
+        res = super().write(vals)
+        super()._check_balanced(vals)
+        return super().write(vals) and res
+
+    def unlink(self):
+        return super(AccountMove, self).unlink()
+
+    def copy(self, default=None):
+        return models.Model.copy(self, default)
+
+    def _post(self, soft=True):
+        for move in self:
+            models.Model._post(move, soft)
+        stamp = fields.Datetime.context_timestamp(self, fields.Datetime.now())
+        other = self.env['res.partner']
+        other.write.__self__
+        return stamp
+
+    def action_dynamic(self):
+        parent = super()
+        name = getattr(super(), 'action_dynamic')
+        inner = lambda: super().action_dynamic()
+
+        def nested(record):
+            return super().action_dynamic()
+
+        return parent, name, inner, nested
+
+    @property
+    def _sequence_regex(self):
+        return self.journal_id.regex or super()._sequence_regex
+
+    def plain(self):
+        return self._post()
+"#;
+
     const REBINDING: &str = r#"
 from odoo import models
 
@@ -1118,6 +1166,72 @@ class AccountMove(models.Model):
         // Self calls are a struct field only: `expand` emits no triple for them.
         let t = expand(&graph);
         assert!(!t.iter().any(|t| t.o.ends_with("_post") && t.p == "calls"));
+    }
+
+    #[test]
+    fn super_calls_record_each_continuation_with_its_kind() {
+        use ruff_spo_triplet::SuperCallKind::{
+            self, Cooperative, Dynamic, Explicit, OtherMethod, ParentInvocation,
+        };
+        let graph = extract_from_source(SUPER_CALLS);
+        let model = graph
+            .models
+            .iter()
+            .find(|m| m.name == "account_move")
+            .expect("account_move model");
+        let calls = |name: &str| -> Vec<(String, SuperCallKind, String)> {
+            model
+                .functions
+                .iter()
+                .find(|f| f.name == name)
+                .unwrap_or_else(|| panic!("missing function {name}"))
+                .super_calls
+                .iter()
+                .map(|c| (c.method.clone(), c.kind, c.class.clone()))
+                .collect()
+        };
+        let call = |m: &str, k, c: &str| (m.to_string(), k, c.to_string());
+
+        // Source order, deduplicated: the second `super().write(vals)` is the
+        // same continuation as the first.
+        assert_eq!(
+            calls("write"),
+            [
+                call("write", Cooperative, ""),
+                call("_check_balanced", OtherMethod, "")
+            ]
+        );
+        assert_eq!(calls("unlink"), [call("unlink", Explicit, "AccountMove")]);
+        assert_eq!(
+            calls("copy"),
+            [call("copy", ParentInvocation, "models.Model")]
+        );
+        // A loop alias of `self` is the own recordset; a class call of
+        // another method with `self` first is a utility call, not recorded.
+        assert_eq!(
+            calls("_post"),
+            [call("_post", ParentInvocation, "models.Model")]
+        );
+        // A stored `super()`, one passed to `getattr`, and one inside a lambda
+        // or a nested function each name no continuation of this method.
+        assert_eq!(
+            calls("action_dynamic"),
+            [call("", Dynamic, ""), call("action_dynamic", Dynamic, ""),]
+        );
+        // A property read through the parent continues the property.
+        assert_eq!(
+            calls("_sequence_regex"),
+            [call("_sequence_regex", Cooperative, "")]
+        );
+        assert!(calls("plain").is_empty());
+
+        // `super()` calls are a struct field only: they are not self calls.
+        let write = model
+            .functions
+            .iter()
+            .find(|f| f.name == "write")
+            .expect("write");
+        assert!(write.self_calls.is_empty());
     }
 
     #[test]

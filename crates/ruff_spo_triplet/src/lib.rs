@@ -98,7 +98,7 @@ pub use ir::{
     ConstexprKind, CppAccess, CppBase, CppField, CppFriend, CppMacroUse, CppMethod,
     CppRefQualifier, CppStaticAssert, CppTemplate, CppTemplateKind, Delegation, DslCall, DynMethod,
     EnumForm, EnumVariants, Field, Function, GemDsl, GemKind, Model, ModelGraph, OptionSplat,
-    ScopeDecl, ScopeKind, StiInfo, UsingRef, Validation, ValidationKind,
+    ScopeDecl, ScopeKind, StiInfo, SuperCall, SuperCallKind, UsingRef, Validation, ValidationKind,
 };
 pub use nav_digest::build_nav_digest;
 pub use ndjson::{ParseError, from_ndjson, to_ndjson};

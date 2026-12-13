@@ -363,6 +363,64 @@ pub struct Function {
     /// serde-defaulted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub receiver_reads: Vec<String>,
+    /// The body's reaches into an inherited implementation of a member, in
+    /// source order, deduplicated: `super().write(vals)`, a property read
+    /// `super()._sequence_regex`,
+    /// `super(AccountMove, self).write(vals)`, `models.Model.write(self,
+    /// vals)`, and a `super()` whose continuation the body does not name.
+    /// Each carries its [`SuperCallKind`], so a consumer never has to assume
+    /// that every continuation calls the same method with no explicit class.
+    /// Not expanded as a triple. Additive + serde-defaulted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub super_calls: Vec<SuperCall>,
+}
+
+/// One reach from a method body into an inherited implementation of a
+/// member, as written: a call (`super().write(vals)`) or a read of a
+/// property (`super()._sequence_regex`).
+///
+/// The frontend records what the expression says and resolves nothing:
+/// which declaration the continuation reaches depends on the class's method
+/// resolution order, which only a consumer that knows the inheritance
+/// closure can compute.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SuperCall {
+    /// The member the continuation reaches (`write` in `super().write(vals)`).
+    /// Empty for a [`SuperCallKind::Dynamic`] continuation that names none.
+    pub method: String,
+    /// How the expression reaches the inherited implementation.
+    pub kind: SuperCallKind,
+    /// The class written in the expression, dotted as written: `AccountMove`
+    /// in `super(AccountMove, self)`, `models.Model` in
+    /// `models.Model.write(self, vals)`. Empty when the expression names no
+    /// class.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub class: String,
+}
+
+/// How a [`SuperCall`] reaches an inherited implementation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SuperCallKind {
+    /// `super().m(…)` or `super().m` inside `def m`: the next
+    /// implementation of the same member in the class's method resolution
+    /// order.
+    Cooperative,
+    /// `super().other(…)` inside `def m`: a zero-argument `super()` that
+    /// calls a different method than the one it is written in.
+    OtherMethod,
+    /// `super(C, self).m(…)`: the two-argument form; resolution starts after
+    /// `C`, which is recorded in [`SuperCall::class`].
+    Explicit,
+    /// `C.m(self, …)`: an explicit call of one class's implementation with
+    /// the own recordset as its first argument, bypassing the method
+    /// resolution order.
+    ParentInvocation,
+    /// A `super(…)` whose continuation the body does not name at the
+    /// expression: stored in a variable, passed to `getattr`, or written
+    /// inside a nested function or lambda, where it does not denote the
+    /// method's own class.
+    Dynamic,
 }
 
 impl Model {
@@ -1033,6 +1091,7 @@ mod dto_surface_tests {
         "reads",
         "receiver_reads",
         "self_calls",
+        "super_calls",
         "traverses",
         "writes",
     ];
@@ -1176,6 +1235,11 @@ mod dto_surface_tests {
             onchange: vec!["e".into()],
             self_calls: vec!["g".into()],
             receiver_reads: vec!["h".into()],
+            super_calls: vec![SuperCall {
+                method: "i".into(),
+                kind: SuperCallKind::Cooperative,
+                class: String::new(),
+            }],
         }
     }
 

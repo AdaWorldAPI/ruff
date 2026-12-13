@@ -70,6 +70,29 @@
 //!   The callee attribute is still visited as a load, so it also stays in
 //!   `reads` as before. Calls on another receiver expression
 //!   (`self.filtered(…)._post()`, `super()._post()`) are not recorded.
+//! - **`super_calls`** — the reaches into an inherited implementation, in
+//!   source order, deduplicated, each with its [`SuperCallKind`]. A member
+//!   reached through `super(…)` counts whether it is called or only read:
+//!   `super()._sequence_regex` continues a `@property` along the same method
+//!   resolution order as `super().write(vals)` continues a method.
+//!   - `super().write(vals)` inside `def write` is
+//!     [`SuperCallKind::Cooperative`]; `super()._other()` inside
+//!     `def write` is [`SuperCallKind::OtherMethod`];
+//!   - `super(AccountMove, self).write(vals)` is
+//!     [`SuperCallKind::Explicit`], with the class as written;
+//!   - `models.Model.write(self, vals)` inside `def write` is
+//!     [`SuperCallKind::ParentInvocation`]. A call through a class of a
+//!     *different* method (`fields.Datetime.context_timestamp(self, t)`) is
+//!     not recorded: it reads the same as a utility function that takes the
+//!     record;
+//!   - any other `super(…)` — stored (`parent = super()`), passed to
+//!     `getattr`, or written inside a nested function or lambda, where a
+//!     zero-argument `super()` does not denote the method's own class — is
+//!     [`SuperCallKind::Dynamic`].
+//!
+//!   Nothing is resolved here: which declaration a continuation reaches
+//!   depends on the method resolution order of the class's inheritance
+//!   closure, which the consumer knows and this frontend does not.
 //! - **helpers** — N/A for this frontend. Odoo/Python has no method
 //!   visibility keyword the way Ruby has `private`/`protected`; every
 //!   `Stmt::FunctionDef` in a model class body already lands in
@@ -83,6 +106,8 @@ use std::collections::{HashMap, HashSet};
 
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{self as ast, BoolOp, CmpOp, Expr, Stmt, StmtFunctionDef, UnaryOp};
+
+use ruff_spo_triplet::{SuperCall, SuperCallKind};
 
 use crate::{RawMethod, expr_str};
 
@@ -144,7 +169,7 @@ pub(crate) fn analyze_method(func: &StmtFunctionDef) -> RawMethod {
         }
     }
 
-    let mut walker = BodyWalker::new();
+    let mut walker = BodyWalker::new(func.name.id.as_str());
     walker.visit_body(&func.body);
 
     RawMethod {
@@ -159,6 +184,7 @@ pub(crate) fn analyze_method(func: &StmtFunctionDef) -> RawMethod {
         guarded_writes: dedup(walker.guarded_writes),
         calls: dedup(walker.calls),
         self_calls: dedup(walker.self_calls),
+        super_calls: dedup(walker.super_calls),
     }
 }
 
@@ -183,10 +209,23 @@ struct BodyWalker {
     calls: Vec<String>,
     /// Methods called on the method's own recordset (see the module doc).
     self_calls: Vec<String>,
+    /// The name of the method whose body this is: a zero-argument
+    /// `super().<m>()` continues this method when `<m>` equals it.
+    method: String,
+    /// How many nested function or lambda scopes enclose the expression
+    /// being visited. Inside one, a zero-argument `super()` refers to the
+    /// nested scope's first argument, not to the method's class.
+    nested: u32,
+    /// Calls into an inherited implementation (see the module doc).
+    super_calls: Vec<SuperCall>,
+    /// The `super(…)` call nodes already recorded as the receiver of a
+    /// continuation, by address, so that the visit of the inner node does not
+    /// record it a second time as a dynamic `super()`.
+    named_supers: HashSet<usize>,
 }
 
 impl BodyWalker {
-    fn new() -> Self {
+    fn new(method: &str) -> Self {
         Self {
             record_vars: HashMap::from([("self".to_string(), String::new())]),
             reads: Vec::new(),
@@ -196,6 +235,89 @@ impl BodyWalker {
             guarded_writes: Vec::new(),
             calls: Vec::new(),
             self_calls: Vec::new(),
+            method: method.to_string(),
+            nested: 0,
+            super_calls: Vec::new(),
+            named_supers: HashSet::new(),
+        }
+    }
+
+    /// Record `expr` if it reaches into an inherited implementation (see
+    /// the module doc for the kinds).
+    fn record_super_call(&mut self, expr: &Expr) {
+        match expr {
+            // `super(…).m`, called or not: `super().write(vals)`, and a
+            // property read through the parent, `super()._sequence_regex`.
+            // Both look `m` up along the same method resolution order.
+            Expr::Attribute(attr)
+                if let Expr::Call(inner) = &*attr.value
+                    && is_super(inner) =>
+            {
+                self.named_supers.insert(node_address(inner));
+                let method = attr.attr.id.to_string();
+                let zero_args =
+                    inner.arguments.args.is_empty() && inner.arguments.keywords.is_empty();
+                let (kind, class) = if self.nested > 0 {
+                    (SuperCallKind::Dynamic, String::new())
+                } else if zero_args && method == self.method {
+                    (SuperCallKind::Cooperative, String::new())
+                } else if zero_args {
+                    (SuperCallKind::OtherMethod, String::new())
+                } else {
+                    let class = inner
+                        .arguments
+                        .args
+                        .first()
+                        .and_then(dotted_name)
+                        .unwrap_or_default();
+                    (SuperCallKind::Explicit, class)
+                };
+                self.super_calls.push(SuperCall {
+                    method,
+                    kind,
+                    class,
+                });
+            }
+            // `C.m(self, …)` inside `def m`.
+            Expr::Call(call)
+                if self.nested == 0
+                    && let Expr::Attribute(attr) = &*call.func
+                    && attr.attr.id.as_str() == self.method
+                    && let Some(class) = dotted_name(&attr.value)
+                    && !self.names_a_recordset(&attr.value)
+                    && call
+                        .arguments
+                        .args
+                        .first()
+                        .is_some_and(|a| self.binding_of(a).as_deref() == Some("")) =>
+            {
+                self.super_calls.push(SuperCall {
+                    method: attr.attr.id.to_string(),
+                    kind: SuperCallKind::ParentInvocation,
+                    class,
+                });
+            }
+            // Any other `super(…)`: its continuation is not named here.
+            Expr::Call(call)
+                if is_super(call) && !self.named_supers.contains(&node_address(call)) =>
+            {
+                self.super_calls.push(SuperCall {
+                    method: String::new(),
+                    kind: SuperCallKind::Dynamic,
+                    class: String::new(),
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the base name of `expr` is a bound record variable
+    /// (`self.line_ids` in `self.line_ids.write(self)` is not a class).
+    fn names_a_recordset(&self, expr: &Expr) -> bool {
+        match expr {
+            Expr::Name(name) => self.record_vars.contains_key(name.id.as_str()),
+            Expr::Attribute(attr) => self.names_a_recordset(&attr.value),
+            _ => false,
         }
     }
 
@@ -363,6 +485,15 @@ impl BodyWalker {
 
 impl<'a> Visitor<'a> for BodyWalker {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        // A nested function or class body is a scope of its own for
+        // `super()` (see the module doc); its other facts are collected as
+        // before.
+        if matches!(stmt, Stmt::FunctionDef(_) | Stmt::ClassDef(_)) {
+            self.nested += 1;
+            walk_stmt(self, stmt);
+            self.nested -= 1;
+            return;
+        }
         if let Stmt::For(for_stmt) = stmt {
             // The relation prefix the loop variable inherits.
             let bind_prefix = if let Some(rel) = self.relation_path(&for_stmt.iter) {
@@ -441,6 +572,13 @@ impl<'a> Visitor<'a> for BodyWalker {
     }
 
     fn visit_expr(&mut self, expr: &'a Expr) {
+        if matches!(expr, Expr::Lambda(_)) {
+            self.nested += 1;
+            walk_expr(self, expr);
+            self.nested -= 1;
+            return;
+        }
+        self.record_super_call(expr);
         // Only *load* reads of `<record-var>.<attr>` count — a store target
         // (`self.total = ...`) is a write, not a read.
         if let Expr::Attribute(attr) = expr
@@ -496,8 +634,29 @@ fn terminal_name(expr: &Expr) -> Option<&str> {
     }
 }
 
+/// Whether `call` is a call of the builtin `super`.
+fn is_super(call: &ast::ExprCall) -> bool {
+    matches!(&*call.func, Expr::Name(name) if name.id.as_str() == "super")
+}
+
+/// The address of an AST node, to recognise the same node when the walk
+/// reaches it again.
+fn node_address(call: &ast::ExprCall) -> usize {
+    std::ptr::from_ref(call) as usize
+}
+
+/// A dotted name as written (`models.Model`, `AccountMove`), or `None` for
+/// any other expression.
+fn dotted_name(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Name(name) => Some(name.id.to_string()),
+        Expr::Attribute(attr) => Some(format!("{}.{}", dotted_name(&attr.value)?, attr.attr.id)),
+        _ => None,
+    }
+}
+
 /// Order-preserving de-duplication.
-fn dedup(values: Vec<String>) -> Vec<String> {
+fn dedup<T: Clone + Eq + std::hash::Hash>(values: Vec<T>) -> Vec<T> {
     let mut seen = HashSet::new();
     values
         .into_iter()
