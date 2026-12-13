@@ -86,9 +86,11 @@
 //!     not recorded: it reads the same as a utility function that takes the
 //!     record;
 //!   - any other `super(…)` — stored (`parent = super()`), passed to
-//!     `getattr`, or written inside a nested function or lambda, where a
-//!     zero-argument `super()` does not denote the method's own class — is
-//!     [`SuperCallKind::Dynamic`].
+//!     `getattr`, or written inside the body of a nested function, class or
+//!     lambda, where a zero-argument `super()` does not denote the method's
+//!     own class — is [`SuperCallKind::Dynamic`], keeping any class it
+//!     names. A nested definition's decorators, defaults, annotations and
+//!     bases run in the method itself and are read as the method's own.
 //!
 //!   Nothing is resolved here: which declaration a continuation reaches
 //!   depends on the method resolution order of the class's inheritance
@@ -242,6 +244,21 @@ impl BodyWalker {
         }
     }
 
+    /// Walk the body of a function or class defined inside the method. The
+    /// body is a scope of its own: a zero-argument `super()` there does not
+    /// denote the method's class, and a name it binds (`self = None`) does
+    /// not change what the name denotes in the method after the definition.
+    fn visit_nested_body<'a>(&mut self, body: &'a [Stmt])
+    where
+        Self: Visitor<'a>,
+    {
+        let outer_bindings = self.record_vars.clone();
+        self.nested += 1;
+        self.visit_body(body);
+        self.nested -= 1;
+        self.record_vars = outer_bindings;
+    }
+
     /// Record `expr` if it reaches into an inherited implementation (see
     /// the module doc for the kinds).
     fn record_super_call(&mut self, expr: &Expr) {
@@ -257,25 +274,19 @@ impl BodyWalker {
                 let method = attr.attr.id.to_string();
                 let zero_args =
                     inner.arguments.args.is_empty() && inner.arguments.keywords.is_empty();
-                let (kind, class) = if self.nested > 0 {
-                    (SuperCallKind::Dynamic, String::new())
+                let kind = if self.nested > 0 {
+                    SuperCallKind::Dynamic
                 } else if zero_args && method == self.method {
-                    (SuperCallKind::Cooperative, String::new())
+                    SuperCallKind::Cooperative
                 } else if zero_args {
-                    (SuperCallKind::OtherMethod, String::new())
+                    SuperCallKind::OtherMethod
                 } else {
-                    let class = inner
-                        .arguments
-                        .args
-                        .first()
-                        .and_then(dotted_name)
-                        .unwrap_or_default();
-                    (SuperCallKind::Explicit, class)
+                    SuperCallKind::Explicit
                 };
                 self.super_calls.push(SuperCall {
                     method,
                     kind,
-                    class,
+                    class: written_class(inner),
                 });
             }
             // `C.m(self, …)` inside `def m`.
@@ -304,7 +315,7 @@ impl BodyWalker {
                 self.super_calls.push(SuperCall {
                     method: String::new(),
                     kind: SuperCallKind::Dynamic,
-                    class: String::new(),
+                    class: written_class(call),
                 });
             }
             _ => {}
@@ -483,16 +494,56 @@ impl BodyWalker {
     }
 }
 
+/// The class written as the first argument of a `super(…)` call, dotted as
+/// written (`AccountMove` in `super(AccountMove, self)`); empty for a
+/// zero-argument `super()`. Independent of the continuation's kind: a
+/// [`SuperCallKind::Dynamic`] `parent = super(AccountMove, self)` still
+/// names its class.
+fn written_class(call: &ast::ExprCall) -> String {
+    call.arguments
+        .args
+        .first()
+        .and_then(dotted_name)
+        .unwrap_or_default()
+}
+
 impl<'a> Visitor<'a> for BodyWalker {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         // A nested function or class body is a scope of its own for
         // `super()` (see the module doc); its other facts are collected as
-        // before.
-        if matches!(stmt, Stmt::FunctionDef(_) | Stmt::ClassDef(_)) {
-            self.nested += 1;
-            walk_stmt(self, stmt);
-            self.nested -= 1;
-            return;
+        // before. Only the body is: decorators, parameter defaults and
+        // annotations, and class bases are evaluated in the enclosing method
+        // when the definition runs, so `def helper(v=super().write(vals))`
+        // is the method's own continuation.
+        match stmt {
+            Stmt::FunctionDef(def) => {
+                for decorator in &def.decorator_list {
+                    self.visit_decorator(decorator);
+                }
+                if let Some(type_params) = &def.type_params {
+                    self.visit_type_params(type_params);
+                }
+                self.visit_parameters(&def.parameters);
+                if let Some(returns) = &def.returns {
+                    self.visit_annotation(returns);
+                }
+                self.visit_nested_body(&def.body);
+                return;
+            }
+            Stmt::ClassDef(class) => {
+                for decorator in &class.decorator_list {
+                    self.visit_decorator(decorator);
+                }
+                if let Some(type_params) = &class.type_params {
+                    self.visit_type_params(type_params);
+                }
+                if let Some(arguments) = &class.arguments {
+                    self.visit_arguments(arguments);
+                }
+                self.visit_nested_body(&class.body);
+                return;
+            }
+            _ => {}
         }
         if let Stmt::For(for_stmt) = stmt {
             // The relation prefix the loop variable inherits.
@@ -572,9 +623,14 @@ impl<'a> Visitor<'a> for BodyWalker {
     }
 
     fn visit_expr(&mut self, expr: &'a Expr) {
-        if matches!(expr, Expr::Lambda(_)) {
+        // A lambda's defaults are evaluated where it is written; only its
+        // body is a scope of its own.
+        if let Expr::Lambda(lambda) = expr {
+            if let Some(parameters) = &lambda.parameters {
+                self.visit_parameters(parameters);
+            }
             self.nested += 1;
-            walk_expr(self, expr);
+            self.visit_expr(&lambda.body);
             self.nested -= 1;
             return;
         }

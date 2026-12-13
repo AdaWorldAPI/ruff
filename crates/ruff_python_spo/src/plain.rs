@@ -785,10 +785,10 @@ fn function_from_raw(m: crate::RawMethod) -> Function {
         calls: m.calls,
         constrains: m.constrains,
         onchange: m.onchange,
+        super_calls: m.super_calls,
         // Ruby-arm facts, no Python analogue.
         self_calls: Vec::new(),
         receiver_reads: Vec::new(),
-        super_calls: Vec::new(),
     }
 }
 
@@ -872,6 +872,23 @@ class Thing(Base):
         assert_eq!(f.writes, vec!["data".to_string()]);
         assert_eq!(f.raises, vec!["ValueError".to_string()]);
         assert_eq!(f.calls, vec!["data.update".to_string()]);
+    }
+
+    #[test]
+    fn plain_class_keeps_its_super_calls() {
+        let graph = extract_plain_from_source(
+            "class Child(Parent):\n    def write(self, vals):\n        return super().write(vals)\n",
+            "mod",
+        );
+        let f = &model(&graph, "mod_Child").functions[0];
+        assert_eq!(
+            f.super_calls,
+            [ruff_spo_triplet::SuperCall {
+                method: "write".to_string(),
+                kind: ruff_spo_triplet::SuperCallKind::Cooperative,
+                class: String::new(),
+            }]
+        );
     }
 
     // A module-level def with no enclosing class.

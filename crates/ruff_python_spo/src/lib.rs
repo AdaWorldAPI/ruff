@@ -346,6 +346,9 @@ pub(crate) fn bool_literal(expr: &Expr) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ruff_spo_triplet::SuperCallKind::{
+        self, Cooperative, Dynamic, Explicit, OtherMethod, ParentInvocation,
+    };
     use ruff_spo_triplet::{Triple, expand};
 
     fn has(triples: &[Triple], s: &str, p: &str, o: &str) -> bool {
@@ -989,6 +992,20 @@ class AccountMove(models.Model):
 
     def name_get(self):
         return models.Model.name_get(self.env['res.partner'])
+
+    def scoped(self, vals):
+        def helper(value=super().scoped(vals)):
+            return super(AccountMove, self).scoped(value)
+
+        parent = super(AccountMove, self)
+        return helper, parent
+
+    def rebound(self, vals):
+        def helper():
+            self = None
+            return self
+
+        return models.Model.rebound(self, vals)
 "#;
 
     const REBINDING: &str = r#"
@@ -1173,9 +1190,6 @@ class AccountMove(models.Model):
 
     #[test]
     fn super_calls_record_each_continuation_with_its_kind() {
-        use ruff_spo_triplet::SuperCallKind::{
-            self, Cooperative, Dynamic, Explicit, OtherMethod, ParentInvocation,
-        };
         let graph = extract_from_source(SUPER_CALLS);
         let model = graph
             .models
@@ -1230,6 +1244,23 @@ class AccountMove(models.Model):
         // A class call of the same method on another recordset is not a
         // continuation of this one.
         assert!(calls("name_get").is_empty());
+        // A nested function's default is evaluated in the method, so it is
+        // the method's own continuation; its body is not. A `Dynamic`
+        // continuation keeps the class it names, in a nested body or stored.
+        assert_eq!(
+            calls("scoped"),
+            [
+                call("scoped", Cooperative, ""),
+                call("scoped", Dynamic, "AccountMove"),
+                call("", Dynamic, "AccountMove"),
+            ]
+        );
+        // `self = None` inside a nested function does not rebind the
+        // method's `self`.
+        assert_eq!(
+            calls("rebound"),
+            [call("rebound", ParentInvocation, "models.Model")]
+        );
 
         // `super()` calls are a struct field only: they are not self calls.
         let write = model
