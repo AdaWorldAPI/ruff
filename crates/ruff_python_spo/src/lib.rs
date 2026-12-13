@@ -986,6 +986,9 @@ class AccountMove(models.Model):
 
     def plain(self):
         return self._post()
+
+    def name_get(self):
+        return models.Model.name_get(self.env['res.partner'])
 "#;
 
     const REBINDING: &str = r#"
@@ -1224,6 +1227,9 @@ class AccountMove(models.Model):
             [call("_sequence_regex", Cooperative, "")]
         );
         assert!(calls("plain").is_empty());
+        // A class call of the same method on another recordset is not a
+        // continuation of this one.
+        assert!(calls("name_get").is_empty());
 
         // `super()` calls are a struct field only: they are not self calls.
         let write = model
