@@ -21,6 +21,7 @@
 //! | `self.attr = …` / `record.attr = …`     | [`Function::writes`] | `writes_field`       |
 //! | write guarded by a blank/`None` test (J1)| [`Function::guarded_writes`]| `writes_if_blank` |
 //! | `self.create/write/unlink/…(…)`         | [`Function::calls`]  | `calls`              |
+//! | `self._post(…)` (any other own-recordset call) | [`Function::self_calls`] | none (struct field only) |
 //!
 //! Odoo relations carry their cardinality too: `target` (comodel),
 //! `inverse_name` (One2many inverse), and `relation_kind`
@@ -146,6 +147,9 @@ pub(crate) struct RawMethod {
     /// Closed-set ORM-mutator dispatches (`create`/`write`/`unlink`/…), as
     /// `"<receiver>.<method>"`.
     pub calls: Vec<String>,
+    /// Methods called on the method's own recordset (`self._post()`), as
+    /// written; see `functions.rs`.
+    pub self_calls: Vec<String>,
 }
 
 /// Extract a [`ModelGraph`] from a single Python source string.
@@ -289,8 +293,8 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
                         writes: m.writes.clone(),
                         guarded_writes: m.guarded_writes.clone(),
                         calls: m.calls.clone(),
-                        // Ruby-arm facts, no Python analogue.
-                        self_calls: Vec::new(),
+                        self_calls: m.self_calls.clone(),
+                        // Ruby-arm fact, no Python analogue.
                         receiver_reads: Vec::new(),
                     })
                     .collect(),
@@ -905,6 +909,85 @@ class AccountMove(models.Model):
         total = 0
         return total
 "#;
+
+    const SELF_CALLS: &str = r#"
+from odoo import models
+
+class AccountMove(models.Model):
+    _name = 'account.move'
+
+    def action_post(self):
+        if self:
+            self._post(soft=False)
+        return False
+
+    def create_entries(self, vals_list):
+        with self._check_balanced(vals_list):
+            return self.create(vals_list)
+
+    def post_each(self):
+        for move in self:
+            move._post()
+        for line in self.line_ids:
+            line._reconcile()
+
+    def chained(self):
+        self.filtered(lambda m: m.state == 'draft')._post()
+        handler = self._post
+        return handler
+
+    def _post(self, soft=True):
+        self.write({'state': 'posted'})
+"#;
+
+    #[test]
+    fn calls_on_the_own_recordset_are_self_calls() {
+        let graph = extract_from_source(SELF_CALLS);
+        let model = graph
+            .models
+            .iter()
+            .find(|m| m.name == "account_move")
+            .expect("account_move model");
+        let func = |name: &str| {
+            model
+                .functions
+                .iter()
+                .find(|f| f.name == name)
+                .unwrap_or_else(|| panic!("missing function {name}"))
+        };
+
+        // `self._post(soft=False)`: a self call, and not a mutator call.
+        let post = func("action_post");
+        assert_eq!(post.self_calls, ["_post"]);
+        assert!(post.calls.is_empty());
+        // The callee is still a load of `self._post`, so `reads` is unchanged.
+        assert!(post.reads.contains(&"_post".to_string()));
+
+        // A call in a `with` item is a self call; `self.create(…)` stays a
+        // mutator `calls` entry and is not repeated as a self call.
+        let create = func("create_entries");
+        assert_eq!(create.self_calls, ["_check_balanced"]);
+        assert_eq!(create.calls, ["self.create"]);
+
+        // `move` is bound directly over `self`, `line` over `self.line_ids`:
+        // only the first call is on the method's own recordset.
+        let post_each = func("post_each");
+        assert_eq!(post_each.self_calls, ["_post"]);
+        assert!(!post_each.self_calls.contains(&"_reconcile".to_string()));
+
+        // A call whose receiver is another call, and a method referenced
+        // without calling it, are not self calls; `filtered` itself is.
+        assert_eq!(func("chained").self_calls, ["filtered"]);
+
+        // `self.write(…)` is a mutator.
+        let inner = func("_post");
+        assert!(inner.self_calls.is_empty());
+        assert_eq!(inner.calls, ["self.write"]);
+
+        // Self calls are a struct field only: `expand` emits no triple for them.
+        let t = expand(&graph);
+        assert!(!t.iter().any(|t| t.o.ends_with("_post") && t.p == "calls"));
+    }
 
     #[test]
     fn dto_arm_writes_guarded_writes_and_calls() {
