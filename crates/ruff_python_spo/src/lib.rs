@@ -940,6 +940,137 @@ class AccountMove(models.Model):
         self.write({'state': 'posted'})
 "#;
 
+    const REBINDING: &str = r#"
+from odoo import models
+
+class AccountMove(models.Model):
+    _name = 'account.move'
+
+    def loop_over_other_records(self, other_records):
+        for record in self:
+            record._own_loop()
+        for record in other_records:
+            record._foreign_loop()
+            record.foreign_field = 1
+
+    def plain_reassignment(self, other_record):
+        for move in self:
+            move._own_before()
+            move = other_record
+            move._foreign_after()
+
+    def narrowed_in_place(self):
+        self = self.sorted(lambda m: m.date)
+        self._after_sorted()
+        for move in self:
+            move.sorted_field = 1
+
+    def derived_recordsets(self):
+        todo = self.filtered(lambda m: m.state == 'draft')
+        todo.todo_field = 1
+        rest = self - todo
+        for move in rest:
+            move.rest_field = 1
+        both = todo | rest
+        both._on_union()
+
+    def registry_lookup(self):
+        partner = self.env['res.partner'].browse(1)
+        partner.registry_field = 1
+        partner._registry_call()
+
+    def relation_alias(self):
+        lines = self.line_ids.filtered(lambda l: l.balance)
+        lines.alias_field = 1
+        first = self[0]
+        first.first_field = 1
+
+    def mapped_result(self):
+        partners = self.mapped('partner_id')
+        partners.mapped_field = 1
+
+    def unpacked(self, pairs):
+        for record in self:
+            record._own_unpacked()
+        for record, value in pairs:
+            record._foreign_unpacked()
+
+    def union_with_untracked(self, extra):
+        moves = self.filtered(lambda m: m.state)
+        moves |= extra
+        moves._after_untracked_union()
+"#;
+
+    /// A name keeps its recordset binding only while it denotes that
+    /// recordset. Each method below pairs a call or write that must count with
+    /// one that must not, under distinct names, so neither half can pass by
+    /// accident.
+    #[test]
+    fn rebinding_a_name_replaces_its_recordset_binding() {
+        let graph = extract_from_source(REBINDING);
+        let model = graph
+            .models
+            .iter()
+            .find(|m| m.name == "account_move")
+            .expect("account_move model");
+        let func = |name: &str| {
+            model
+                .functions
+                .iter()
+                .find(|f| f.name == name)
+                .unwrap_or_else(|| panic!("missing function {name}"))
+        };
+
+        // A later loop over an untracked iterable rebinds the loop variable.
+        let f = func("loop_over_other_records");
+        assert_eq!(f.self_calls, ["_own_loop"]);
+        assert!(!f.writes.contains(&"foreign_field".to_string()));
+
+        // So does a plain assignment; the call before it still counts.
+        assert_eq!(func("plain_reassignment").self_calls, ["_own_before"]);
+
+        // Narrowing `self` in place keeps it the own recordset.
+        let f = func("narrowed_in_place");
+        assert!(f.self_calls.contains(&"_after_sorted".to_string()));
+        assert_eq!(f.writes, ["sorted_field"]);
+
+        // Subsets and set operations of the own recordset are the own
+        // recordset.
+        let f = func("derived_recordsets");
+        assert_eq!(f.writes, ["todo_field", "rest_field"]);
+        assert!(f.self_calls.contains(&"_on_union".to_string()));
+
+        // A registry lookup returns another model.
+        let f = func("registry_lookup");
+        assert!(f.writes.is_empty(), "{:?}", f.writes);
+        assert!(!f.self_calls.contains(&"_registry_call".to_string()));
+        assert!(
+            !f.reads.iter().any(|r| r.starts_with("env.")),
+            "{:?}",
+            f.reads
+        );
+
+        // A filtered relation reads through the relation; an element of the
+        // own recordset is the own recordset.
+        assert_eq!(
+            func("relation_alias").writes,
+            ["line_ids.alias_field", "first_field"]
+        );
+
+        // `mapped` may return another model, so its result is not tracked.
+        assert!(func("mapped_result").writes.is_empty());
+
+        // Elements of an unpacked tuple are not tracked.
+        assert_eq!(func("unpacked").self_calls, ["_own_unpacked"]);
+
+        // A union with an untracked recordset drops the binding.
+        assert!(
+            !func("union_with_untracked")
+                .self_calls
+                .contains(&"_after_untracked_union".to_string())
+        );
+    }
+
     #[test]
     fn calls_on_the_own_recordset_are_self_calls() {
         let graph = extract_from_source(SELF_CALLS);
