@@ -284,6 +284,29 @@ pub struct Field {
     /// read the struct field directly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stored: Option<bool>,
+    /// Why the field has no column on its model's own table, when the
+    /// frontend can establish that it has none. `None` when it has one or
+    /// when that is not known (a non-literal `store=`, files that disagree).
+    /// Not expanded as a triple; consumers read the struct field directly,
+    /// like [`Self::stored`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_column: Option<NoColumn>,
+}
+
+/// Why a field has no column on its model's own table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoColumn {
+    /// A One2many (the comodel's Many2one holds the column) or a Many2many
+    /// (a relation table holds the pairs).
+    Relation,
+    /// Declared `store=False`.
+    NotStored,
+    /// Computed or related, with no `store=`: Odoo stores neither by default.
+    Derived,
+    /// A Binary or Image field kept as an attachment, Odoo's default; only
+    /// `attachment=False` gives it a column.
+    Attachment,
 }
 
 /// One method / function.
@@ -1156,6 +1179,7 @@ mod dto_surface_tests {
         "field_type",
         "inverse_name",
         "name",
+        "no_column",
         "not_null",
         "relation_kind",
         "stored",
@@ -1254,6 +1278,7 @@ mod dto_surface_tests {
             field_type: Some("string".into()),
             not_null: Some(true),
             stored: Some(true),
+            no_column: Some(NoColumn::Derived),
         }
     }
 
