@@ -579,6 +579,7 @@ class Doc(models.Model):
     _name = 'x.doc'
 
     contested = fields.Char(required=True)
+    contested_back = fields.Char(required=False)
     agreed = fields.Char(required=True)
     stored_contested = fields.Char(store=True, required=True)
     tightened = fields.Char()
@@ -594,6 +595,7 @@ class DocReopen(models.Model):
     _inherit = 'x.doc'
 
     contested = fields.Char(required=False)
+    contested_back = fields.Char(required=True)
     agreed = fields.Char(required=True)
     stored_contested = fields.Char(store=False)
     tightened = fields.Char(required=True)
@@ -604,7 +606,10 @@ class DocReopen(models.Model):
         let _ = fs::remove_dir_all(&root);
         let not_null = |f: &str| has(&t, &format!("odoo:x_doc.{f}"), "column_not_null", "true");
         // The files disagree, so the winner depends on load order: no claim.
+        // The two fields disagree in opposite directions, so whichever file
+        // the walk reads last, a last-declaration-wins rule would claim one.
         assert!(!not_null("contested"));
+        assert!(!not_null("contested_back"));
         assert!(!not_null("stored_contested"));
         // The files agree, or only one of them writes required=.
         assert!(not_null("agreed"));
