@@ -106,6 +106,10 @@ pub(crate) struct RawClass {
     /// source order is the order Odoo applies declarations; across files that
     /// order depends on addon loading, which the walk does not know.
     pub source: usize,
+    /// Whether Odoo manages the model's table (`_auto`): the assigned value,
+    /// else `False` for a class defining an `AbstractModel` and `True` for any
+    /// other defining class, and [`BoolKwarg::Absent`] for a reopen.
+    pub auto: BoolKwarg,
 }
 
 /// A boolean keyword argument of a field declaration, as written.
@@ -273,12 +277,13 @@ fn resolve_name(class: &RawClass) -> Option<String> {
 }
 
 /// Per-model accumulator: the raw fields + methods (borrowed from the input
-/// classes) plus the deduped inherit-parent set, keyed by resolved model name
-/// in [`build_graph`]'s phase 1.
+/// classes) plus the deduped inherit-parent set and each class's `_auto`,
+/// keyed by resolved model name in [`build_graph`]'s phase 1.
 type ModelAccum<'a> = (
     Vec<(usize, &'a RawField)>,
     Vec<&'a RawMethod>,
     BTreeSet<String>,
+    Vec<BoolKwarg>,
 );
 
 /// Whether each Odoo field of one model has a `NOT NULL` column, decided from
@@ -411,6 +416,7 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
             .0
             .extend(class.fields.iter().map(|f| (class.source, f)));
         entry.1.extend(&class.methods);
+        entry.3.push(class.auto);
         for parent in &class.inherits {
             let parent = parent.replace('.', "_");
             if parent != model_name {
@@ -422,12 +428,23 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
     // Phase 2: build each model with a model-level compute→depends join.
     let models = by_model
         .into_iter()
-        .map(|(name, (fields, methods, inherits))| {
+        .map(|(name, (fields, methods, inherits, autos))| {
             let depends_by_method: HashMap<&str, &Vec<String>> = methods
                 .iter()
                 .map(|m| (m.name.as_str(), &m.depends))
                 .collect();
-            let not_null = odoo_not_null_by_name(&fields);
+            // Odoo creates columns and their constraints only for a model it
+            // manages (`_auto`): an AbstractModel, or a SQL-view model with
+            // `_auto = False`, gets no NOT NULL from `required=`. A model seen
+            // only through reopens is taken as managed.
+            let managed = autos
+                .iter()
+                .all(|a| matches!(a, BoolKwarg::Absent | BoolKwarg::Literal(true)));
+            let not_null = if managed {
+                odoo_not_null_by_name(&fields)
+            } else {
+                HashMap::new()
+            };
             Model {
                 fields: fields
                     .iter()
@@ -651,6 +668,54 @@ class DocReopen(models.Model):
         assert!(!not_null("expanded"));
         assert!(!not_null("expanded_reopen"));
         assert!(!not_null("store_reopened"));
+    }
+
+    /// Odoo creates a model's columns and constraints only when it manages the
+    /// table (`_auto`): not for an `AbstractModel`, and not for a model with
+    /// `_auto = False` (a SQL view) or a non-literal `_auto`.
+    #[test]
+    fn odoo_required_claims_no_column_on_an_unmanaged_model() {
+        let graph = extract_from_source(
+            r#"
+from odoo import models, fields
+
+class Report(models.Model):
+    _name = 'x.report'
+    _auto = False
+
+    name = fields.Char(required=True)
+
+class Mixin(models.AbstractModel):
+    _name = 'x.mixin'
+
+    name = fields.Char(required=True)
+
+class Dynamic(models.Model):
+    _name = 'x.dynamic'
+    _auto = MANAGED
+
+    name = fields.Char(required=True)
+
+class Table(models.Model):
+    _name = 'x.table'
+    _auto = True
+
+    name = fields.Char(required=True)
+
+class Plain(models.Model):
+    _name = 'x.plain'
+
+    name = fields.Char(required=True)
+"#,
+        );
+        let t = expand(&graph);
+        let not_null =
+            |model: &str| has(&t, &format!("odoo:{model}.name"), "column_not_null", "true");
+        assert!(!not_null("x_report"));
+        assert!(!not_null("x_mixin"));
+        assert!(!not_null("x_dynamic"));
+        assert!(not_null("x_table"));
+        assert!(not_null("x_plain"));
     }
 
     /// Declarations in different files are ordered by addon loading, which a
