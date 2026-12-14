@@ -122,6 +122,8 @@ pub(crate) struct RawField {
     pub field_type: Option<String>,
     /// The `store=` kwarg value on a computed field, if present.
     pub stored: Option<bool>,
+    /// The `required=` kwarg value, when it is a boolean literal.
+    pub required: Option<bool>,
 }
 
 /// One `def ...` declaration with its extracted body facts.
@@ -219,6 +221,18 @@ fn resolve_name(class: &RawClass) -> Option<String> {
 /// in [`build_graph`]'s phase 1.
 type ModelAccum<'a> = (Vec<&'a RawField>, Vec<&'a RawMethod>, BTreeSet<String>);
 
+/// Whether an Odoo field's column is `NOT NULL`: `Some(true)` for
+/// `required=True` on a field that has a column on its model's own table, and
+/// `None` otherwise. A One2many is the comodel's Many2one and a Many2many is a
+/// relation table, so neither has a column here, whatever `required=` says
+/// (the same rule the Django arm applies to a `ManyToManyField`).
+/// `required=False`, a non-literal value and an absent keyword all leave the
+/// column nullable, which is Odoo's default.
+fn odoo_not_null(f: &RawField) -> Option<bool> {
+    let has_column = !matches!(f.relation_kind.as_deref(), Some("one2many" | "many2many"));
+    (has_column && f.required == Some(true)).then_some(true)
+}
+
 /// Assemble raw classes into a [`ModelGraph`].
 ///
 /// Classes that resolve to the same model (Odoo `_inherit` reopens across
@@ -274,7 +288,7 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
                         inverse_name: f.inverse_name.clone(),
                         relation_kind: f.relation_kind.clone(),
                         field_type: f.field_type.clone(),
-                        not_null: None,
+                        not_null: odoo_not_null(f),
                         stored: f.stored,
                     })
                     .collect(),
@@ -389,6 +403,38 @@ class AccountCashRounding(models.Model):
         difference = self.round(amount) - amount
         return currency.round(difference)
 "#;
+
+    #[test]
+    fn odoo_required_marks_a_column_not_null_only_where_a_column_exists() {
+        let graph = extract_from_source(
+            r#"
+from odoo import models, fields
+
+class Doc(models.Model):
+    _name = 'x.doc'
+
+    name = fields.Char(required=True)
+    journal_id = fields.Many2one('x.journal', required=True)
+    note = fields.Text(required=False)
+    flexible = fields.Char(required=lambda self: self.env.context.get('strict'))
+    plain = fields.Date()
+    line_ids = fields.One2many('x.line', 'doc_id', required=True)
+    tag_ids = fields.Many2many('x.tag', required=True)
+"#,
+        );
+        let t = expand(&graph);
+        let not_null = |f: &str| has(&t, &format!("odoo:x_doc.{f}"), "column_not_null", "true");
+        // required=True on a scalar and on a Many2one: both are columns here.
+        assert!(not_null("name"));
+        assert!(not_null("journal_id"));
+        // required=False, a non-literal value and no keyword: nullable.
+        assert!(!not_null("note"));
+        assert!(!not_null("flexible"));
+        assert!(!not_null("plain"));
+        // A One2many and a Many2many have no column on this table.
+        assert!(!not_null("line_ids"));
+        assert!(!not_null("tag_ids"));
+    }
 
     #[test]
     fn cash_rounding_model_fields_functions_and_raise() {
