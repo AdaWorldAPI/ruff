@@ -225,11 +225,13 @@ type ModelAccum<'a> = (Vec<&'a RawField>, Vec<&'a RawMethod>, BTreeSet<String>);
 /// `required=True` on a field that has a column on its model's own table, and
 /// `None` otherwise. A One2many is the comodel's Many2one and a Many2many is a
 /// relation table, so neither has a column here, whatever `required=` says
-/// (the same rule the Django arm applies to a `ManyToManyField`).
-/// `required=False`, a non-literal value and an absent keyword all leave the
+/// (the same rule the Django arm applies to a `ManyToManyField`). A computed
+/// field has a column only with `store=True`: Odoo does not store computes by
+/// default. `required=False`, a non-literal value and an absent keyword all leave the
 /// column nullable, which is Odoo's default.
 fn odoo_not_null(f: &RawField) -> Option<bool> {
-    let has_column = !matches!(f.relation_kind.as_deref(), Some("one2many" | "many2many"));
+    let has_column = !matches!(f.relation_kind.as_deref(), Some("one2many" | "many2many"))
+        && (f.compute.is_none() || f.stored == Some(true));
     (has_column && f.required == Some(true)).then_some(true)
 }
 
@@ -420,6 +422,9 @@ class Doc(models.Model):
     plain = fields.Date()
     line_ids = fields.One2many('x.line', 'doc_id', required=True)
     tag_ids = fields.Many2many('x.tag', required=True)
+    total = fields.Monetary(compute='_compute_total', store=True, required=True)
+    shown = fields.Monetary(compute='_compute_shown', store=False, required=True)
+    derived = fields.Monetary(compute='_compute_derived', required=True)
 "#,
         );
         let t = expand(&graph);
@@ -434,6 +439,11 @@ class Doc(models.Model):
         // A One2many and a Many2many have no column on this table.
         assert!(!not_null("line_ids"));
         assert!(!not_null("tag_ids"));
+        // A compute has a column only with store=True (Odoo's default is not
+        // to store it).
+        assert!(not_null("total"));
+        assert!(!not_null("shown"));
+        assert!(!not_null("derived"));
     }
 
     #[test]
