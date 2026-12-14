@@ -1069,6 +1069,62 @@ class AccountMove(models.Model):
         moves._after_untracked_union()
 "#;
 
+    /// A dict literal passed to `write`/`update` on a tracked recordset writes
+    /// each string-literal key; each method pairs a case that must count with
+    /// one that must not.
+    #[test]
+    fn write_dict_literal_keys_are_writes() {
+        let graph = extract_from_source(
+            r#"
+from odoo import models, fields
+
+class AccountMove(models.Model):
+    _inherit = 'account.move'
+
+    def post(self, vals):
+        self.write({'state': 'posted', 'posted_before': True})
+        self.write(vals)
+
+    def each(self, other):
+        for move in self:
+            move.write({'name': '/'})
+        other.write({'foreign': 1})
+
+    def subset(self):
+        self.filtered(lambda m: m.state).update({'checked': True})
+        self.line_ids.write({'display_type': False})
+        self.env['res.partner'].write({'registry': 1})
+
+    def keys(self, key, vals):
+        self.write({**vals, 'literal': 1, key: 2})
+        self.create({'created': 1})
+"#,
+        );
+        let model = graph
+            .models
+            .iter()
+            .find(|m| m.name == "account_move")
+            .expect("account_move model");
+        let writes = |name: &str| {
+            model
+                .functions
+                .iter()
+                .find(|f| f.name == name)
+                .unwrap_or_else(|| panic!("missing function {name}"))
+                .writes
+                .clone()
+        };
+        // Literal keys count; a `vals` argument names no field.
+        assert_eq!(writes("post"), ["state", "posted_before"]);
+        // A loop variable over `self` is the own recordset; another one is not.
+        assert_eq!(writes("each"), ["name"]);
+        // A same-model subset writes the field; a relation writes through its
+        // prefix; a registry lookup is another model.
+        assert_eq!(writes("subset"), ["checked", "line_ids.display_type"]);
+        // Only string-literal keys count, and `create` makes new records.
+        assert_eq!(writes("keys"), ["literal"]);
+    }
+
     /// A name keeps its recordset binding only while it denotes that
     /// recordset. Each method below pairs a call or write that must count with
     /// one that must not, under distinct names, so neither half can pass by

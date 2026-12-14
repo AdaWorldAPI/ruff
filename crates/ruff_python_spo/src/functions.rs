@@ -53,6 +53,11 @@
 //!   NOT covered (honest gaps, not silently dropped): `unless`-style
 //!   `if self.x: pass else: self.x = v`, `elif` chains, `x == False` guards,
 //!   `getattr`/`setattr` forms.
+//!   In an Odoo model ([`Frontend::Odoo`]), a `write`/`update` call on a
+//!   tracked recordset whose first argument is a dict literal also writes
+//!   each string-literal key
+//!   (`self.write({'state': 'posted'})` writes `state`); see
+//!   `BodyWalker::record_dict_writes`.
 //! - **`calls`** (Inferred) — a dispatch of one of the closed
 //!   [`ORM_MUTATORS`] verbs, recorded as `"<receiver>.<method>"`. The
 //!   receiver is rendered by [`BodyWalker::receiver_label`]: a bound
@@ -154,8 +159,19 @@ const SAME_MODEL_METHODS: &[&str] = &[
     "copy",
 ];
 
+/// Which frontend a method body belongs to. The walk is the same for both;
+/// only the Odoo arm reads a dict literal passed to `write`/`update` as field
+/// writes, because on a plain class `self.data.update({...})` updates a dict.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Frontend {
+    /// An Odoo model method: `write`/`update` take a field-value dict.
+    Odoo,
+    /// A method of a plain Python class.
+    Plain,
+}
+
 /// Analyse a method into its decorator + body facts.
-pub(crate) fn analyze_method(func: &StmtFunctionDef) -> RawMethod {
+pub(crate) fn analyze_method(func: &StmtFunctionDef, frontend: Frontend) -> RawMethod {
     let mut depends = Vec::new();
     let mut constrains = Vec::new();
     let mut onchange = Vec::new();
@@ -171,7 +187,7 @@ pub(crate) fn analyze_method(func: &StmtFunctionDef) -> RawMethod {
         }
     }
 
-    let mut walker = BodyWalker::new(func.name.id.as_str());
+    let mut walker = BodyWalker::new(func.name.id.as_str(), frontend);
     walker.visit_body(&func.body);
 
     RawMethod {
@@ -220,6 +236,8 @@ struct BodyWalker {
     nested: u32,
     /// Calls into an inherited implementation (see the module doc).
     super_calls: Vec<SuperCall>,
+    /// The frontend the body belongs to (see [`Frontend`]).
+    frontend: Frontend,
     /// The `super(…)` call nodes already recorded as the receiver of a
     /// continuation, by address, so that the visit of the inner node does not
     /// record it a second time as a dynamic `super()`.
@@ -227,7 +245,7 @@ struct BodyWalker {
 }
 
 impl BodyWalker {
-    fn new(method: &str) -> Self {
+    fn new(method: &str, frontend: Frontend) -> Self {
         Self {
             record_vars: HashMap::from([("self".to_string(), String::new())]),
             reads: Vec::new(),
@@ -241,6 +259,7 @@ impl BodyWalker {
             nested: 0,
             super_calls: Vec::new(),
             named_supers: HashSet::new(),
+            frontend,
         }
     }
 
@@ -440,6 +459,30 @@ impl BodyWalker {
             return name.id.to_string();
         }
         "<expr>".to_string()
+    }
+
+    /// `<recordset>.write({'f': v, ...})` / `.update({...})`: each string-literal
+    /// key of a dict-literal first argument is a write of that field on the
+    /// receiver's recordset, rendered through its relation prefix like a store
+    /// target (`self.line_ids.write({'name': n})` writes `line_ids.name`).
+    /// Nothing is recorded when the receiver is not a tracked recordset, the
+    /// argument is not a dict literal (`self.write(vals)`), or a key is not a
+    /// string literal (`{**vals}`, `{key: v}`).
+    fn record_dict_writes(&mut self, call: &ast::ExprCall, attr: &ast::ExprAttribute) {
+        if self.frontend != Frontend::Odoo || !matches!(attr.attr.id.as_str(), "write" | "update") {
+            return;
+        }
+        let Some(prefix) = self.binding_of(&attr.value) else {
+            return;
+        };
+        let Some(Expr::Dict(dict)) = call.arguments.args.first() else {
+            return;
+        };
+        for item in &dict.items {
+            if let Some(Expr::StringLiteral(key)) = &item.key {
+                self.writes.push(join_path(&prefix, key.value.to_str()));
+            }
+        }
     }
 
     /// `self.x = self.x or v` (or a bound record-var's field) — the Python
@@ -664,6 +707,7 @@ impl<'a> Visitor<'a> for BodyWalker {
             let receiver = self.receiver_label(&attr.value);
             self.calls
                 .push(format!("{receiver}.{}", attr.attr.id.as_str()));
+            self.record_dict_writes(call, attr);
         }
         walk_expr(self, expr);
     }

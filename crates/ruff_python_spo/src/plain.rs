@@ -41,7 +41,7 @@ use ruff_python_ast::{Expr, Number, Operator, Stmt, StmtAssign, StmtClassDef};
 use ruff_python_parser::parse_module;
 use ruff_spo_triplet::{Field, Function, Model, ModelGraph};
 
-use crate::functions::analyze_method;
+use crate::functions::{Frontend, analyze_method};
 use crate::name_id;
 
 /// Why one site contributed less than it could have — the plain arm's
@@ -247,7 +247,7 @@ pub fn extract_plain_from_source_with_config(
                     &mut residuals,
                 ));
             }
-            Stmt::FunctionDef(func) => module_functions.push(analyze_method(func)),
+            Stmt::FunctionDef(func) => module_functions.push(analyze_method(func, Frontend::Plain)),
             Stmt::Assign(assign) => {
                 record_module_constant(
                     single_name_target(assign),
@@ -564,7 +564,9 @@ fn walk_plain_class(
                     ));
                 }
             }
-            Stmt::FunctionDef(func) => functions.push(function_from_raw(analyze_method(func))),
+            Stmt::FunctionDef(func) => {
+                functions.push(function_from_raw(analyze_method(func, Frontend::Plain)));
+            }
             Stmt::ClassDef(nested) => {
                 residuals.push(residual(
                     PlainResidualReason::NestedClass,
