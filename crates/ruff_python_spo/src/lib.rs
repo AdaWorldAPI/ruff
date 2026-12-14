@@ -390,15 +390,15 @@ impl<'a> FieldEffect<'a> {
     /// the same field: a model that sets both `_name` and `_inherit` copies the
     /// parent's field and overrides only the attributes it writes.
     fn inherit(mut self, parent: FieldEffect<'a>) -> Self {
-        // An override that changes the field's type keeps none of the
-        // parent's attributes; when either side's type is not established,
-        // neither is what carries over, so nothing does.
-        if self.kind != parent.kind || matches!(self.kind, Kind::Unknown | Kind::Mixed) {
-            if parent.required != Decided::Unwritten && self.required == Decided::Unwritten {
-                self.required = Decided::Contested;
-            }
-            return self;
-        }
+        // Types that do not match, or are not established on either side,
+        // leave open which of the parent's attributes carry over: an override
+        // that changes the type keeps none of them, while a parent whose own
+        // declarations mix types may still pass on those of a compatible one.
+        // So an attribute the parent writes and the child does not becomes
+        // contested, and claims nothing; one the parent leaves unwritten stays
+        // unwritten.
+        let compatible =
+            self.kind == parent.kind && !matches!(self.kind, Kind::Unknown | Kind::Mixed);
         for (own, theirs) in [
             (&mut self.required, parent.required),
             (&mut self.stored, parent.stored),
@@ -406,9 +406,16 @@ impl<'a> FieldEffect<'a> {
             (&mut self.computed, parent.computed),
             (&mut self.related, parent.related),
         ] {
-            if *own == Decided::Unwritten {
-                *own = theirs;
+            if *own == Decided::Unwritten && theirs != Decided::Unwritten {
+                *own = if compatible {
+                    theirs
+                } else {
+                    Decided::Contested
+                };
             }
+        }
+        if !compatible {
+            return self;
         }
         self.multi |= parent.multi;
         self.binary |= parent.binary;
@@ -855,6 +862,33 @@ class Mixin(models.AbstractModel):
     _name = 'x.mixin'
 
     transient = fields.Char(store=False)
+
+class MixedBase(models.Model):
+    _name = 'x.mixed'
+
+    value = fields.Integer()
+
+class MixedReopen(models.Model):
+    _inherit = 'x.mixed'
+
+    value = fields.Char(store=True)
+
+class MixedChild(models.Model):
+    _name = 'x.mixed_child'
+    _inherit = 'x.mixed'
+
+    value = fields.Char(compute='_compute_value')
+
+class CleanBase(models.Model):
+    _name = 'x.clean'
+
+    value = fields.Char()
+
+class CleanChild(models.Model):
+    _name = 'x.clean_child'
+    _inherit = 'x.clean'
+
+    value = fields.Char(compute='_compute_value')
 "#,
         );
         let no_column = |model: &str, field: &str| {
@@ -896,6 +930,11 @@ class Mixin(models.AbstractModel):
         assert_eq!(doc("retyped"), None);
         // An abstract model has no table, so nothing is claimed about it.
         assert_eq!(no_column("x_mixin", "transient"), None);
+        // A parent whose declarations mix types may still pass on `store=True`
+        // from its Char declaration, so the child's compute claims nothing;
+        // through a parent of one type that writes no storage it is Derived.
+        assert_eq!(no_column("x_mixed_child", "value"), None);
+        assert_eq!(no_column("x_clean_child", "value"), Some(NoColumn::Derived));
     }
 
     #[test]
