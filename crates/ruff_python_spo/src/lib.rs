@@ -138,6 +138,10 @@ pub(crate) struct RawField {
     /// Whether a `related=` kwarg is present (Odoo does not store a related
     /// field by default).
     pub related: bool,
+    /// Whether a `compute=` kwarg is present at all. `compute` holds only a
+    /// method name given as a string; Odoo also takes a callable, which is a
+    /// computed (by default unstored) field all the same.
+    pub compute_declared: bool,
 }
 
 /// One `def ...` declaration with its extracted body facts.
@@ -312,7 +316,7 @@ fn odoo_not_null_by_name(fields: &[(usize, &RawField)]) -> HashMap<String, Optio
         if f.store_declared {
             e.stored.write(*source, f.stored);
         }
-        e.derived |= f.compute.is_some() || f.related;
+        e.derived |= f.compute_declared || f.related;
         e.multi |= matches!(f.relation_kind.as_deref(), Some("one2many" | "many2many"));
     }
     eff.into_iter()
@@ -534,6 +538,9 @@ class Doc(models.Model):
     tightened = fields.Char()
     opaque = fields.Char(required=True)
     store_opaque = fields.Char(required=True, store=STORE)
+    lambda_compute = fields.Float(compute=lambda self: self._total(), required=True)
+    lambda_stored = fields.Float(compute=lambda self: self._total(), store=True, required=True)
+    lambda_unstored = fields.Float(compute=lambda self: self._total(), store=False, required=True)
     store_reopened = fields.Char(required=True, store=True)
 
 class DocReopen(models.Model):
@@ -575,6 +582,10 @@ class DocReopen(models.Model):
         // A non-literal store= leaves storage unknown, so no column is
         // claimed, on a fresh field and as a reopen over store=True.
         assert!(!not_null("store_opaque"));
+        // A callable compute is a compute: stored only with store=True.
+        assert!(!not_null("lambda_compute"));
+        assert!(not_null("lambda_stored"));
+        assert!(!not_null("lambda_unstored"));
         assert!(!not_null("store_reopened"));
     }
 

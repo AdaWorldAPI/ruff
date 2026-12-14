@@ -133,6 +133,7 @@ fn field_from_assign(name: &str, value: &Expr) -> Option<RawField> {
         required_declared: call.arguments.find_keyword("required").is_some(),
         store_declared: call.arguments.find_keyword("store").is_some(),
         related: call.arguments.find_keyword("related").is_some(),
+        compute_declared: call.arguments.find_keyword("compute").is_some(),
     })
 }
 
