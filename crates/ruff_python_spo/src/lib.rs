@@ -789,6 +789,7 @@ class Doc(models.Model):
     attached = fields.Binary(attachment=True)
     blob = fields.Binary(attachment=False)
     blob_opaque = fields.Binary(attachment=USE_ATTACHMENT)
+    binary_store_opaque = fields.Binary(store=STORE)
     retyped = fields.Char()
 
 class DocReopen(models.Model):
@@ -828,6 +829,8 @@ class Mixin(models.AbstractModel):
         assert_eq!(doc("attached"), Some(NoColumn::Attachment));
         assert_eq!(doc("blob"), None);
         assert_eq!(doc("blob_opaque"), None);
+        // Unknown storage claims no reason, not even the attachment default.
+        assert_eq!(doc("binary_store_opaque"), None);
         // Declarations of different types claim nothing.
         assert_eq!(doc("retyped"), None);
         // An abstract model has no table, so nothing is claimed about it.
