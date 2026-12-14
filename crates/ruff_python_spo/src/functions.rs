@@ -466,10 +466,18 @@ impl BodyWalker {
     /// receiver's recordset, rendered through its relation prefix like a store
     /// target (`self.line_ids.write({'name': n})` writes `line_ids.name`).
     /// Nothing is recorded when the receiver is not a tracked recordset, the
-    /// argument is not a dict literal (`self.write(vals)`), or a key is not a
-    /// string literal (`{**vals}`, `{key: v}`).
+    /// argument is not a dict literal (`self.write(vals)`), a key is not a
+    /// string literal (`{**vals}`, `{key: v}`), or `update` is called on an
+    /// attribute (`self.data.update({...})` may update a Json field's dict).
     fn record_dict_writes(&mut self, call: &ast::ExprCall, attr: &ast::ExprAttribute) {
         if self.frontend != Frontend::Odoo || !matches!(attr.attr.id.as_str(), "write" | "update") {
+            return;
+        }
+        // `update` is also a dict method: on an attribute (`self.data`, a Json
+        // field) it updates a dict, and the walker does not know field types.
+        // Only a bound name or a same-model call counts as its recordset;
+        // `write` has no dict reading, so a relation attribute counts for it.
+        if attr.attr.id.as_str() == "update" && matches!(&*attr.value, Expr::Attribute(_)) {
             return;
         }
         let Some(prefix) = self.binding_of(&attr.value) else {

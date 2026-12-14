@@ -1095,6 +1095,10 @@ class AccountMove(models.Model):
         self.line_ids.write({'display_type': False})
         self.env['res.partner'].write({'registry': 1})
 
+    def json_dict(self):
+        self.update({'own': 1})
+        self.data.update({'key': 1})
+
     def keys(self, key, vals):
         self.write({**vals, 'literal': 1, key: 2})
         self.create({'created': 1})
@@ -1121,6 +1125,9 @@ class AccountMove(models.Model):
         // A same-model subset writes the field; a relation writes through its
         // prefix; a registry lookup is another model.
         assert_eq!(writes("subset"), ["checked", "line_ids.display_type"]);
+        // `update` on the own recordset counts; on an attribute it may be a
+        // Json field's dict.
+        assert_eq!(writes("json_dict"), ["own"]);
         // Only string-literal keys count, and `create` makes new records.
         assert_eq!(writes("keys"), ["literal"]);
     }
