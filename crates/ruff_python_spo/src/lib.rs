@@ -162,15 +162,21 @@ impl BoolKwarg {
         match call.arguments.find_keyword(name) {
             None if call.arguments.keywords.iter().any(|kw| kw.arg.is_none()) => Self::Opaque,
             None => Self::Absent,
-            Some(kw) => match &kw.value {
-                Expr::NoneLiteral(_) => Self::Literal(false),
-                Expr::NumberLiteral(_)
-                | Expr::BooleanLiteral(_)
-                | Expr::StringLiteral(_)
-                | Expr::Tuple(_)
-                | Expr::Lambda(_) => Self::Literal(true),
-                _ => Self::Opaque,
-            },
+            Some(kw) => Self::setting(&kw.value),
+        }
+    }
+
+    /// Whether a value given for a keyword such as `digits=` sets it, as
+    /// [`Self::setting_of`] reads it.
+    pub(crate) fn setting(value: &Expr) -> Self {
+        match value {
+            Expr::NoneLiteral(_) => Self::Literal(false),
+            Expr::NumberLiteral(_)
+            | Expr::BooleanLiteral(_)
+            | Expr::StringLiteral(_)
+            | Expr::Tuple(_)
+            | Expr::Lambda(_) => Self::Literal(true),
+            _ => Self::Opaque,
         }
     }
 
@@ -1042,6 +1048,12 @@ class Rate(models.Model):
     looked_up = fields.Float(digits=OPTIONS.get('digits'))
     displayed = fields.Float(min_display_digits=2)
     displayed_none = fields.Float(min_display_digits=2, digits=None)
+    positional = fields.Float('Amount', (16, 2))
+    positional_none = fields.Float('Amount', None)
+    positional_display = fields.Float('Amount', None, 2)
+    starred = fields.Float(*ARGS)
+    labelled = fields.Float('Amount')
+    monetary_label = fields.Monetary('Amount', 'currency_id')
     mirrored = fields.Float(related='parent_id.amount', store=True)
     mirrored_set = fields.Float(related='parent_id.amount', digits=(16, 2))
     expanded = fields.Float(**OPTS)
@@ -1106,6 +1118,15 @@ class Leaf(models.Model):
         // is not `None`; beside an explicit `digits=None` it is left open.
         assert_eq!(rate("displayed"), Some(true));
         assert_eq!(rate("displayed_none"), None);
+        // Float takes `digits` and `min_display_digits` as its second and
+        // third positional arguments; a starred argument may hold either. A
+        // Monetary's second positional argument is its currency field.
+        assert_eq!(rate("positional"), Some(true));
+        assert_eq!(rate("positional_none"), Some(false));
+        assert_eq!(rate("positional_display"), None);
+        assert_eq!(rate("starred"), None);
+        assert_eq!(rate("labelled"), Some(false));
+        assert_eq!(rate("monetary_label"), Some(false));
         // A related field copies its target's precision unless it sets one.
         assert_eq!(rate("mirrored"), None);
         assert_eq!(rate("mirrored_set"), Some(true));
