@@ -136,6 +136,24 @@ impl BoolKwarg {
         }
     }
 
+    /// Read a `compute=` or `related=` keyword as whether it enables the
+    /// feature: a non-empty string or a lambda enables it, `False`, `None`
+    /// or `''` disables it (a reopen's `compute=False` switches off an
+    /// inherited computation), and any other expression is [`Self::Opaque`].
+    pub(crate) fn enabling_of(call: &ast::ExprCall, name: &str) -> Self {
+        match call.arguments.find_keyword(name) {
+            None if call.arguments.keywords.iter().any(|kw| kw.arg.is_none()) => Self::Opaque,
+            None => Self::Absent,
+            Some(kw) => match &kw.value {
+                Expr::StringLiteral(s) => Self::Literal(!s.value.to_str().is_empty()),
+                Expr::Lambda(_) => Self::Literal(true),
+                Expr::NoneLiteral(_) => Self::Literal(false),
+                Expr::BooleanLiteral(b) => Self::Literal(b.value),
+                _ => Self::Opaque,
+            },
+        }
+    }
+
     /// The literal value, if the keyword is a literal.
     pub(crate) fn literal(self) -> Option<bool> {
         match self {
@@ -171,13 +189,14 @@ pub(crate) struct RawField {
     /// The `attachment=` kwarg. A Binary or Image field defaults to
     /// `attachment=True`: its value lives in `ir.attachment`, not a column.
     pub attachment: BoolKwarg,
-    /// Whether a `related=` kwarg is present (Odoo does not store a related
-    /// field by default).
-    pub related: bool,
-    /// Whether a `compute=` kwarg is present at all. `compute` holds only a
+    /// Whether `related=` enables a relation (Odoo does not store a related
+    /// field by default); see [`BoolKwarg::enabling_of`].
+    pub related: BoolKwarg,
+    /// Whether `compute=` enables a computation. `compute` holds only a
     /// method name given as a string; Odoo also takes a callable, which is a
-    /// computed (by default unstored) field all the same.
-    pub compute_declared: bool,
+    /// computed (by default unstored) field all the same, and `compute=False`
+    /// switches an inherited computation off.
+    pub computed: BoolKwarg,
 }
 
 /// One `def ...` declaration with its extracted body facts.
@@ -330,8 +349,10 @@ struct FieldEffect<'a> {
     required: Decided,
     stored: Decided,
     attachment: Decided,
-    /// Computed or related in some declaration.
-    derived: bool,
+    /// Whether `compute=` enables a computation.
+    computed: Decided,
+    /// Whether `related=` enables a relation.
+    related: Decided,
     /// A One2many or Many2many.
     multi: bool,
     /// A Binary or Image field.
@@ -382,27 +403,50 @@ impl<'a> FieldEffect<'a> {
             (&mut self.required, parent.required),
             (&mut self.stored, parent.stored),
             (&mut self.attachment, parent.attachment),
+            (&mut self.computed, parent.computed),
+            (&mut self.related, parent.related),
         ] {
             if *own == Decided::Unwritten {
                 *own = theirs;
             }
         }
-        self.derived |= parent.derived;
         self.multi |= parent.multi;
         self.binary |= parent.binary;
         self
     }
 
+    /// Whether the field is computed or related: `Some(true)` when either is
+    /// established as enabled, `Some(false)` when both are established as
+    /// absent or switched off, `None` when that is not known.
+    fn derived(self) -> Option<bool> {
+        let enabled = |d: Decided| match d {
+            Decided::Unwritten | Decided::Known(BoolKwarg::Literal(false)) => Some(false),
+            Decided::Known(BoolKwarg::Literal(true)) => Some(true),
+            Decided::Known(BoolKwarg::Absent | BoolKwarg::Opaque) | Decided::Contested => None,
+        };
+        match (enabled(self.computed), enabled(self.related)) {
+            (Some(true), _) | (_, Some(true)) => Some(true),
+            (Some(false), Some(false)) => Some(false),
+            _ => None,
+        }
+    }
+
+    /// Whether the field is stored, when that is established: the default
+    /// when nothing writes `store=` (not stored for a computed or related
+    /// field), or a literal every file agrees on.
+    fn stored(self) -> Option<bool> {
+        match self.stored {
+            Decided::Unwritten => self.derived().map(|derived| !derived),
+            Decided::Known(BoolKwarg::Literal(stored)) => Some(stored),
+            Decided::Known(BoolKwarg::Absent | BoolKwarg::Opaque) | Decided::Contested => None,
+        }
+    }
+
     /// Whether the field is a `NOT NULL` column on its model's own table.
     fn not_null(self) -> bool {
-        // A column is claimed only where storage is established: the default
-        // when nothing writes `store=`, or a literal every file agrees on. A
-        // non-literal or contested `store=` claims nothing.
-        let stored = match self.stored {
-            Decided::Unwritten => !self.derived,
-            Decided::Known(BoolKwarg::Literal(stored)) => stored,
-            Decided::Known(BoolKwarg::Absent | BoolKwarg::Opaque) | Decided::Contested => false,
-        };
+        // A column is claimed only where storage is established; an unknown
+        // `store=`, `compute=` or `related=` claims nothing.
+        let stored = self.stored() == Some(true);
         // A Binary or Image field has a column only with attachment=False,
         // established the same way; Odoo's default stores it as an attachment.
         let in_table = !self.binary || self.attachment == Decided::Known(BoolKwarg::Literal(false));
@@ -425,13 +469,11 @@ impl<'a> FieldEffect<'a> {
         if self.multi {
             return Some(NoColumn::Relation);
         }
-        match self.stored {
-            Decided::Known(BoolKwarg::Literal(false)) => return Some(NoColumn::NotStored),
-            Decided::Unwritten if self.derived => return Some(NoColumn::Derived),
-            Decided::Known(BoolKwarg::Absent | BoolKwarg::Opaque) | Decided::Contested => {
-                return None;
-            }
-            Decided::Unwritten | Decided::Known(BoolKwarg::Literal(true)) => {}
+        match self.stored() {
+            None => return None,
+            Some(false) if self.stored == Decided::Unwritten => return Some(NoColumn::Derived),
+            Some(false) => return Some(NoColumn::NotStored),
+            Some(true) => {}
         }
         let attached = matches!(
             self.attachment,
@@ -454,7 +496,10 @@ impl<'a> FieldEffect<'a> {
 ///   end on different values the attribute is contested and no `NOT NULL` is
 ///   claimed. A non-literal `store=` leaves storage unknown, which also claims
 ///   nothing;
-/// - a field is computed or related if any declaration makes it so.
+/// - `compute=` and `related=` are decided the same way, by whether they
+///   enable the feature: a reopen's `compute=False` switches off an inherited
+///   computation, and a non-literal value leaves it unknown, which claims
+///   nothing.
 ///
 /// [`FieldEffect::not_null`] then decides the column: a field has one on the
 /// model's own table unless it is a One2many (the comodel's Many2one) or a
@@ -468,7 +513,8 @@ fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str,
         required: Written,
         stored: Written,
         attachment: Written,
-        derived: bool,
+        computed: Written,
+        related: Written,
         multi: bool,
         binary: bool,
         kind: Kind<'a>,
@@ -479,7 +525,8 @@ fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str,
                 required: Written::default(),
                 stored: Written::default(),
                 attachment: Written::default(),
-                derived: false,
+                computed: Written::default(),
+                related: Written::default(),
                 multi: false,
                 binary: false,
                 kind: Kind::Unknown,
@@ -493,7 +540,8 @@ fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str,
         e.stored.write(*source, f.stored);
         e.attachment.write(*source, f.attachment);
         e.binary |= matches!(f.field_type.as_deref(), Some("binary" | "image"));
-        e.derived |= f.compute_declared || f.related;
+        e.computed.write(*source, f.computed);
+        e.related.write(*source, f.related);
         e.multi |= matches!(f.relation_kind.as_deref(), Some("one2many" | "many2many"));
         e.kind = e
             .kind
@@ -507,7 +555,8 @@ fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str,
                     required: e.required.decided(),
                     stored: e.stored.decided(),
                     attachment: e.attachment.decided(),
-                    derived: e.derived,
+                    computed: e.computed.decided(),
+                    related: e.related.decided(),
                     multi: e.multi,
                     binary: e.binary,
                     kind: e.kind,
@@ -791,11 +840,16 @@ class Doc(models.Model):
     blob_opaque = fields.Binary(attachment=USE_ATTACHMENT)
     binary_store_opaque = fields.Binary(store=STORE)
     retyped = fields.Char()
+    compute_off = fields.Char(compute=False)
+    related_off = fields.Char(related=None)
+    compute_opaque = fields.Char(compute=COMPUTE)
+    recomputed = fields.Char(compute='_compute_recomputed')
 
 class DocReopen(models.Model):
     _inherit = 'x.doc'
 
     retyped = fields.Many2many('x.tag')
+    recomputed = fields.Char(compute=False)
 
 class Mixin(models.AbstractModel):
     _name = 'x.mixin'
@@ -831,6 +885,13 @@ class Mixin(models.AbstractModel):
         assert_eq!(doc("blob_opaque"), None);
         // Unknown storage claims no reason, not even the attachment default.
         assert_eq!(doc("binary_store_opaque"), None);
+        // `compute=False` and `related=None` switch the feature off, so the
+        // field has a column, as does one whose reopen switches off an
+        // inherited computation; a non-literal `compute=` claims nothing.
+        assert_eq!(doc("compute_off"), None);
+        assert_eq!(doc("related_off"), None);
+        assert_eq!(doc("recomputed"), None);
+        assert_eq!(doc("compute_opaque"), None);
         // Declarations of different types claim nothing.
         assert_eq!(doc("retyped"), None);
         // An abstract model has no table, so nothing is claimed about it.
@@ -873,10 +934,15 @@ class Doc(models.Model):
     expanded = fields.Char(required=True, **OPTS)
     expanded_reopen = fields.Char(required=True)
     store_reopened = fields.Char(required=True, store=True)
+    compute_off = fields.Char(compute=False, required=True)
+    related_off = fields.Char(related='', required=True)
+    compute_opaque = fields.Char(compute=COMPUTE, required=True)
+    recomputed = fields.Char(compute='_compute_recomputed', required=True)
 
 class DocReopen(models.Model):
     _inherit = 'x.doc'
 
+    recomputed = fields.Char(compute=False)
     relaxed = fields.Char(required=False)
     tightened = fields.Char(required=True)
     opaque = fields.Char(required=lambda self: True)
@@ -906,6 +972,13 @@ class DocReopen(models.Model):
         assert!(!not_null("transient"));
         assert!(!not_null("partner_name"));
         assert!(not_null("kept_name"));
+        // A switched-off compute or relation is an ordinary column, also when
+        // a reopen switches off an inherited computation; a non-literal
+        // `compute=` leaves storage unknown.
+        assert!(not_null("compute_off"));
+        assert!(not_null("related_off"));
+        assert!(not_null("recomputed"));
+        assert!(!not_null("compute_opaque"));
         // The last declaration that writes required= decides: a reopen can
         // relax, tighten, or make it non-literal (unknown, so nullable).
         assert!(!not_null("relaxed"));
