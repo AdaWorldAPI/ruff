@@ -155,8 +155,8 @@ impl BoolKwarg {
     }
 
     /// Read a keyword such as `digits=` as whether it is set to a value:
-    /// `None` leaves it unset, a number, string or tuple literal or a lambda
-    /// sets it, and any other expression (a name, call, conditional or
+    /// `None` leaves it unset, a number, boolean, string or tuple literal or a
+    /// lambda sets it (Odoo's `digits=False` is NUMERIC without a precision), and any other expression (a name, call, conditional or
     /// subscript, any of which may evaluate to `None`) is [`Self::Opaque`].
     pub(crate) fn setting_of(call: &ast::ExprCall, name: &str) -> Self {
         match call.arguments.find_keyword(name) {
@@ -165,6 +165,7 @@ impl BoolKwarg {
             Some(kw) => match &kw.value {
                 Expr::NoneLiteral(_) => Self::Literal(false),
                 Expr::NumberLiteral(_)
+                | Expr::BooleanLiteral(_)
                 | Expr::StringLiteral(_)
                 | Expr::Tuple(_)
                 | Expr::Lambda(_) => Self::Literal(true),
@@ -1033,6 +1034,7 @@ class Rate(models.Model):
     plain = fields.Float()
     pair = fields.Float(digits=(16, 2))
     zero = fields.Float(digits=0)
+    unfixed = fields.Float(digits=False)
     named = fields.Float(digits='Product Price')
     unset = fields.Float(digits=None)
     named_var = fields.Float(digits=PRECISION)
@@ -1093,6 +1095,7 @@ class Leaf(models.Model):
         assert_eq!(rate("pair"), Some(true));
         // Odoo stores any `digits` other than `None` as NUMERIC, `0` included.
         assert_eq!(rate("zero"), Some(true));
+        assert_eq!(rate("unfixed"), Some(true));
         assert_eq!(rate("named"), Some(true));
         assert_eq!(rate("unset"), Some(false));
         assert_eq!(rate("named_var"), None);
