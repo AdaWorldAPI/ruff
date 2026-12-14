@@ -40,6 +40,11 @@ pub(crate) fn walk_class(class: &StmtClassDef) -> Option<RawClass> {
                         }
                         _ => {
                             if let Some(field) = field_from_assign(target, &assign.value) {
+                                // A later assignment in the same class body
+                                // replaces the earlier one entirely (Python
+                                // rebinds the attribute; Odoo merges field
+                                // attributes only across classes).
+                                fields.retain(|f: &RawField| f.name != field.name);
                                 fields.push(field);
                             }
                         }

@@ -861,6 +861,39 @@ class Child(models.Model):
         assert!(not_null("inherited_required"));
     }
 
+    /// Within one class body a second assignment replaces the first: Python
+    /// rebinds the attribute before Odoo sees it, so nothing is merged.
+    #[test]
+    fn odoo_required_uses_the_last_assignment_in_a_class_body() {
+        let graph = extract_from_source(
+            r#"
+from odoo import models, fields
+
+class Doc(models.Model):
+    _name = 'x.doc'
+
+    rebound = fields.Char(required=True)
+    rebound = fields.Char()
+    tightened = fields.Char()
+    tightened = fields.Char(required=True)
+"#,
+        );
+        let t = expand(&graph);
+        let not_null = |f: &str| has(&t, &format!("odoo:x_doc.{f}"), "column_not_null", "true");
+        assert!(!not_null("rebound"));
+        assert!(not_null("tightened"));
+        let model = graph
+            .models
+            .iter()
+            .find(|m| m.name == "x_doc")
+            .expect("x_doc");
+        assert_eq!(
+            model.fields.iter().filter(|f| f.name == "rebound").count(),
+            1,
+            "one field per name per class"
+        );
+    }
+
     /// Odoo discards a field's collected attributes when an override changes
     /// its type, and resolves parents in declared `_inherit` order, the
     /// first-listed taking precedence.
