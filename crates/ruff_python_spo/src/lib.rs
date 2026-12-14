@@ -121,9 +121,12 @@ pub(crate) enum BoolKwarg {
 }
 
 impl BoolKwarg {
-    /// Read keyword `name` of a field constructor call.
+    /// Read keyword `name` of a field constructor call. A keyword that is not
+    /// named but may come from a `**mapping` expansion is [`Self::Opaque`]:
+    /// the walker does not resolve the mapping, so it cannot say it is absent.
     pub(crate) fn of(call: &ast::ExprCall, name: &str) -> Self {
         match call.arguments.find_keyword(name) {
+            None if call.arguments.keywords.iter().any(|kw| kw.arg.is_none()) => Self::Opaque,
             None => Self::Absent,
             Some(kw) => bool_literal(&kw.value).map_or(Self::Opaque, Self::Literal),
         }
@@ -590,6 +593,8 @@ class Doc(models.Model):
     logo = fields.Image(required=True)
     blob = fields.Binary(required=True, attachment=False)
     blob_opaque = fields.Binary(required=True, attachment=USE_ATTACHMENT)
+    expanded = fields.Char(required=True, **OPTS)
+    expanded_reopen = fields.Char(required=True)
     store_reopened = fields.Char(required=True, store=True)
 
 class DocReopen(models.Model):
@@ -599,6 +604,7 @@ class DocReopen(models.Model):
     tightened = fields.Char(required=True)
     opaque = fields.Char(required=lambda self: True)
     store_reopened = fields.Char(store=STORE)
+    expanded_reopen = fields.Char(**{'required': False})
 "#,
         );
         let t = expand(&graph);
@@ -641,6 +647,9 @@ class DocReopen(models.Model):
         assert!(!not_null("logo"));
         assert!(not_null("blob"));
         assert!(!not_null("blob_opaque"));
+        // A **mapping may supply store= or required=, so neither is absent.
+        assert!(!not_null("expanded"));
+        assert!(!not_null("expanded_reopen"));
         assert!(!not_null("store_reopened"));
     }
 
