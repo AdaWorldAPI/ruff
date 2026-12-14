@@ -154,6 +154,7 @@ fn field_from_assign(name: &str, value: &Expr) -> Option<RawField> {
         stored: BoolKwarg::of(call, "store"),
         required: BoolKwarg::of(call, "required"),
         attachment: BoolKwarg::of(call, "attachment"),
+        digits: BoolKwarg::setting_of(call, "digits"),
         related: BoolKwarg::enabling_of(call, "related"),
         computed: BoolKwarg::enabling_of(call, "compute"),
     })

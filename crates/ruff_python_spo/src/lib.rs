@@ -154,6 +154,21 @@ impl BoolKwarg {
         }
     }
 
+    /// Read a keyword such as `digits=` as whether it is set to a value:
+    /// `None` leaves it unset, a literal, tuple, call or lambda sets it, and a
+    /// name or attribute (which may hold `None`) is [`Self::Opaque`].
+    pub(crate) fn setting_of(call: &ast::ExprCall, name: &str) -> Self {
+        match call.arguments.find_keyword(name) {
+            None if call.arguments.keywords.iter().any(|kw| kw.arg.is_none()) => Self::Opaque,
+            None => Self::Absent,
+            Some(kw) => match &kw.value {
+                Expr::NoneLiteral(_) => Self::Literal(false),
+                Expr::Name(_) | Expr::Attribute(_) | Expr::Starred(_) => Self::Opaque,
+                _ => Self::Literal(true),
+            },
+        }
+    }
+
     /// The literal value, if the keyword is a literal.
     pub(crate) fn literal(self) -> Option<bool> {
         match self {
@@ -189,6 +204,8 @@ pub(crate) struct RawField {
     /// The `attachment=` kwarg. A Binary or Image field defaults to
     /// `attachment=True`: its value lives in `ir.attachment`, not a column.
     pub attachment: BoolKwarg,
+    /// Whether `digits=` sets a precision; see [`BoolKwarg::setting_of`].
+    pub digits: BoolKwarg,
     /// Whether `related=` enables a relation (Odoo does not store a related
     /// field by default); see [`BoolKwarg::enabling_of`].
     pub related: BoolKwarg,
@@ -349,6 +366,7 @@ struct FieldEffect<'a> {
     required: Decided,
     stored: Decided,
     attachment: Decided,
+    digits: Decided,
     /// Whether `compute=` enables a computation.
     computed: Decided,
     /// Whether `related=` enables a relation.
@@ -410,6 +428,7 @@ impl<'a> FieldEffect<'a> {
             (&mut self.required, parent.required),
             (&mut self.stored, parent.stored),
             (&mut self.attachment, parent.attachment),
+            (&mut self.digits, parent.digits),
             (&mut self.computed, parent.computed),
             (&mut self.related, parent.related),
         ] {
@@ -477,6 +496,20 @@ impl<'a> FieldEffect<'a> {
     /// follow the same rules as [`Self::not_null`]: storage counts only when
     /// unwritten (the default) or a literal every file agrees on, and
     /// declarations of different types claim nothing.
+    /// Whether `digits=` sets a precision, when that is established: unset
+    /// when no declaration writes it, otherwise a literal every file agrees
+    /// on. Declarations of different types claim nothing.
+    fn digits(self) -> Option<bool> {
+        if self.kind == Kind::Mixed {
+            return None;
+        }
+        match self.digits {
+            Decided::Unwritten => Some(false),
+            Decided::Known(BoolKwarg::Literal(set)) => Some(set),
+            Decided::Known(BoolKwarg::Absent | BoolKwarg::Opaque) | Decided::Contested => None,
+        }
+    }
+
     fn no_column(self) -> Option<NoColumn> {
         if self.kind == Kind::Mixed {
             return None;
@@ -528,6 +561,7 @@ fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str,
         required: Written,
         stored: Written,
         attachment: Written,
+        digits: Written,
         computed: Written,
         related: Written,
         multi: bool,
@@ -540,6 +574,7 @@ fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str,
                 required: Written::default(),
                 stored: Written::default(),
                 attachment: Written::default(),
+                digits: Written::default(),
                 computed: Written::default(),
                 related: Written::default(),
                 multi: false,
@@ -554,6 +589,7 @@ fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str,
         e.required.write(*source, f.required);
         e.stored.write(*source, f.stored);
         e.attachment.write(*source, f.attachment);
+        e.digits.write(*source, f.digits);
         e.binary |= matches!(f.field_type.as_deref(), Some("binary" | "image"));
         e.computed.write(*source, f.computed);
         e.related.write(*source, f.related);
@@ -570,6 +606,7 @@ fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str,
                     required: e.required.decided(),
                     stored: e.stored.decided(),
                     attachment: e.attachment.decided(),
+                    digits: e.digits.decided(),
                     computed: e.computed.decided(),
                     related: e.related.decided(),
                     multi: e.multi,
@@ -713,6 +750,7 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
                             .then_some(true),
                         stored: f.stored.literal(),
                         no_column: effect(&f.name).and_then(FieldEffect::no_column),
+                        digits: effect(&f.name).and_then(FieldEffect::digits),
                     })
                     .collect(),
                 functions: methods
@@ -968,6 +1006,91 @@ class Child(models.Model):
         // ancestor; through declarations of one type it carries over.
         assert_eq!(no_column("x_child", "value"), None);
         assert_eq!(no_column("x_child", "kept"), Some(NoColumn::NotStored));
+    }
+
+    /// `digits=` is decided like `store=`: a value sets it, `None` unsets it,
+    /// a name or a `**mapping` leaves it unknown, a reopen overrides it, a
+    /// parent fills it in, and a type change or mixed types claim nothing.
+    #[test]
+    fn odoo_digits_is_decided_like_storage() {
+        let graph = extract_from_source(
+            r#"
+from odoo import models, fields
+
+class Rate(models.Model):
+    _name = 'x.rate'
+
+    plain = fields.Float()
+    pair = fields.Float(digits=(16, 2))
+    zero = fields.Float(digits=0)
+    named = fields.Float(digits='Product Price')
+    unset = fields.Float(digits=None)
+    named_var = fields.Float(digits=PRECISION)
+    expanded = fields.Float(**OPTS)
+    reopened = fields.Float()
+    relaxed = fields.Float(digits=(16, 2))
+    retyped = fields.Float(digits=(16, 2))
+
+class RateReopen(models.Model):
+    _inherit = 'x.rate'
+
+    reopened = fields.Float(digits=(12, 6))
+    relaxed = fields.Float(digits=None)
+    retyped = fields.Integer()
+
+class Child(models.Model):
+    _name = 'x.rate_child'
+    _inherit = 'x.rate'
+
+    pair = fields.Float(string='Pair')
+    plain = fields.Float(string='Plain')
+
+class Grand(models.Model):
+    _name = 'x.grand_rate'
+
+    value = fields.Float(digits=(16, 2))
+
+class Parent(models.Model):
+    _name = 'x.parent_rate'
+    _inherit = 'x.grand_rate'
+
+    value = fields.Integer()
+
+class Leaf(models.Model):
+    _name = 'x.leaf_rate'
+    _inherit = 'x.parent_rate'
+
+    value = fields.Float()
+"#,
+        );
+        let digits = |model: &str, field: &str| {
+            graph
+                .models
+                .iter()
+                .find(|m| m.name == model)
+                .and_then(|m| m.fields.iter().find(|f| f.name == field))
+                .unwrap_or_else(|| panic!("missing field {model}.{field}"))
+                .digits
+        };
+        let rate = |field: &str| digits("x_rate", field);
+        assert_eq!(rate("plain"), Some(false));
+        assert_eq!(rate("pair"), Some(true));
+        // Odoo stores any `digits` other than `None` as NUMERIC, `0` included.
+        assert_eq!(rate("zero"), Some(true));
+        assert_eq!(rate("named"), Some(true));
+        assert_eq!(rate("unset"), Some(false));
+        assert_eq!(rate("named_var"), None);
+        assert_eq!(rate("expanded"), None);
+        // A reopen in the same file sets or unsets it; a type change claims
+        // nothing.
+        assert_eq!(rate("reopened"), Some(true));
+        assert_eq!(rate("relaxed"), Some(false));
+        assert_eq!(rate("retyped"), None);
+        // A child that does not write it takes the parent's value.
+        assert_eq!(digits("x_rate_child", "pair"), Some(true));
+        assert_eq!(digits("x_rate_child", "plain"), Some(false));
+        // An intermediate type change stops an older ancestor's value.
+        assert_eq!(digits("x_leaf_rate", "value"), None);
     }
 
     #[test]
