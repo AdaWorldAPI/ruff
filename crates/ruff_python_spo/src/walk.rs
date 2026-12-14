@@ -5,7 +5,7 @@
 //! Odoo model when it either subclasses `models.{Model,AbstractModel,
 //! TransientModel}` or declares `_name` / `_inherit`.
 
-use ruff_python_ast::{Arguments, Expr, Stmt, StmtAssign, StmtClassDef};
+use ruff_python_ast::{Arguments, Expr, ExprCall, Stmt, StmtAssign, StmtClassDef};
 
 use crate::functions::{Frontend, analyze_method};
 use crate::{BoolKwarg, RawClass, RawField, bool_literal, expr_str, name_id};
@@ -154,10 +154,26 @@ fn field_from_assign(name: &str, value: &Expr) -> Option<RawField> {
         stored: BoolKwarg::of(call, "store"),
         required: BoolKwarg::of(call, "required"),
         attachment: BoolKwarg::of(call, "attachment"),
-        digits: BoolKwarg::setting_of(call, "digits"),
+        digits: float_digits(call),
         related: BoolKwarg::enabling_of(call, "related"),
         computed: BoolKwarg::enabling_of(call, "compute"),
     })
+}
+
+/// Read a field constructor's `digits=` as [`BoolKwarg::setting_of`] does,
+/// with Odoo's Float default: `min_display_digits=` without `digits=` sets
+/// `digits=False`, which is not `None`, so it counts as set. With an explicit
+/// `digits=None` beside it, which one wins is left open.
+fn float_digits(call: &ExprCall) -> BoolKwarg {
+    let digits = BoolKwarg::setting_of(call, "digits");
+    if call.arguments.find_keyword("min_display_digits").is_none() {
+        return digits;
+    }
+    match digits {
+        BoolKwarg::Absent => BoolKwarg::Literal(true),
+        BoolKwarg::Literal(false) => BoolKwarg::Opaque,
+        set_or_opaque => set_or_opaque,
+    }
 }
 
 /// Resolve a relational field's comodel (`target`), its cardinality

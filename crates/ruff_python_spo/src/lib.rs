@@ -500,15 +500,21 @@ impl<'a> FieldEffect<'a> {
     /// follow the same rules as [`Self::not_null`]: storage counts only when
     /// unwritten (the default) or a literal every file agrees on, and
     /// declarations of different types claim nothing.
-    /// Whether `digits=` sets a precision, when that is established: unset
-    /// when no declaration writes it, otherwise a literal every file agrees
-    /// on. Declarations of different types claim nothing.
+    /// Whether `digits=` sets a precision, when that is established: a
+    /// literal every file agrees on, or unset when no declaration writes it
+    /// and the field is established as not related (a related field copies
+    /// its target's precision, which this walk does not resolve).
+    /// Declarations of different types claim nothing.
     fn digits(self) -> Option<bool> {
         if self.kind == Kind::Mixed {
             return None;
         }
+        let unrelated = matches!(
+            self.related,
+            Decided::Unwritten | Decided::Known(BoolKwarg::Literal(false))
+        );
         match self.digits {
-            Decided::Unwritten => Some(false),
+            Decided::Unwritten => unrelated.then_some(false),
             Decided::Known(BoolKwarg::Literal(set)) => Some(set),
             Decided::Known(BoolKwarg::Absent | BoolKwarg::Opaque) | Decided::Contested => None,
         }
@@ -1032,6 +1038,10 @@ class Rate(models.Model):
     named_var = fields.Float(digits=PRECISION)
     conditional = fields.Float(digits=(16, 2) if ENABLED else None)
     looked_up = fields.Float(digits=OPTIONS.get('digits'))
+    displayed = fields.Float(min_display_digits=2)
+    displayed_none = fields.Float(min_display_digits=2, digits=None)
+    mirrored = fields.Float(related='parent_id.amount', store=True)
+    mirrored_set = fields.Float(related='parent_id.amount', digits=(16, 2))
     expanded = fields.Float(**OPTS)
     reopened = fields.Float()
     relaxed = fields.Float(digits=(16, 2))
@@ -1089,6 +1099,13 @@ class Leaf(models.Model):
         // A call or a conditional may evaluate to `None`.
         assert_eq!(rate("conditional"), None);
         assert_eq!(rate("looked_up"), None);
+        // `min_display_digits=` without `digits=` sets `digits=False`, which
+        // is not `None`; beside an explicit `digits=None` it is left open.
+        assert_eq!(rate("displayed"), Some(true));
+        assert_eq!(rate("displayed_none"), None);
+        // A related field copies its target's precision unless it sets one.
+        assert_eq!(rate("mirrored"), None);
+        assert_eq!(rate("mirrored_set"), Some(true));
         assert_eq!(rate("expanded"), None);
         // A reopen in the same file sets or unsets it; a type change claims
         // nothing.
