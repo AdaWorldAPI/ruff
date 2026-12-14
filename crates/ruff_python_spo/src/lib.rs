@@ -277,13 +277,15 @@ fn resolve_name(class: &RawClass) -> Option<String> {
 }
 
 /// Per-model accumulator: the raw fields + methods (borrowed from the input
-/// classes) plus the deduped inherit-parent set and each class's `_auto`,
-/// keyed by resolved model name in [`build_graph`]'s phase 1.
+/// classes) plus the deduped inherit-parent set, each class's `_auto`, and the
+/// parents in declared order (Odoo's precedence: the first-listed parent
+/// wins), keyed by resolved model name in [`build_graph`]'s phase 1.
 type ModelAccum<'a> = (
     Vec<(usize, &'a RawField)>,
     Vec<&'a RawMethod>,
     BTreeSet<String>,
     Vec<BoolKwarg>,
+    Vec<String>,
 );
 
 /// What one model's declarations of one field establish about an attribute.
@@ -324,7 +326,7 @@ impl Written {
 
 /// The attributes one model's declarations give one field, before inheritance.
 #[derive(Clone, Copy)]
-struct FieldEffect {
+struct FieldEffect<'a> {
     required: Decided,
     stored: Decided,
     attachment: Decided,
@@ -334,13 +336,48 @@ struct FieldEffect {
     multi: bool,
     /// A Binary or Image field.
     binary: bool,
+    /// The field's constructor across the model's declarations.
+    kind: Kind<'a>,
 }
 
-impl FieldEffect {
+/// The constructor (`char`, `many2one`, ...) the declarations of one field use.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind<'a> {
+    /// No declaration names a known constructor.
+    Unknown,
+    /// Every declaration that names one names this.
+    One(&'a str),
+    /// Declarations name different constructors. Odoo discards a field's
+    /// collected attributes when an override changes its type, and across
+    /// files which one comes last is not known.
+    Mixed,
+}
+
+impl<'a> Kind<'a> {
+    fn add(self, kind: Option<&'a str>) -> Self {
+        match (self, kind) {
+            (k, None) => k,
+            (Kind::Unknown, Some(k)) => Kind::One(k),
+            (Kind::One(a), Some(b)) if a == b => Kind::One(a),
+            _ => Kind::Mixed,
+        }
+    }
+}
+
+impl<'a> FieldEffect<'a> {
     /// Fill what this model leaves unwritten from an ancestor's declaration of
     /// the same field: a model that sets both `_name` and `_inherit` copies the
     /// parent's field and overrides only the attributes it writes.
-    fn inherit(mut self, parent: FieldEffect) -> Self {
+    fn inherit(mut self, parent: FieldEffect<'a>) -> Self {
+        // An override that changes the field's type keeps none of the
+        // parent's attributes; when either side's type is not established,
+        // neither is what carries over, so nothing does.
+        if self.kind != parent.kind || matches!(self.kind, Kind::Unknown | Kind::Mixed) {
+            if parent.required != Decided::Unwritten && self.required == Decided::Unwritten {
+                self.required = Decided::Contested;
+            }
+            return self;
+        }
         for (own, theirs) in [
             (&mut self.required, parent.required),
             (&mut self.stored, parent.stored),
@@ -369,7 +406,10 @@ impl FieldEffect {
         // A Binary or Image field has a column only with attachment=False,
         // established the same way; Odoo's default stores it as an attachment.
         let in_table = !self.binary || self.attachment == Decided::Known(BoolKwarg::Literal(false));
-        let required = self.required == Decided::Known(BoolKwarg::Literal(true));
+        // Declarations of different types leave which attributes survive
+        // undecided, so no requirement is claimed.
+        let required =
+            self.kind != Kind::Mixed && self.required == Decided::Known(BoolKwarg::Literal(true));
         !self.multi && stored && in_table && required
     }
 }
@@ -396,17 +436,30 @@ impl FieldEffect {
 /// unless told to), and unless it is a Binary or Image field kept as an
 /// attachment (Odoo's default; only `attachment=False` gives it a column). It
 /// is `NOT NULL` only when its effective `required` is the literal `True`.
-fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str, FieldEffect> {
-    #[derive(Default)]
-    struct Effective {
+fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str, FieldEffect<'a>> {
+    struct Effective<'a> {
         required: Written,
         stored: Written,
         attachment: Written,
         derived: bool,
         multi: bool,
         binary: bool,
+        kind: Kind<'a>,
     }
-    let mut eff: BTreeMap<&str, Effective> = BTreeMap::new();
+    impl Default for Effective<'_> {
+        fn default() -> Self {
+            Effective {
+                required: Written::default(),
+                stored: Written::default(),
+                attachment: Written::default(),
+                derived: false,
+                multi: false,
+                binary: false,
+                kind: Kind::Unknown,
+            }
+        }
+    }
+    let mut eff: BTreeMap<&str, Effective<'a>> = BTreeMap::new();
     for (source, f) in fields {
         let e = eff.entry(f.name.as_str()).or_default();
         e.required.write(*source, f.required);
@@ -415,6 +468,9 @@ fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str,
         e.binary |= matches!(f.field_type.as_deref(), Some("binary" | "image"));
         e.derived |= f.compute_declared || f.related;
         e.multi |= matches!(f.relation_kind.as_deref(), Some("one2many" | "many2many"));
+        e.kind = e
+            .kind
+            .add(f.field_type.as_deref().or(f.relation_kind.as_deref()));
     }
     eff.into_iter()
         .map(|(name, e)| {
@@ -427,17 +483,20 @@ fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str,
                     derived: e.derived,
                     multi: e.multi,
                     binary: e.binary,
+                    kind: e.kind,
                 },
             )
         })
         .collect()
 }
 
-/// The ancestors of `model` in the harvest, nearest first (breadth-first over
-/// `_inherit` parents, each visited once, so a misdeclared cycle terminates).
+/// The ancestors of `model` in the harvest, in precedence order: nearest
+/// first, and among parents of one model in declared `_inherit` order, where
+/// the first-listed parent takes precedence (breadth-first, each visited once,
+/// so a misdeclared cycle terminates).
 fn harvested_ancestors<'a>(
     model: &str,
-    parents_of: &'a HashMap<String, BTreeSet<String>>,
+    parents_of: &'a HashMap<String, Vec<String>>,
 ) -> Vec<&'a str> {
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     let mut order = Vec::new();
@@ -488,6 +547,9 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
         for parent in &class.inherits {
             let parent = parent.replace('.', "_");
             if parent != model_name {
+                if !entry.4.contains(&parent) {
+                    entry.4.push(parent.clone());
+                }
                 entry.2.insert(parent);
             }
         }
@@ -501,15 +563,15 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
         .iter()
         .map(|(name, accum)| (name.clone(), odoo_field_effects(&accum.0)))
         .collect();
-    let parents_of: HashMap<String, BTreeSet<String>> = by_model
+    let parents_of: HashMap<String, Vec<String>> = by_model
         .iter()
-        .map(|(name, accum)| (name.clone(), accum.2.clone()))
+        .map(|(name, accum)| (name.clone(), accum.4.clone()))
         .collect();
 
     // Phase 2: build each model with a model-level compute→depends join.
     let models = by_model
         .into_iter()
-        .map(|(name, (fields, methods, inherits, autos))| {
+        .map(|(name, (fields, methods, inherits, autos, _))| {
             let depends_by_method: HashMap<&str, &Vec<String>> = methods
                 .iter()
                 .map(|m| (m.name.as_str(), &m.depends))
@@ -797,6 +859,75 @@ class Child(models.Model):
         assert!(!not_null("computed"));
         assert!(not_null("stored_here"));
         assert!(not_null("inherited_required"));
+    }
+
+    /// Odoo discards a field's collected attributes when an override changes
+    /// its type, and resolves parents in declared `_inherit` order, the
+    /// first-listed taking precedence.
+    #[test]
+    fn odoo_required_follows_type_changes_and_parent_order() {
+        let graph = extract_from_source(
+            r#"
+from odoo import models, fields
+
+class Doc(models.Model):
+    _name = 'x.doc'
+
+    retyped = fields.Char(required=True)
+
+class DocReopen(models.Model):
+    _inherit = 'x.doc'
+
+    retyped = fields.Integer()
+
+class Base(models.Model):
+    _name = 'x.base'
+
+    other_type = fields.Char(required=True)
+    same_type = fields.Char(required=True)
+
+class Derived(models.Model):
+    _name = 'x.derived'
+    _inherit = 'x.base'
+
+    other_type = fields.Integer()
+    same_type = fields.Char(string='Label')
+
+class ZParent(models.Model):
+    _name = 'z.parent'
+
+    label = fields.Char(required=False)
+
+class AParent(models.Model):
+    _name = 'a.parent'
+
+    label = fields.Char(required=True)
+
+class Child(models.Model):
+    _name = 'x.child'
+    _inherit = ['z.parent', 'a.parent']
+
+    label = fields.Char(string='Label')
+
+class Reversed(models.Model):
+    _name = 'x.reversed'
+    _inherit = ['a.parent', 'z.parent']
+
+    label = fields.Char(string='Label')
+"#,
+        );
+        let t = expand(&graph);
+        let not_null =
+            |m: &str, f: &str| has(&t, &format!("odoo:{m}.{f}"), "column_not_null", "true");
+        // A reopen that changes the type drops the earlier required=True.
+        assert!(!not_null("x_doc", "retyped"));
+        // A child of a different type keeps nothing of the parent's field; of
+        // the same type it keeps required=True.
+        assert!(!not_null("x_derived", "other_type"));
+        assert!(not_null("x_derived", "same_type"));
+        // The first-listed parent decides.
+        assert!(!not_null("x_child", "label"));
+        assert!(not_null("x_reversed", "label"));
     }
 
     /// Odoo creates a model's columns and constraints only when it manages the
