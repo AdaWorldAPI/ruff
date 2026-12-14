@@ -1756,6 +1756,18 @@ class AccountMove(models.Model):
         moves = self.filtered(lambda m: m.state)
         moves |= extra
         moves._after_untracked_union()
+
+    def post_with_exchange(self):
+        to_post = self
+        for partial in self.line_ids:
+            to_post |= partial.exchange_move_id
+        to_post.write({'state': 'posted'})
+
+    def rebound_after_union(self, other):
+        to_post = self
+        to_post |= other
+        to_post = other.browse()
+        to_post.write({'foreign': 1})
 "#;
 
     /// A dict literal passed to `write`/`update` on a tracked recordset writes
@@ -1883,12 +1895,19 @@ class AccountMove(models.Model):
         // Elements of an unpacked tuple are not tracked.
         assert_eq!(func("unpacked").self_calls, ["_own_unpacked"]);
 
-        // A union with an untracked recordset drops the binding.
+        // A union keeps the left operand's binding even with an untracked
+        // recordset: Odoo raises on mixed models, so the result is of the
+        // left operand's model.
         assert!(
-            !func("union_with_untracked")
+            func("union_with_untracked")
                 .self_calls
                 .contains(&"_after_untracked_union".to_string())
         );
+        // `to_post |= partial.exchange_move_id` inside a loop (Odoo's
+        // `_post`) keeps `to_post` the own recordset, so the later dict
+        // write counts; a plain rebinding afterwards still drops it.
+        assert_eq!(func("post_with_exchange").writes, ["state"]);
+        assert!(func("rebound_after_union").writes.is_empty());
     }
 
     #[test]

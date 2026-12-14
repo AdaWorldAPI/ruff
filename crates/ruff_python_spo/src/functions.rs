@@ -16,7 +16,9 @@
 //! denotes (`BodyWalker::binding_of`): a bound name, a relation of one
 //! (`self.line_ids`), a same-model ORM call on one (`self.filtered(...)`,
 //! `self.with_context(...)`), an element or slice of one, or a set operation
-//! (`-`, `|`, `&`) between recordsets of one binding. Any other value
+//! (`-`, `|`, `&`) whose left operand is one (in an Odoo model; Odoo rejects
+//! mixed models, so the result is of the left operand's model) or, in a plain
+//! class, whose operands share one binding. Any other value
 //! (`other_records`, `self.mapped(...)`, `self.env['res.partner']`) drops the
 //! name's binding, so a name never keeps a binding it no longer has:
 //!
@@ -373,11 +375,11 @@ impl BodyWalker {
     ///   `self = self.with_context(...)`;
     /// - an element or slice of one: `first = self[0]` (a string key, as in
     ///   `self.env['res.partner']`, is a registry lookup and is not);
-    /// - a set operation between recordsets of one binding:
-    ///   `to_post = self - future_moves`, `moves = a | b`.
+    /// - a set operation whose left operand is one, in an Odoo model
+    ///   (`to_post = self - future_moves`, `to_post |= partial.exchange_move_id`);
+    ///   in a plain class both operands must share the binding.
     ///
-    /// `None` for anything else, including a set operation whose operands
-    /// have different bindings.
+    /// `None` for anything else.
     fn binding_of(&self, value: &Expr) -> Option<String> {
         match value {
             Expr::Name(name) => self.record_vars.get(name.id.as_str()).cloned(),
@@ -401,7 +403,14 @@ impl BodyWalker {
                 ) =>
             {
                 let left = self.binding_of(&bin.left)?;
-                (self.binding_of(&bin.right).as_ref() == Some(&left)).then_some(left)
+                // An Odoo recordset set operation is of the left operand's
+                // model whatever the right side is: `BaseModel.__sub__`,
+                // `__and__` and `union` raise `TypeError` on mixed models and
+                // return `self.browse(...)`. A plain class's `__or__` may
+                // return anything, so there both sides must agree.
+                (self.frontend == Frontend::Odoo
+                    || self.binding_of(&bin.right).as_ref() == Some(&left))
+                .then_some(left)
             }
             _ => None,
         }
@@ -651,13 +660,18 @@ impl<'a> Visitor<'a> for BodyWalker {
                 self.rebind(&assign.target, prefix);
             }
             Stmt::AugAssign(assign) => {
-                // `to_post |= other_moves` keeps a recordset a recordset of
-                // the same binding only when the other side has it too.
-                let keep = matches!(
+                // `to_post |= other_moves` keeps the target's binding: in Odoo
+                // a recordset set operation is of the left operand's model (see
+                // `binding_of`); elsewhere only when the other side has it too.
+                let set_op = matches!(
                     assign.op,
                     ast::Operator::Sub | ast::Operator::BitOr | ast::Operator::BitAnd
-                ) && self.binding_of(&assign.value).is_some()
-                    && self.binding_of(&assign.value) == self.binding_of(&assign.target);
+                );
+                let target = self.binding_of(&assign.target);
+                let keep = set_op
+                    && target.is_some()
+                    && (self.frontend == Frontend::Odoo
+                        || self.binding_of(&assign.value) == target);
                 if !keep {
                     self.rebind(&assign.target, None);
                 }
