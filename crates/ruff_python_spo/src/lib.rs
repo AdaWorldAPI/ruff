@@ -359,6 +359,10 @@ struct FieldEffect<'a> {
     binary: bool,
     /// The field's constructor across the model's declarations.
     kind: Kind<'a>,
+    /// Set once [`Self::inherit`] has met an ancestor of an incompatible
+    /// type: Odoo clears the collected attributes at a type change, so
+    /// nothing from older ancestors carries over past it.
+    sealed: bool,
 }
 
 /// The constructor (`char`, `many2one`, ...) the declarations of one field use.
@@ -397,8 +401,11 @@ impl<'a> FieldEffect<'a> {
         // So an attribute the parent writes and the child does not becomes
         // contested, and claims nothing; one the parent leaves unwritten stays
         // unwritten.
-        let compatible =
-            self.kind == parent.kind && !matches!(self.kind, Kind::Unknown | Kind::Mixed);
+        // Once an incompatible ancestor has been met, older ancestors are
+        // behind a type change and are treated the same way.
+        let compatible = !self.sealed
+            && self.kind == parent.kind
+            && !matches!(self.kind, Kind::Unknown | Kind::Mixed);
         for (own, theirs) in [
             (&mut self.required, parent.required),
             (&mut self.stored, parent.stored),
@@ -415,6 +422,7 @@ impl<'a> FieldEffect<'a> {
             }
         }
         if !compatible {
+            self.sealed = true;
             return self;
         }
         self.multi |= parent.multi;
@@ -567,6 +575,7 @@ fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str,
                     multi: e.multi,
                     binary: e.binary,
                     kind: e.kind,
+                    sealed: false,
                 },
             )
         })
@@ -889,6 +898,26 @@ class CleanChild(models.Model):
     _inherit = 'x.clean'
 
     value = fields.Char(compute='_compute_value')
+
+class Grand(models.Model):
+    _name = 'x.grand'
+
+    value = fields.Char(store=False)
+    kept = fields.Char(store=False)
+
+class Parent(models.Model):
+    _name = 'x.parent'
+    _inherit = 'x.grand'
+
+    value = fields.Integer()
+    kept = fields.Char()
+
+class Child(models.Model):
+    _name = 'x.child'
+    _inherit = 'x.parent'
+
+    value = fields.Char()
+    kept = fields.Char()
 "#,
         );
         let no_column = |model: &str, field: &str| {
@@ -935,6 +964,10 @@ class CleanChild(models.Model):
         // through a parent of one type that writes no storage it is Derived.
         assert_eq!(no_column("x_mixed_child", "value"), None);
         assert_eq!(no_column("x_clean_child", "value"), Some(NoColumn::Derived));
+        // An intermediate type change stops `store=False` from an older
+        // ancestor; through declarations of one type it carries over.
+        assert_eq!(no_column("x_child", "value"), None);
+        assert_eq!(no_column("x_child", "kept"), Some(NoColumn::NotStored));
     }
 
     #[test]
