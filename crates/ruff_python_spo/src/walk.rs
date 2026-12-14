@@ -7,7 +7,7 @@
 
 use ruff_python_ast::{Arguments, Expr, Stmt, StmtAssign, StmtClassDef};
 
-use crate::functions::analyze_method;
+use crate::functions::{Frontend, analyze_method};
 use crate::{RawClass, RawField, bool_literal, expr_str, name_id};
 
 /// Walk a class definition into a [`RawClass`], or `None` if it isn't a model.
@@ -41,7 +41,7 @@ pub(crate) fn walk_class(class: &StmtClassDef) -> Option<RawClass> {
                     }
                 }
             }
-            Stmt::FunctionDef(func) => methods.push(analyze_method(func)),
+            Stmt::FunctionDef(func) => methods.push(analyze_method(func, Frontend::Odoo)),
             _ => {}
         }
     }
