@@ -44,7 +44,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 
-use ruff_python_ast::Expr;
+use ruff_python_ast::{self as ast, Expr};
 use ruff_spo_triplet::{Field, Function, Model, ModelGraph, SuperCall};
 
 mod drill;
@@ -108,6 +108,36 @@ pub(crate) struct RawClass {
     pub source: usize,
 }
 
+/// A boolean keyword argument of a field declaration, as written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BoolKwarg {
+    /// The keyword is not given.
+    Absent,
+    /// The keyword is given, but not as a `True`/`False` literal
+    /// (`required=lambda self: ...`, `store=STORE`).
+    Opaque,
+    /// The keyword is given as a boolean literal.
+    Literal(bool),
+}
+
+impl BoolKwarg {
+    /// Read keyword `name` of a field constructor call.
+    pub(crate) fn of(call: &ast::ExprCall, name: &str) -> Self {
+        match call.arguments.find_keyword(name) {
+            None => Self::Absent,
+            Some(kw) => bool_literal(&kw.value).map_or(Self::Opaque, Self::Literal),
+        }
+    }
+
+    /// The literal value, if the keyword is a literal.
+    pub(crate) fn literal(self) -> Option<bool> {
+        match self {
+            Self::Literal(value) => Some(value),
+            Self::Absent | Self::Opaque => None,
+        }
+    }
+}
+
 /// One `x = fields.K(...)` declaration. Only the bits the core-7 needs.
 pub(crate) struct RawField {
     /// Field name.
@@ -125,16 +155,12 @@ pub(crate) struct RawField {
     /// / `monetary` / `boolean` / `date` / `datetime` / `selection` / …).
     /// `None` for relational fields (their kind rides `relation_kind`).
     pub field_type: Option<String>,
-    /// The `store=` kwarg value on a computed field, if present.
-    pub stored: Option<bool>,
-    /// The `required=` kwarg value, when it is a boolean literal.
-    pub required: Option<bool>,
-    /// Whether a `required=` kwarg is present at all (literal or not), so a
-    /// reopen's non-literal `required=` still overrides an earlier literal.
-    pub required_declared: bool,
-    /// Whether a `store=` kwarg is present at all (literal or not): a
-    /// non-literal `store=` leaves storage unknown, never "not set".
-    pub store_declared: bool,
+    /// The `store=` kwarg. A non-literal `store=` leaves storage unknown,
+    /// never "not set".
+    pub stored: BoolKwarg,
+    /// The `required=` kwarg. A reopen's non-literal `required=` still
+    /// overrides an earlier literal.
+    pub required: BoolKwarg,
     /// Whether a `related=` kwarg is present (Odoo does not store a related
     /// field by default).
     pub related: bool,
@@ -272,24 +298,27 @@ type ModelAccum<'a> = (
 /// column whose effective `required` is the literal `True`; anything else is
 /// nullable, which is Odoo's default.
 fn odoo_not_null_by_name(fields: &[(usize, &RawField)]) -> HashMap<String, Option<bool>> {
-    /// One overridable attribute, as the last value each source file writes
-    /// (`None` for a non-literal value). Within a file a later declaration
-    /// replaces an earlier one, so only each file's final word is compared.
+    /// One overridable attribute, as the last value each source file writes.
+    /// Within a file a later declaration replaces an earlier one, so only
+    /// each file's final word is compared.
     #[derive(Default)]
-    struct Written(BTreeMap<usize, Option<bool>>);
+    struct Written(BTreeMap<usize, BoolKwarg>);
     /// What the declarations establish about one attribute.
     enum Decided {
         /// No declaration writes it: Odoo's default applies.
         Unwritten,
-        /// Every file that writes it ends on this value (`None` = non-literal).
-        Known(Option<bool>),
+        /// Every file that writes it ends on this value (a literal, or
+        /// [`BoolKwarg::Opaque`]).
+        Known(BoolKwarg),
         /// Files end on different values; the winner depends on addon load
         /// order, which the walk does not know.
         Contested,
     }
     impl Written {
-        fn write(&mut self, source: usize, value: Option<bool>) {
-            self.0.insert(source, value);
+        fn write(&mut self, source: usize, value: BoolKwarg) {
+            if value != BoolKwarg::Absent {
+                self.0.insert(source, value);
+            }
         }
         fn decided(&self) -> Decided {
             let mut finals = self.0.values();
@@ -310,12 +339,8 @@ fn odoo_not_null_by_name(fields: &[(usize, &RawField)]) -> HashMap<String, Optio
     let mut eff: HashMap<&str, Effective> = HashMap::new();
     for (source, f) in fields {
         let e = eff.entry(f.name.as_str()).or_default();
-        if f.required_declared {
-            e.required.write(*source, f.required);
-        }
-        if f.store_declared {
-            e.stored.write(*source, f.stored);
-        }
+        e.required.write(*source, f.required);
+        e.stored.write(*source, f.stored);
         e.derived |= f.compute_declared || f.related;
         e.multi |= matches!(f.relation_kind.as_deref(), Some("one2many" | "many2many"));
     }
@@ -326,10 +351,13 @@ fn odoo_not_null_by_name(fields: &[(usize, &RawField)]) -> HashMap<String, Optio
             // agrees on. A non-literal or contested `store=` claims nothing.
             let stored = match e.stored.decided() {
                 Decided::Unwritten => !e.derived,
-                Decided::Known(Some(stored)) => stored,
-                Decided::Known(None) | Decided::Contested => false,
+                Decided::Known(BoolKwarg::Literal(stored)) => stored,
+                Decided::Known(BoolKwarg::Absent | BoolKwarg::Opaque) | Decided::Contested => false,
             };
-            let required = matches!(e.required.decided(), Decided::Known(Some(true)));
+            let required = matches!(
+                e.required.decided(),
+                Decided::Known(BoolKwarg::Literal(true))
+            );
             (
                 name.to_string(),
                 (!e.multi && stored && required).then_some(true),
@@ -397,7 +425,7 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
                         relation_kind: f.relation_kind.clone(),
                         field_type: f.field_type.clone(),
                         not_null: not_null.get(&f.name).copied().flatten(),
-                        stored: f.stored,
+                        stored: f.stored.literal(),
                     })
                     .collect(),
                 functions: methods
