@@ -155,16 +155,20 @@ impl BoolKwarg {
     }
 
     /// Read a keyword such as `digits=` as whether it is set to a value:
-    /// `None` leaves it unset, a literal, tuple, call or lambda sets it, and a
-    /// name or attribute (which may hold `None`) is [`Self::Opaque`].
+    /// `None` leaves it unset, a number, string or tuple literal or a lambda
+    /// sets it, and any other expression (a name, call, conditional or
+    /// subscript, any of which may evaluate to `None`) is [`Self::Opaque`].
     pub(crate) fn setting_of(call: &ast::ExprCall, name: &str) -> Self {
         match call.arguments.find_keyword(name) {
             None if call.arguments.keywords.iter().any(|kw| kw.arg.is_none()) => Self::Opaque,
             None => Self::Absent,
             Some(kw) => match &kw.value {
                 Expr::NoneLiteral(_) => Self::Literal(false),
-                Expr::Name(_) | Expr::Attribute(_) | Expr::Starred(_) => Self::Opaque,
-                _ => Self::Literal(true),
+                Expr::NumberLiteral(_)
+                | Expr::StringLiteral(_)
+                | Expr::Tuple(_)
+                | Expr::Lambda(_) => Self::Literal(true),
+                _ => Self::Opaque,
             },
         }
     }
@@ -1026,6 +1030,8 @@ class Rate(models.Model):
     named = fields.Float(digits='Product Price')
     unset = fields.Float(digits=None)
     named_var = fields.Float(digits=PRECISION)
+    conditional = fields.Float(digits=(16, 2) if ENABLED else None)
+    looked_up = fields.Float(digits=OPTIONS.get('digits'))
     expanded = fields.Float(**OPTS)
     reopened = fields.Float()
     relaxed = fields.Float(digits=(16, 2))
@@ -1080,6 +1086,9 @@ class Leaf(models.Model):
         assert_eq!(rate("named"), Some(true));
         assert_eq!(rate("unset"), Some(false));
         assert_eq!(rate("named_var"), None);
+        // A call or a conditional may evaluate to `None`.
+        assert_eq!(rate("conditional"), None);
+        assert_eq!(rate("looked_up"), None);
         assert_eq!(rate("expanded"), None);
         // A reopen in the same file sets or unsets it; a type change claims
         // nothing.
