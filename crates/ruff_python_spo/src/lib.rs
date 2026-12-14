@@ -40,7 +40,7 @@
 //! Model names are normalised dot→underscore (`account.move` → `account_move`)
 //! so the IRI dot is unambiguously the model↔member separator.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 
@@ -132,6 +132,9 @@ pub(crate) struct RawField {
     /// Whether a `required=` kwarg is present at all (literal or not), so a
     /// reopen's non-literal `required=` still overrides an earlier literal.
     pub required_declared: bool,
+    /// Whether a `store=` kwarg is present at all (literal or not): a
+    /// non-literal `store=` leaves storage unknown, never "not set".
+    pub store_declared: bool,
     /// Whether a `related=` kwarg is present (Odoo does not store a related
     /// field by default).
     pub related: bool,
@@ -252,8 +255,10 @@ type ModelAccum<'a> = (
 ///   `required=`) overrides an earlier `required=True`. "Last" is only known
 ///   within one file, where source order is the order Odoo applies them.
 ///   Across files the order depends on addon loading, which a directory walk
-///   does not know, so when declarations from different files write different
-///   values the attribute is undecided and no `NOT NULL` is claimed;
+///   does not know, so each file's final value is compared: when files end on
+///   different values the attribute is undecided and no `NOT NULL` is
+///   claimed. A non-literal `store=` leaves storage unknown, which also
+///   claims nothing;
 /// - a field is computed or related if any declaration makes it so.
 ///
 /// A field has a column on the model's own table unless it is a One2many (the
@@ -263,31 +268,32 @@ type ModelAccum<'a> = (
 /// column whose effective `required` is the literal `True`; anything else is
 /// nullable, which is Odoo's default.
 fn odoo_not_null_by_name(fields: &[(usize, &RawField)]) -> HashMap<String, Option<bool>> {
-    /// One overridable attribute: the last value written, and every source
-    /// file and every distinct value that wrote it.
+    /// One overridable attribute, as the last value each source file writes
+    /// (`None` for a non-literal value). Within a file a later declaration
+    /// replaces an earlier one, so only each file's final word is compared.
     #[derive(Default)]
-    struct Written {
-        last: Option<bool>,
-        sources: BTreeSet<usize>,
-        values: BTreeSet<Option<bool>>,
+    struct Written(BTreeMap<usize, Option<bool>>);
+    /// What the declarations establish about one attribute.
+    enum Decided {
+        /// No declaration writes it: Odoo's default applies.
+        Unwritten,
+        /// Every file that writes it ends on this value (`None` = non-literal).
+        Known(Option<bool>),
+        /// Files end on different values; the winner depends on addon load
+        /// order, which the walk does not know.
+        Contested,
     }
     impl Written {
         fn write(&mut self, source: usize, value: Option<bool>) {
-            self.last = value;
-            self.sources.insert(source);
-            self.values.insert(value);
+            self.0.insert(source, value);
         }
-        /// The effective value, or `None` when files disagree and the winner
-        /// depends on an addon load order the walk does not know.
-        fn effective(&self) -> Option<bool> {
-            if self.sources.len() > 1 && self.values.len() > 1 {
-                None
-            } else {
-                self.last
+        fn decided(&self) -> Decided {
+            let mut finals = self.0.values();
+            match finals.next() {
+                None => Decided::Unwritten,
+                Some(first) if finals.all(|v| v == first) => Decided::Known(*first),
+                Some(_) => Decided::Contested,
             }
-        }
-        fn decided(&self) -> bool {
-            self.sources.len() <= 1 || self.values.len() <= 1
         }
     }
     #[derive(Default)]
@@ -303,7 +309,7 @@ fn odoo_not_null_by_name(fields: &[(usize, &RawField)]) -> HashMap<String, Optio
         if f.required_declared {
             e.required.write(*source, f.required);
         }
-        if f.stored.is_some() {
+        if f.store_declared {
             e.stored.write(*source, f.stored);
         }
         e.derived |= f.compute.is_some() || f.related;
@@ -311,11 +317,18 @@ fn odoo_not_null_by_name(fields: &[(usize, &RawField)]) -> HashMap<String, Optio
     }
     eff.into_iter()
         .map(|(name, e)| {
-            let stored = e.stored.effective().unwrap_or(!e.derived);
-            let has_column = !e.multi && stored && e.stored.decided();
+            // A column is claimed only where storage is established: the
+            // default when no file writes `store=`, or a literal every file
+            // agrees on. A non-literal or contested `store=` claims nothing.
+            let stored = match e.stored.decided() {
+                Decided::Unwritten => !e.derived,
+                Decided::Known(Some(stored)) => stored,
+                Decided::Known(None) | Decided::Contested => false,
+            };
+            let required = matches!(e.required.decided(), Decided::Known(Some(true)));
             (
                 name.to_string(),
-                (has_column && e.required.effective() == Some(true)).then_some(true),
+                (!e.multi && stored && required).then_some(true),
             )
         })
         .collect()
@@ -520,6 +533,8 @@ class Doc(models.Model):
     relaxed = fields.Char(required=True)
     tightened = fields.Char()
     opaque = fields.Char(required=True)
+    store_opaque = fields.Char(required=True, store=STORE)
+    store_reopened = fields.Char(required=True, store=True)
 
 class DocReopen(models.Model):
     _inherit = 'x.doc'
@@ -527,6 +542,7 @@ class DocReopen(models.Model):
     relaxed = fields.Char(required=False)
     tightened = fields.Char(required=True)
     opaque = fields.Char(required=lambda self: True)
+    store_reopened = fields.Char(store=STORE)
 "#,
         );
         let t = expand(&graph);
@@ -556,6 +572,10 @@ class DocReopen(models.Model):
         assert!(!not_null("relaxed"));
         assert!(not_null("tightened"));
         assert!(!not_null("opaque"));
+        // A non-literal store= leaves storage unknown, so no column is
+        // claimed, on a fresh field and as a reopen over store=True.
+        assert!(!not_null("store_opaque"));
+        assert!(!not_null("store_reopened"));
     }
 
     /// Declarations in different files are ordered by addon loading, which a
@@ -583,6 +603,12 @@ class Doc(models.Model):
     agreed = fields.Char(required=True)
     stored_contested = fields.Char(store=True, required=True)
     tightened = fields.Char()
+    settled = fields.Char(required=False)
+
+class DocLater(models.Model):
+    _inherit = 'x.doc'
+
+    settled = fields.Char(required=True)
 "#,
         )
         .unwrap();
@@ -599,6 +625,7 @@ class DocReopen(models.Model):
     agreed = fields.Char(required=True)
     stored_contested = fields.Char(store=False)
     tightened = fields.Char(required=True)
+    settled = fields.Char(required=True)
 "#,
         )
         .unwrap();
@@ -614,6 +641,9 @@ class DocReopen(models.Model):
         // The files agree, or only one of them writes required=.
         assert!(not_null("agreed"));
         assert!(not_null("tightened"));
+        // One file overrides itself from False to True; files are compared
+        // by their final values, so it agrees with the other file.
+        assert!(not_null("settled"));
     }
 
     #[test]

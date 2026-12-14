@@ -131,6 +131,7 @@ fn field_from_assign(name: &str, value: &Expr) -> Option<RawField> {
             .find_keyword("required")
             .and_then(|kw| bool_literal(&kw.value)),
         required_declared: call.arguments.find_keyword("required").is_some(),
+        store_declared: call.arguments.find_keyword("store").is_some(),
         related: call.arguments.find_keyword("related").is_some(),
     })
 }
