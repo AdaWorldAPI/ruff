@@ -40,11 +40,11 @@
 //! Model names are normalised dot→underscore (`account.move` → `account_move`)
 //! so the IRI dot is unambiguously the model↔member separator.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 
-use ruff_python_ast::Expr;
+use ruff_python_ast::{self as ast, Expr};
 use ruff_spo_triplet::{Field, Function, Model, ModelGraph, SuperCall};
 
 mod drill;
@@ -101,6 +101,48 @@ pub(crate) struct RawClass {
     pub fields: Vec<RawField>,
     /// Method declarations (`def ...`).
     pub methods: Vec<RawMethod>,
+    /// Ordinal of the source file the class was parsed from, in the order the
+    /// files were read (`0` for a single source string). Within one file,
+    /// source order is the order Odoo applies declarations; across files that
+    /// order depends on addon loading, which the walk does not know.
+    pub source: usize,
+    /// Whether Odoo manages the model's table (`_auto`): the assigned value,
+    /// else `False` for a class defining an `AbstractModel` and `True` for any
+    /// other defining class, and [`BoolKwarg::Absent`] for a reopen.
+    pub auto: BoolKwarg,
+}
+
+/// A boolean keyword argument of a field declaration, as written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BoolKwarg {
+    /// The keyword is not given.
+    Absent,
+    /// The keyword is given, but not as a `True`/`False` literal
+    /// (`required=lambda self: ...`, `store=STORE`).
+    Opaque,
+    /// The keyword is given as a boolean literal.
+    Literal(bool),
+}
+
+impl BoolKwarg {
+    /// Read keyword `name` of a field constructor call. A keyword that is not
+    /// named but may come from a `**mapping` expansion is [`Self::Opaque`]:
+    /// the walker does not resolve the mapping, so it cannot say it is absent.
+    pub(crate) fn of(call: &ast::ExprCall, name: &str) -> Self {
+        match call.arguments.find_keyword(name) {
+            None if call.arguments.keywords.iter().any(|kw| kw.arg.is_none()) => Self::Opaque,
+            None => Self::Absent,
+            Some(kw) => bool_literal(&kw.value).map_or(Self::Opaque, Self::Literal),
+        }
+    }
+
+    /// The literal value, if the keyword is a literal.
+    pub(crate) fn literal(self) -> Option<bool> {
+        match self {
+            Self::Literal(value) => Some(value),
+            Self::Absent | Self::Opaque => None,
+        }
+    }
 }
 
 /// One `x = fields.K(...)` declaration. Only the bits the core-7 needs.
@@ -120,8 +162,22 @@ pub(crate) struct RawField {
     /// / `monetary` / `boolean` / `date` / `datetime` / `selection` / …).
     /// `None` for relational fields (their kind rides `relation_kind`).
     pub field_type: Option<String>,
-    /// The `store=` kwarg value on a computed field, if present.
-    pub stored: Option<bool>,
+    /// The `store=` kwarg. A non-literal `store=` leaves storage unknown,
+    /// never "not set".
+    pub stored: BoolKwarg,
+    /// The `required=` kwarg. A reopen's non-literal `required=` still
+    /// overrides an earlier literal.
+    pub required: BoolKwarg,
+    /// The `attachment=` kwarg. A Binary or Image field defaults to
+    /// `attachment=True`: its value lives in `ir.attachment`, not a column.
+    pub attachment: BoolKwarg,
+    /// Whether a `related=` kwarg is present (Odoo does not store a related
+    /// field by default).
+    pub related: bool,
+    /// Whether a `compute=` kwarg is present at all. `compute` holds only a
+    /// method name given as a string; Odoo also takes a callable, which is a
+    /// computed (by default unstored) field all the same.
+    pub compute_declared: bool,
 }
 
 /// One `def ...` declaration with its extracted body facts.
@@ -170,7 +226,7 @@ pub fn extract_from_source(source: &str) -> ModelGraph {
 #[must_use]
 pub fn extract_with(root: &Path, namespace: &str) -> ModelGraph {
     let mut classes = Vec::new();
-    collect_py(root, &mut classes);
+    collect_py(root, &mut classes, &mut 0);
     build_graph(&classes, namespace)
 }
 
@@ -187,19 +243,25 @@ pub fn to_ndjson(graph: &ModelGraph) -> String {
     ruff_spo_triplet::to_ndjson(&ruff_spo_triplet::expand(graph))
 }
 
-/// Recursively collect every parseable class under `dir`.
-fn collect_py(dir: &Path, out: &mut Vec<RawClass>) {
+/// Recursively collect every parseable class under `dir`, tagging each with
+/// the ordinal of the file it came from (`next_source` counts files read).
+fn collect_py(dir: &Path, out: &mut Vec<RawClass>, next_source: &mut usize) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            collect_py(&path, out);
+            collect_py(&path, out, next_source);
         } else if path.extension().is_some_and(|e| e == "py")
             && let Ok(src) = fs::read_to_string(&path)
         {
-            out.extend(parse::parse_source(&src));
+            let source = *next_source;
+            *next_source += 1;
+            out.extend(parse::parse_source(&src).into_iter().map(|mut class| {
+                class.source = source;
+                class
+            }));
         }
     }
 }
@@ -215,9 +277,246 @@ fn resolve_name(class: &RawClass) -> Option<String> {
 }
 
 /// Per-model accumulator: the raw fields + methods (borrowed from the input
-/// classes) plus the deduped inherit-parent set, keyed by resolved model name
-/// in [`build_graph`]'s phase 1.
-type ModelAccum<'a> = (Vec<&'a RawField>, Vec<&'a RawMethod>, BTreeSet<String>);
+/// classes) plus the deduped inherit-parent set, each class's `_auto`, and the
+/// parents in declared order (Odoo's precedence: the first-listed parent
+/// wins), keyed by resolved model name in [`build_graph`]'s phase 1.
+type ModelAccum<'a> = (
+    Vec<(usize, &'a RawField)>,
+    Vec<&'a RawMethod>,
+    BTreeSet<String>,
+    Vec<BoolKwarg>,
+    Vec<String>,
+);
+
+/// What one model's declarations of one field establish about an attribute.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Decided {
+    /// No declaration writes it: Odoo's default applies, or an inherited value.
+    Unwritten,
+    /// Every file that writes it ends on this value (a literal, or
+    /// [`BoolKwarg::Opaque`]).
+    Known(BoolKwarg),
+    /// Files end on different values; the winner depends on addon load order,
+    /// which the walk does not know.
+    Contested,
+}
+
+/// One overridable attribute, as the last value each source file writes.
+/// Within a file a later declaration replaces an earlier one, so only each
+/// file's final word is compared.
+#[derive(Default)]
+struct Written(BTreeMap<usize, BoolKwarg>);
+
+impl Written {
+    fn write(&mut self, source: usize, value: BoolKwarg) {
+        if value != BoolKwarg::Absent {
+            self.0.insert(source, value);
+        }
+    }
+
+    fn decided(&self) -> Decided {
+        let mut finals = self.0.values();
+        match finals.next() {
+            None => Decided::Unwritten,
+            Some(first) if finals.all(|v| v == first) => Decided::Known(*first),
+            Some(_) => Decided::Contested,
+        }
+    }
+}
+
+/// The attributes one model's declarations give one field, before inheritance.
+#[derive(Clone, Copy)]
+struct FieldEffect<'a> {
+    required: Decided,
+    stored: Decided,
+    attachment: Decided,
+    /// Computed or related in some declaration.
+    derived: bool,
+    /// A One2many or Many2many.
+    multi: bool,
+    /// A Binary or Image field.
+    binary: bool,
+    /// The field's constructor across the model's declarations.
+    kind: Kind<'a>,
+}
+
+/// The constructor (`char`, `many2one`, ...) the declarations of one field use.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind<'a> {
+    /// No declaration names a known constructor.
+    Unknown,
+    /// Every declaration that names one names this.
+    One(&'a str),
+    /// Declarations name different constructors. Odoo discards a field's
+    /// collected attributes when an override changes its type, and across
+    /// files which one comes last is not known.
+    Mixed,
+}
+
+impl<'a> Kind<'a> {
+    fn add(self, kind: Option<&'a str>) -> Self {
+        match (self, kind) {
+            (k, None) => k,
+            (Kind::Unknown, Some(k)) => Kind::One(k),
+            (Kind::One(a), Some(b)) if a == b => Kind::One(a),
+            _ => Kind::Mixed,
+        }
+    }
+}
+
+impl<'a> FieldEffect<'a> {
+    /// Fill what this model leaves unwritten from an ancestor's declaration of
+    /// the same field: a model that sets both `_name` and `_inherit` copies the
+    /// parent's field and overrides only the attributes it writes.
+    fn inherit(mut self, parent: FieldEffect<'a>) -> Self {
+        // An override that changes the field's type keeps none of the
+        // parent's attributes; when either side's type is not established,
+        // neither is what carries over, so nothing does.
+        if self.kind != parent.kind || matches!(self.kind, Kind::Unknown | Kind::Mixed) {
+            if parent.required != Decided::Unwritten && self.required == Decided::Unwritten {
+                self.required = Decided::Contested;
+            }
+            return self;
+        }
+        for (own, theirs) in [
+            (&mut self.required, parent.required),
+            (&mut self.stored, parent.stored),
+            (&mut self.attachment, parent.attachment),
+        ] {
+            if *own == Decided::Unwritten {
+                *own = theirs;
+            }
+        }
+        self.derived |= parent.derived;
+        self.multi |= parent.multi;
+        self.binary |= parent.binary;
+        self
+    }
+
+    /// Whether the field is a `NOT NULL` column on its model's own table.
+    fn not_null(self) -> bool {
+        // A column is claimed only where storage is established: the default
+        // when nothing writes `store=`, or a literal every file agrees on. A
+        // non-literal or contested `store=` claims nothing.
+        let stored = match self.stored {
+            Decided::Unwritten => !self.derived,
+            Decided::Known(BoolKwarg::Literal(stored)) => stored,
+            Decided::Known(BoolKwarg::Absent | BoolKwarg::Opaque) | Decided::Contested => false,
+        };
+        // A Binary or Image field has a column only with attachment=False,
+        // established the same way; Odoo's default stores it as an attachment.
+        let in_table = !self.binary || self.attachment == Decided::Known(BoolKwarg::Literal(false));
+        // Declarations of different types leave which attributes survive
+        // undecided, so no requirement is claimed.
+        let required =
+            self.kind != Kind::Mixed && self.required == Decided::Known(BoolKwarg::Literal(true));
+        !self.multi && stored && in_table && required
+    }
+}
+
+/// The effective attributes of each field of one model, from all its own
+/// declarations (the base class and every `_inherit` reopen). Each declaration
+/// comes with the ordinal of the source file it was parsed from:
+///
+/// - `required`, `store` and `attachment` are each decided by the last
+///   declaration that writes them, so a reopen's `required=False` (or a
+///   non-literal `required=`) overrides an earlier `required=True`. "Last" is
+///   only known within one file, where source order is the order Odoo applies
+///   them. Across files the order depends on addon loading, which a directory
+///   walk does not know, so each file's final value is compared: when files
+///   end on different values the attribute is contested and no `NOT NULL` is
+///   claimed. A non-literal `store=` leaves storage unknown, which also claims
+///   nothing;
+/// - a field is computed or related if any declaration makes it so.
+///
+/// [`FieldEffect::not_null`] then decides the column: a field has one on the
+/// model's own table unless it is a One2many (the comodel's Many2one) or a
+/// Many2many (a relation table), unless it is not stored (`store=False`
+/// always, and by default a computed or related field: Odoo stores neither
+/// unless told to), and unless it is a Binary or Image field kept as an
+/// attachment (Odoo's default; only `attachment=False` gives it a column). It
+/// is `NOT NULL` only when its effective `required` is the literal `True`.
+fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str, FieldEffect<'a>> {
+    struct Effective<'a> {
+        required: Written,
+        stored: Written,
+        attachment: Written,
+        derived: bool,
+        multi: bool,
+        binary: bool,
+        kind: Kind<'a>,
+    }
+    impl Default for Effective<'_> {
+        fn default() -> Self {
+            Effective {
+                required: Written::default(),
+                stored: Written::default(),
+                attachment: Written::default(),
+                derived: false,
+                multi: false,
+                binary: false,
+                kind: Kind::Unknown,
+            }
+        }
+    }
+    let mut eff: BTreeMap<&str, Effective<'a>> = BTreeMap::new();
+    for (source, f) in fields {
+        let e = eff.entry(f.name.as_str()).or_default();
+        e.required.write(*source, f.required);
+        e.stored.write(*source, f.stored);
+        e.attachment.write(*source, f.attachment);
+        e.binary |= matches!(f.field_type.as_deref(), Some("binary" | "image"));
+        e.derived |= f.compute_declared || f.related;
+        e.multi |= matches!(f.relation_kind.as_deref(), Some("one2many" | "many2many"));
+        e.kind = e
+            .kind
+            .add(f.field_type.as_deref().or(f.relation_kind.as_deref()));
+    }
+    eff.into_iter()
+        .map(|(name, e)| {
+            (
+                name,
+                FieldEffect {
+                    required: e.required.decided(),
+                    stored: e.stored.decided(),
+                    attachment: e.attachment.decided(),
+                    derived: e.derived,
+                    multi: e.multi,
+                    binary: e.binary,
+                    kind: e.kind,
+                },
+            )
+        })
+        .collect()
+}
+
+/// The ancestors of `model` in the harvest, in precedence order: nearest
+/// first, and among parents of one model in declared `_inherit` order, where
+/// the first-listed parent takes precedence (breadth-first, each visited once,
+/// so a misdeclared cycle terminates).
+fn harvested_ancestors<'a>(
+    model: &str,
+    parents_of: &'a HashMap<String, Vec<String>>,
+) -> Vec<&'a str> {
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut order = Vec::new();
+    let mut queue: std::collections::VecDeque<&str> = parents_of
+        .get(model)
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .collect();
+    while let Some(parent) = queue.pop_front() {
+        if parent == model || !seen.insert(parent) {
+            continue;
+        }
+        order.push(parent);
+        if let Some(grand) = parents_of.get(parent) {
+            queue.extend(grand.iter().map(String::as_str));
+        }
+    }
+    order
+}
 
 /// Assemble raw classes into a [`ModelGraph`].
 ///
@@ -240,28 +539,69 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
             continue;
         };
         let entry = by_model.entry(model_name.clone()).or_default();
-        entry.0.extend(&class.fields);
+        entry
+            .0
+            .extend(class.fields.iter().map(|f| (class.source, f)));
         entry.1.extend(&class.methods);
+        entry.3.push(class.auto);
         for parent in &class.inherits {
             let parent = parent.replace('.', "_");
             if parent != model_name {
+                if !entry.4.contains(&parent) {
+                    entry.4.push(parent.clone());
+                }
                 entry.2.insert(parent);
             }
         }
     }
 
+    // Each model's own field attributes, and its parents, so that a model
+    // that sets both `_name` and `_inherit` can take the attributes its
+    // override leaves unwritten from the parent's declaration. A parent outside
+    // the harvest contributes nothing.
+    let effects: HashMap<String, BTreeMap<&str, FieldEffect>> = by_model
+        .iter()
+        .map(|(name, accum)| (name.clone(), odoo_field_effects(&accum.0)))
+        .collect();
+    let parents_of: HashMap<String, Vec<String>> = by_model
+        .iter()
+        .map(|(name, accum)| (name.clone(), accum.4.clone()))
+        .collect();
+
     // Phase 2: build each model with a model-level compute→depends join.
     let models = by_model
         .into_iter()
-        .map(|(name, (fields, methods, inherits))| {
+        .map(|(name, (fields, methods, inherits, autos, _))| {
             let depends_by_method: HashMap<&str, &Vec<String>> = methods
                 .iter()
                 .map(|m| (m.name.as_str(), &m.depends))
                 .collect();
+            // Odoo creates columns and their constraints only for a model it
+            // manages (`_auto`): an AbstractModel, or a SQL-view model with
+            // `_auto = False`, gets no NOT NULL from `required=`. A model seen
+            // only through reopens is taken as managed.
+            let managed = autos
+                .iter()
+                .all(|a| matches!(a, BoolKwarg::Absent | BoolKwarg::Literal(true)));
+            let not_null: HashMap<&str, bool> = if managed {
+                let ancestors = harvested_ancestors(&name, &parents_of);
+                effects[&name]
+                    .iter()
+                    .map(|(field, own)| {
+                        let effective = ancestors
+                            .iter()
+                            .filter_map(|a| effects.get(*a)?.get(field))
+                            .fold(*own, |acc, parent| acc.inherit(*parent));
+                        (*field, effective.not_null())
+                    })
+                    .collect()
+            } else {
+                HashMap::new()
+            };
             Model {
                 fields: fields
                     .iter()
-                    .map(|f| Field {
+                    .map(|(_, f)| Field {
                         name: f.name.clone(),
                         emitted_by: f.compute.clone(),
                         depends_on: f
@@ -274,8 +614,12 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
                         inverse_name: f.inverse_name.clone(),
                         relation_kind: f.relation_kind.clone(),
                         field_type: f.field_type.clone(),
-                        not_null: None,
-                        stored: f.stored,
+                        not_null: not_null
+                            .get(f.name.as_str())
+                            .copied()
+                            .unwrap_or(false)
+                            .then_some(true),
+                        stored: f.stored.literal(),
                     })
                     .collect(),
                 functions: methods
@@ -389,6 +733,351 @@ class AccountCashRounding(models.Model):
         difference = self.round(amount) - amount
         return currency.round(difference)
 "#;
+
+    #[test]
+    fn odoo_required_marks_a_column_not_null_only_where_a_column_exists() {
+        let graph = extract_from_source(
+            r#"
+from odoo import models, fields
+
+class Doc(models.Model):
+    _name = 'x.doc'
+
+    name = fields.Char(required=True)
+    journal_id = fields.Many2one('x.journal', required=True)
+    note = fields.Text(required=False)
+    flexible = fields.Char(required=lambda self: self.env.context.get('strict'))
+    plain = fields.Date()
+    line_ids = fields.One2many('x.line', 'doc_id', required=True)
+    tag_ids = fields.Many2many('x.tag', required=True)
+    total = fields.Monetary(compute='_compute_total', store=True, required=True)
+    shown = fields.Monetary(compute='_compute_shown', store=False, required=True)
+    derived = fields.Monetary(compute='_compute_derived', required=True)
+    transient = fields.Char(store=False, required=True)
+    partner_name = fields.Char(related='journal_id.name', required=True)
+    kept_name = fields.Char(related='journal_id.name', store=True, required=True)
+    relaxed = fields.Char(required=True)
+    tightened = fields.Char()
+    opaque = fields.Char(required=True)
+    store_opaque = fields.Char(required=True, store=STORE)
+    lambda_compute = fields.Float(compute=lambda self: self._total(), required=True)
+    lambda_stored = fields.Float(compute=lambda self: self._total(), store=True, required=True)
+    lambda_unstored = fields.Float(compute=lambda self: self._total(), store=False, required=True)
+    document = fields.Binary(required=True)
+    logo = fields.Image(required=True)
+    blob = fields.Binary(required=True, attachment=False)
+    blob_opaque = fields.Binary(required=True, attachment=USE_ATTACHMENT)
+    expanded = fields.Char(required=True, **OPTS)
+    expanded_reopen = fields.Char(required=True)
+    store_reopened = fields.Char(required=True, store=True)
+
+class DocReopen(models.Model):
+    _inherit = 'x.doc'
+
+    relaxed = fields.Char(required=False)
+    tightened = fields.Char(required=True)
+    opaque = fields.Char(required=lambda self: True)
+    store_reopened = fields.Char(store=STORE)
+    expanded_reopen = fields.Char(**{'required': False})
+"#,
+        );
+        let t = expand(&graph);
+        let not_null = |f: &str| has(&t, &format!("odoo:x_doc.{f}"), "column_not_null", "true");
+        // required=True on a scalar and on a Many2one: both are columns here.
+        assert!(not_null("name"));
+        assert!(not_null("journal_id"));
+        // required=False, a non-literal value and no keyword: nullable.
+        assert!(!not_null("note"));
+        assert!(!not_null("flexible"));
+        assert!(!not_null("plain"));
+        // A One2many and a Many2many have no column on this table.
+        assert!(!not_null("line_ids"));
+        assert!(!not_null("tag_ids"));
+        // A compute has a column only with store=True (Odoo's default is not
+        // to store it).
+        assert!(not_null("total"));
+        assert!(!not_null("shown"));
+        assert!(!not_null("derived"));
+        // An ordinary field with store=False has no column; a related field
+        // has one only with store=True.
+        assert!(!not_null("transient"));
+        assert!(!not_null("partner_name"));
+        assert!(not_null("kept_name"));
+        // The last declaration that writes required= decides: a reopen can
+        // relax, tighten, or make it non-literal (unknown, so nullable).
+        assert!(!not_null("relaxed"));
+        assert!(not_null("tightened"));
+        assert!(!not_null("opaque"));
+        // A non-literal store= leaves storage unknown, so no column is
+        // claimed, on a fresh field and as a reopen over store=True.
+        assert!(!not_null("store_opaque"));
+        // A callable compute is a compute: stored only with store=True.
+        assert!(!not_null("lambda_compute"));
+        assert!(not_null("lambda_stored"));
+        assert!(!not_null("lambda_unstored"));
+        // Binary and Image fields are attachments by default; only a literal
+        // attachment=False gives them a column.
+        assert!(!not_null("document"));
+        assert!(!not_null("logo"));
+        assert!(not_null("blob"));
+        assert!(!not_null("blob_opaque"));
+        // A **mapping may supply store= or required=, so neither is absent.
+        assert!(!not_null("expanded"));
+        assert!(!not_null("expanded_reopen"));
+        assert!(!not_null("store_reopened"));
+    }
+
+    /// A model with both `_name` and `_inherit` copies the parent's field and
+    /// overrides only what it writes: the parent's `compute=` still makes the
+    /// child's override computed (unstored unless it says `store=True`), and
+    /// the parent's `required=True` still holds when the child does not write
+    /// `required=`.
+    #[test]
+    fn odoo_required_takes_unwritten_attributes_from_the_parent_model() {
+        let graph = extract_from_source(
+            r#"
+from odoo import models, fields
+
+class Parent(models.Model):
+    _name = 'x.parent'
+
+    computed = fields.Char(compute='_compute_computed')
+    stored_here = fields.Char(compute='_compute_stored_here')
+    inherited_required = fields.Char(required=True)
+
+class Child(models.Model):
+    _name = 'x.child'
+    _inherit = 'x.parent'
+
+    computed = fields.Char(required=True)
+    stored_here = fields.Char(required=True, store=True)
+    inherited_required = fields.Char(string='Label')
+"#,
+        );
+        let t = expand(&graph);
+        let not_null = |f: &str| has(&t, &format!("odoo:x_child.{f}"), "column_not_null", "true");
+        assert!(!not_null("computed"));
+        assert!(not_null("stored_here"));
+        assert!(not_null("inherited_required"));
+    }
+
+    /// Within one class body a second assignment replaces the first: Python
+    /// rebinds the attribute before Odoo sees it, so nothing is merged.
+    #[test]
+    fn odoo_required_uses_the_last_assignment_in_a_class_body() {
+        let graph = extract_from_source(
+            r#"
+from odoo import models, fields
+
+class Doc(models.Model):
+    _name = 'x.doc'
+
+    rebound = fields.Char(required=True)
+    rebound = fields.Char()
+    tightened = fields.Char()
+    tightened = fields.Char(required=True)
+"#,
+        );
+        let t = expand(&graph);
+        let not_null = |f: &str| has(&t, &format!("odoo:x_doc.{f}"), "column_not_null", "true");
+        assert!(!not_null("rebound"));
+        assert!(not_null("tightened"));
+        let model = graph
+            .models
+            .iter()
+            .find(|m| m.name == "x_doc")
+            .expect("x_doc");
+        assert_eq!(
+            model.fields.iter().filter(|f| f.name == "rebound").count(),
+            1,
+            "one field per name per class"
+        );
+    }
+
+    /// Odoo discards a field's collected attributes when an override changes
+    /// its type, and resolves parents in declared `_inherit` order, the
+    /// first-listed taking precedence.
+    #[test]
+    fn odoo_required_follows_type_changes_and_parent_order() {
+        let graph = extract_from_source(
+            r#"
+from odoo import models, fields
+
+class Doc(models.Model):
+    _name = 'x.doc'
+
+    retyped = fields.Char(required=True)
+
+class DocReopen(models.Model):
+    _inherit = 'x.doc'
+
+    retyped = fields.Integer()
+
+class Base(models.Model):
+    _name = 'x.base'
+
+    other_type = fields.Char(required=True)
+    same_type = fields.Char(required=True)
+
+class Derived(models.Model):
+    _name = 'x.derived'
+    _inherit = 'x.base'
+
+    other_type = fields.Integer()
+    same_type = fields.Char(string='Label')
+
+class ZParent(models.Model):
+    _name = 'z.parent'
+
+    label = fields.Char(required=False)
+
+class AParent(models.Model):
+    _name = 'a.parent'
+
+    label = fields.Char(required=True)
+
+class Child(models.Model):
+    _name = 'x.child'
+    _inherit = ['z.parent', 'a.parent']
+
+    label = fields.Char(string='Label')
+
+class Reversed(models.Model):
+    _name = 'x.reversed'
+    _inherit = ['a.parent', 'z.parent']
+
+    label = fields.Char(string='Label')
+"#,
+        );
+        let t = expand(&graph);
+        let not_null =
+            |m: &str, f: &str| has(&t, &format!("odoo:{m}.{f}"), "column_not_null", "true");
+        // A reopen that changes the type drops the earlier required=True.
+        assert!(!not_null("x_doc", "retyped"));
+        // A child of a different type keeps nothing of the parent's field; of
+        // the same type it keeps required=True.
+        assert!(!not_null("x_derived", "other_type"));
+        assert!(not_null("x_derived", "same_type"));
+        // The first-listed parent decides.
+        assert!(!not_null("x_child", "label"));
+        assert!(not_null("x_reversed", "label"));
+    }
+
+    /// Odoo creates a model's columns and constraints only when it manages the
+    /// table (`_auto`): not for an `AbstractModel`, and not for a model with
+    /// `_auto = False` (a SQL view) or a non-literal `_auto`.
+    #[test]
+    fn odoo_required_claims_no_column_on_an_unmanaged_model() {
+        let graph = extract_from_source(
+            r#"
+from odoo import models, fields
+
+class Report(models.Model):
+    _name = 'x.report'
+    _auto = False
+
+    name = fields.Char(required=True)
+
+class Mixin(models.AbstractModel):
+    _name = 'x.mixin'
+
+    name = fields.Char(required=True)
+
+class Dynamic(models.Model):
+    _name = 'x.dynamic'
+    _auto = MANAGED
+
+    name = fields.Char(required=True)
+
+class Table(models.Model):
+    _name = 'x.table'
+    _auto = True
+
+    name = fields.Char(required=True)
+
+class Plain(models.Model):
+    _name = 'x.plain'
+
+    name = fields.Char(required=True)
+"#,
+        );
+        let t = expand(&graph);
+        let not_null =
+            |model: &str| has(&t, &format!("odoo:{model}.name"), "column_not_null", "true");
+        assert!(!not_null("x_report"));
+        assert!(!not_null("x_mixin"));
+        assert!(!not_null("x_dynamic"));
+        assert!(not_null("x_table"));
+        assert!(not_null("x_plain"));
+    }
+
+    /// Declarations in different files are ordered by addon loading, which a
+    /// directory walk does not know. Where files disagree on `required=` or
+    /// `store=`, no `NOT NULL` is claimed, whichever file the walk reads
+    /// first; where they agree, or only one file writes the attribute, the
+    /// value stands.
+    #[test]
+    fn odoo_required_across_files_is_decided_only_when_the_files_agree() {
+        let root =
+            std::env::temp_dir().join(format!("ruff_python_spo_not_null_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("base")).unwrap();
+        fs::create_dir_all(root.join("ext")).unwrap();
+        fs::write(
+            root.join("base/doc.py"),
+            r#"
+from odoo import models, fields
+
+class Doc(models.Model):
+    _name = 'x.doc'
+
+    contested = fields.Char(required=True)
+    contested_back = fields.Char(required=False)
+    agreed = fields.Char(required=True)
+    stored_contested = fields.Char(store=True, required=True)
+    tightened = fields.Char()
+    settled = fields.Char(required=False)
+
+class DocLater(models.Model):
+    _inherit = 'x.doc'
+
+    settled = fields.Char(required=True)
+"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("ext/doc.py"),
+            r#"
+from odoo import models, fields
+
+class DocReopen(models.Model):
+    _inherit = 'x.doc'
+
+    contested = fields.Char(required=False)
+    contested_back = fields.Char(required=True)
+    agreed = fields.Char(required=True)
+    stored_contested = fields.Char(store=False)
+    tightened = fields.Char(required=True)
+    settled = fields.Char(required=True)
+"#,
+        )
+        .unwrap();
+        let t = expand(&extract(&root));
+        let _ = fs::remove_dir_all(&root);
+        let not_null = |f: &str| has(&t, &format!("odoo:x_doc.{f}"), "column_not_null", "true");
+        // The files disagree, so the winner depends on load order: no claim.
+        // The two fields disagree in opposite directions, so whichever file
+        // the walk reads last, a last-declaration-wins rule would claim one.
+        assert!(!not_null("contested"));
+        assert!(!not_null("contested_back"));
+        assert!(!not_null("stored_contested"));
+        // The files agree, or only one of them writes required=.
+        assert!(not_null("agreed"));
+        assert!(not_null("tightened"));
+        // One file overrides itself from False to True; files are compared
+        // by their final values, so it agrees with the other file.
+        assert!(not_null("settled"));
+    }
 
     #[test]
     fn cash_rounding_model_fields_functions_and_raise() {

@@ -8,7 +8,7 @@
 use ruff_python_ast::{Arguments, Expr, Stmt, StmtAssign, StmtClassDef};
 
 use crate::functions::{Frontend, analyze_method};
-use crate::{RawClass, RawField, bool_literal, expr_str, name_id};
+use crate::{BoolKwarg, RawClass, RawField, bool_literal, expr_str, name_id};
 
 /// Walk a class definition into a [`RawClass`], or `None` if it isn't a model.
 pub(crate) fn walk_class(class: &StmtClassDef) -> Option<RawClass> {
@@ -17,6 +17,7 @@ pub(crate) fn walk_class(class: &StmtClassDef) -> Option<RawClass> {
     let mut fields = Vec::new();
     let mut methods = Vec::new();
     let mut is_model = is_model_base(class);
+    let mut auto = BoolKwarg::Absent;
 
     for stmt in &class.body {
         match stmt {
@@ -33,8 +34,17 @@ pub(crate) fn walk_class(class: &StmtClassDef) -> Option<RawClass> {
                             inherits.extend(string_or_list(&assign.value));
                             is_model = true;
                         }
+                        "_auto" => {
+                            auto = bool_literal(&assign.value)
+                                .map_or(BoolKwarg::Opaque, BoolKwarg::Literal);
+                        }
                         _ => {
                             if let Some(field) = field_from_assign(target, &assign.value) {
+                                // A later assignment in the same class body
+                                // replaces the earlier one entirely (Python
+                                // rebinds the attribute; Odoo merges field
+                                // attributes only across classes).
+                                fields.retain(|f: &RawField| f.name != field.name);
                                 fields.push(field);
                             }
                         }
@@ -46,11 +56,19 @@ pub(crate) fn walk_class(class: &StmtClassDef) -> Option<RawClass> {
         }
     }
 
+    // A class that defines a model without assigning `_auto` takes its base's
+    // default: an `AbstractModel` has no table, any other model has one. A
+    // reopen (`_inherit` only) leaves it to the defining class.
+    if auto == BoolKwarg::Absent && name.is_some() {
+        auto = BoolKwarg::Literal(!is_abstract_base(class));
+    }
     is_model.then_some(RawClass {
         name,
         inherits,
         fields,
         methods,
+        source: 0,
+        auto,
     })
 }
 
@@ -60,6 +78,18 @@ fn is_model_base(class: &StmtClassDef) -> bool {
         .arguments
         .as_deref()
         .is_some_and(|args| args.args.iter().any(is_models_base))
+}
+
+/// `True` if the class subclasses `models.AbstractModel`, whose `_auto` is
+/// `False`: Odoo creates no table for it.
+fn is_abstract_base(class: &StmtClassDef) -> bool {
+    class.arguments.as_deref().is_some_and(|args| {
+        args.args.iter().any(|base| {
+            matches!(base, Expr::Attribute(attr)
+                if name_id(&attr.value) == Some("models")
+                    && attr.attr.id.as_str() == "AbstractModel")
+        })
+    })
 }
 
 /// `True` for a base expression of the form `models.Model` /
@@ -121,10 +151,11 @@ fn field_from_assign(name: &str, value: &Expr) -> Option<RawField> {
         inverse_name,
         relation_kind,
         field_type,
-        stored: call
-            .arguments
-            .find_keyword("store")
-            .and_then(|kw| bool_literal(&kw.value)),
+        stored: BoolKwarg::of(call, "store"),
+        required: BoolKwarg::of(call, "required"),
+        attachment: BoolKwarg::of(call, "attachment"),
+        related: call.arguments.find_keyword("related").is_some(),
+        compute_declared: call.arguments.find_keyword("compute").is_some(),
     })
 }
 
