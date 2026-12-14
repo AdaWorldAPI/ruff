@@ -286,62 +286,117 @@ type ModelAccum<'a> = (
     Vec<BoolKwarg>,
 );
 
-/// Whether each Odoo field of one model has a `NOT NULL` column, decided from
-/// the field's *effective* attributes across all its declarations (the base
-/// class and every `_inherit` reopen). Each declaration comes with the ordinal
-/// of the source file it was parsed from:
+/// What one model's declarations of one field establish about an attribute.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Decided {
+    /// No declaration writes it: Odoo's default applies, or an inherited value.
+    Unwritten,
+    /// Every file that writes it ends on this value (a literal, or
+    /// [`BoolKwarg::Opaque`]).
+    Known(BoolKwarg),
+    /// Files end on different values; the winner depends on addon load order,
+    /// which the walk does not know.
+    Contested,
+}
+
+/// One overridable attribute, as the last value each source file writes.
+/// Within a file a later declaration replaces an earlier one, so only each
+/// file's final word is compared.
+#[derive(Default)]
+struct Written(BTreeMap<usize, BoolKwarg>);
+
+impl Written {
+    fn write(&mut self, source: usize, value: BoolKwarg) {
+        if value != BoolKwarg::Absent {
+            self.0.insert(source, value);
+        }
+    }
+
+    fn decided(&self) -> Decided {
+        let mut finals = self.0.values();
+        match finals.next() {
+            None => Decided::Unwritten,
+            Some(first) if finals.all(|v| v == first) => Decided::Known(*first),
+            Some(_) => Decided::Contested,
+        }
+    }
+}
+
+/// The attributes one model's declarations give one field, before inheritance.
+#[derive(Clone, Copy)]
+struct FieldEffect {
+    required: Decided,
+    stored: Decided,
+    attachment: Decided,
+    /// Computed or related in some declaration.
+    derived: bool,
+    /// A One2many or Many2many.
+    multi: bool,
+    /// A Binary or Image field.
+    binary: bool,
+}
+
+impl FieldEffect {
+    /// Fill what this model leaves unwritten from an ancestor's declaration of
+    /// the same field: a model that sets both `_name` and `_inherit` copies the
+    /// parent's field and overrides only the attributes it writes.
+    fn inherit(mut self, parent: FieldEffect) -> Self {
+        for (own, theirs) in [
+            (&mut self.required, parent.required),
+            (&mut self.stored, parent.stored),
+            (&mut self.attachment, parent.attachment),
+        ] {
+            if *own == Decided::Unwritten {
+                *own = theirs;
+            }
+        }
+        self.derived |= parent.derived;
+        self.multi |= parent.multi;
+        self.binary |= parent.binary;
+        self
+    }
+
+    /// Whether the field is a `NOT NULL` column on its model's own table.
+    fn not_null(self) -> bool {
+        // A column is claimed only where storage is established: the default
+        // when nothing writes `store=`, or a literal every file agrees on. A
+        // non-literal or contested `store=` claims nothing.
+        let stored = match self.stored {
+            Decided::Unwritten => !self.derived,
+            Decided::Known(BoolKwarg::Literal(stored)) => stored,
+            Decided::Known(BoolKwarg::Absent | BoolKwarg::Opaque) | Decided::Contested => false,
+        };
+        // A Binary or Image field has a column only with attachment=False,
+        // established the same way; Odoo's default stores it as an attachment.
+        let in_table = !self.binary || self.attachment == Decided::Known(BoolKwarg::Literal(false));
+        let required = self.required == Decided::Known(BoolKwarg::Literal(true));
+        !self.multi && stored && in_table && required
+    }
+}
+
+/// The effective attributes of each field of one model, from all its own
+/// declarations (the base class and every `_inherit` reopen). Each declaration
+/// comes with the ordinal of the source file it was parsed from:
 ///
-/// - `required` and `store` are each decided by the last declaration that
-///   writes them, so a reopen's `required=False` (or a non-literal
-///   `required=`) overrides an earlier `required=True`. "Last" is only known
-///   within one file, where source order is the order Odoo applies them.
-///   Across files the order depends on addon loading, which a directory walk
-///   does not know, so each file's final value is compared: when files end on
-///   different values the attribute is undecided and no `NOT NULL` is
-///   claimed. A non-literal `store=` leaves storage unknown, which also
-///   claims nothing;
+/// - `required`, `store` and `attachment` are each decided by the last
+///   declaration that writes them, so a reopen's `required=False` (or a
+///   non-literal `required=`) overrides an earlier `required=True`. "Last" is
+///   only known within one file, where source order is the order Odoo applies
+///   them. Across files the order depends on addon loading, which a directory
+///   walk does not know, so each file's final value is compared: when files
+///   end on different values the attribute is contested and no `NOT NULL` is
+///   claimed. A non-literal `store=` leaves storage unknown, which also claims
+///   nothing;
 /// - a field is computed or related if any declaration makes it so.
 ///
-/// A field has a column on the model's own table unless it is a One2many (the
-/// comodel's Many2one) or a Many2many (a relation table), unless it is not
-/// stored (`store=False` always, and by default a computed or related field:
-/// Odoo stores neither unless told to), and unless it is a Binary or Image
-/// field kept as an attachment (Odoo's default; only `attachment=False` gives
-/// it a column). The result is `Some(true)` only for a
-/// column whose effective `required` is the literal `True`; anything else is
-/// nullable, which is Odoo's default.
-fn odoo_not_null_by_name(fields: &[(usize, &RawField)]) -> HashMap<String, Option<bool>> {
-    /// One overridable attribute, as the last value each source file writes.
-    /// Within a file a later declaration replaces an earlier one, so only
-    /// each file's final word is compared.
-    #[derive(Default)]
-    struct Written(BTreeMap<usize, BoolKwarg>);
-    /// What the declarations establish about one attribute.
-    enum Decided {
-        /// No declaration writes it: Odoo's default applies.
-        Unwritten,
-        /// Every file that writes it ends on this value (a literal, or
-        /// [`BoolKwarg::Opaque`]).
-        Known(BoolKwarg),
-        /// Files end on different values; the winner depends on addon load
-        /// order, which the walk does not know.
-        Contested,
-    }
-    impl Written {
-        fn write(&mut self, source: usize, value: BoolKwarg) {
-            if value != BoolKwarg::Absent {
-                self.0.insert(source, value);
-            }
-        }
-        fn decided(&self) -> Decided {
-            let mut finals = self.0.values();
-            match finals.next() {
-                None => Decided::Unwritten,
-                Some(first) if finals.all(|v| v == first) => Decided::Known(*first),
-                Some(_) => Decided::Contested,
-            }
-        }
-    }
+/// [`FieldEffect::not_null`] then decides the column: a field has one on the
+/// model's own table unless it is a One2many (the comodel's Many2one) or a
+/// Many2many (a relation table), unless it is not stored (`store=False`
+/// always, and by default a computed or related field: Odoo stores neither
+/// unless told to), and unless it is a Binary or Image field kept as an
+/// attachment (Odoo's default; only `attachment=False` gives it a column). It
+/// is `NOT NULL` only when its effective `required` is the literal `True`.
+fn odoo_field_effects<'a>(fields: &[(usize, &'a RawField)]) -> BTreeMap<&'a str, FieldEffect> {
     #[derive(Default)]
     struct Effective {
         required: Written,
@@ -351,7 +406,7 @@ fn odoo_not_null_by_name(fields: &[(usize, &RawField)]) -> HashMap<String, Optio
         multi: bool,
         binary: bool,
     }
-    let mut eff: HashMap<&str, Effective> = HashMap::new();
+    let mut eff: BTreeMap<&str, Effective> = BTreeMap::new();
     for (source, f) in fields {
         let e = eff.entry(f.name.as_str()).or_default();
         e.required.write(*source, f.required);
@@ -363,32 +418,45 @@ fn odoo_not_null_by_name(fields: &[(usize, &RawField)]) -> HashMap<String, Optio
     }
     eff.into_iter()
         .map(|(name, e)| {
-            // A column is claimed only where storage is established: the
-            // default when no file writes `store=`, or a literal every file
-            // agrees on. A non-literal or contested `store=` claims nothing.
-            let stored = match e.stored.decided() {
-                Decided::Unwritten => !e.derived,
-                Decided::Known(BoolKwarg::Literal(stored)) => stored,
-                Decided::Known(BoolKwarg::Absent | BoolKwarg::Opaque) | Decided::Contested => false,
-            };
-            // A Binary or Image field has a column only with attachment=False,
-            // established the same way; Odoo's default stores it as an
-            // attachment.
-            let in_table = !e.binary
-                || matches!(
-                    e.attachment.decided(),
-                    Decided::Known(BoolKwarg::Literal(false))
-                );
-            let required = matches!(
-                e.required.decided(),
-                Decided::Known(BoolKwarg::Literal(true))
-            );
             (
-                name.to_string(),
-                (!e.multi && stored && in_table && required).then_some(true),
+                name,
+                FieldEffect {
+                    required: e.required.decided(),
+                    stored: e.stored.decided(),
+                    attachment: e.attachment.decided(),
+                    derived: e.derived,
+                    multi: e.multi,
+                    binary: e.binary,
+                },
             )
         })
         .collect()
+}
+
+/// The ancestors of `model` in the harvest, nearest first (breadth-first over
+/// `_inherit` parents, each visited once, so a misdeclared cycle terminates).
+fn harvested_ancestors<'a>(
+    model: &str,
+    parents_of: &'a HashMap<String, BTreeSet<String>>,
+) -> Vec<&'a str> {
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut order = Vec::new();
+    let mut queue: std::collections::VecDeque<&str> = parents_of
+        .get(model)
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .collect();
+    while let Some(parent) = queue.pop_front() {
+        if parent == model || !seen.insert(parent) {
+            continue;
+        }
+        order.push(parent);
+        if let Some(grand) = parents_of.get(parent) {
+            queue.extend(grand.iter().map(String::as_str));
+        }
+    }
+    order
 }
 
 /// Assemble raw classes into a [`ModelGraph`].
@@ -425,6 +493,19 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
         }
     }
 
+    // Each model's own field attributes, and its parents, so that a model
+    // that sets both `_name` and `_inherit` can take the attributes its
+    // override leaves unwritten from the parent's declaration. A parent outside
+    // the harvest contributes nothing.
+    let effects: HashMap<String, BTreeMap<&str, FieldEffect>> = by_model
+        .iter()
+        .map(|(name, accum)| (name.clone(), odoo_field_effects(&accum.0)))
+        .collect();
+    let parents_of: HashMap<String, BTreeSet<String>> = by_model
+        .iter()
+        .map(|(name, accum)| (name.clone(), accum.2.clone()))
+        .collect();
+
     // Phase 2: build each model with a model-level compute→depends join.
     let models = by_model
         .into_iter()
@@ -440,8 +521,18 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
             let managed = autos
                 .iter()
                 .all(|a| matches!(a, BoolKwarg::Absent | BoolKwarg::Literal(true)));
-            let not_null = if managed {
-                odoo_not_null_by_name(&fields)
+            let not_null: HashMap<&str, bool> = if managed {
+                let ancestors = harvested_ancestors(&name, &parents_of);
+                effects[&name]
+                    .iter()
+                    .map(|(field, own)| {
+                        let effective = ancestors
+                            .iter()
+                            .filter_map(|a| effects.get(*a)?.get(field))
+                            .fold(*own, |acc, parent| acc.inherit(*parent));
+                        (*field, effective.not_null())
+                    })
+                    .collect()
             } else {
                 HashMap::new()
             };
@@ -461,7 +552,11 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
                         inverse_name: f.inverse_name.clone(),
                         relation_kind: f.relation_kind.clone(),
                         field_type: f.field_type.clone(),
-                        not_null: not_null.get(&f.name).copied().flatten(),
+                        not_null: not_null
+                            .get(f.name.as_str())
+                            .copied()
+                            .unwrap_or(false)
+                            .then_some(true),
                         stored: f.stored.literal(),
                     })
                     .collect(),
@@ -668,6 +763,40 @@ class DocReopen(models.Model):
         assert!(!not_null("expanded"));
         assert!(!not_null("expanded_reopen"));
         assert!(!not_null("store_reopened"));
+    }
+
+    /// A model with both `_name` and `_inherit` copies the parent's field and
+    /// overrides only what it writes: the parent's `compute=` still makes the
+    /// child's override computed (unstored unless it says `store=True`), and
+    /// the parent's `required=True` still holds when the child does not write
+    /// `required=`.
+    #[test]
+    fn odoo_required_takes_unwritten_attributes_from_the_parent_model() {
+        let graph = extract_from_source(
+            r#"
+from odoo import models, fields
+
+class Parent(models.Model):
+    _name = 'x.parent'
+
+    computed = fields.Char(compute='_compute_computed')
+    stored_here = fields.Char(compute='_compute_stored_here')
+    inherited_required = fields.Char(required=True)
+
+class Child(models.Model):
+    _name = 'x.child'
+    _inherit = 'x.parent'
+
+    computed = fields.Char(required=True)
+    stored_here = fields.Char(required=True, store=True)
+    inherited_required = fields.Char(string='Label')
+"#,
+        );
+        let t = expand(&graph);
+        let not_null = |f: &str| has(&t, &format!("odoo:x_child.{f}"), "column_not_null", "true");
+        assert!(!not_null("computed"));
+        assert!(not_null("stored_here"));
+        assert!(not_null("inherited_required"));
     }
 
     /// Odoo creates a model's columns and constraints only when it manages the
