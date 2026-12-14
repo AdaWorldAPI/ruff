@@ -876,6 +876,20 @@ class Thing(Base):
         assert_eq!(f.calls, vec!["data.update".to_string()]);
     }
 
+    /// In a plain class `self | other` may return anything, so neither a set
+    /// operation nor an augmented one keeps `self`'s binding when the other
+    /// operand is untracked; the Odoo half is in
+    /// `tests::rebinding_a_name_replaces_its_recordset_binding`.
+    #[test]
+    fn plain_set_operation_keeps_no_binding() {
+        let graph = extract_plain_from_source(
+            "class Thing:\n    def set_ops_on_self(self, other):\n        joined = self | other\n        joined.left_union = 1\n        kept = self\n        kept |= other\n        kept.left_aug = 1\n        same = self\n        same |= self\n        same.both_sides = 1\n",
+            "mod",
+        );
+        let f = &model(&graph, "mod_Thing").functions[0];
+        assert_eq!(f.writes, ["both_sides"]);
+    }
+
     #[test]
     fn plain_class_keeps_its_super_calls() {
         let graph = extract_plain_from_source(
