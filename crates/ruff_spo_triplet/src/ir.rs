@@ -291,6 +291,13 @@ pub struct Field {
     /// like [`Self::stored`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_column: Option<NoColumn>,
+    /// Whether the field's effective declaration sets a precision
+    /// (`digits=` other than `None`), which makes an Odoo Float a `NUMERIC`
+    /// column instead of `DOUBLE PRECISION`. `Some(false)` when no
+    /// declaration sets it, `None` when that is not known (a non-literal
+    /// value, files that disagree). Not expanded as a triple.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digits: Option<bool>,
 }
 
 /// Why a field has no column on its model's own table.
@@ -1175,6 +1182,7 @@ mod dto_surface_tests {
     /// The full `Field` DTO surface, pinned.
     const FIELD_DTO: &[&str] = &[
         "depends_on",
+        "digits",
         "emitted_by",
         "field_type",
         "inverse_name",
@@ -1279,6 +1287,7 @@ mod dto_surface_tests {
             not_null: Some(true),
             stored: Some(true),
             no_column: Some(NoColumn::Derived),
+            digits: Some(true),
         }
     }
 

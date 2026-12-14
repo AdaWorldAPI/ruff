@@ -5,7 +5,7 @@
 //! Odoo model when it either subclasses `models.{Model,AbstractModel,
 //! TransientModel}` or declares `_name` / `_inherit`.
 
-use ruff_python_ast::{Arguments, Expr, Stmt, StmtAssign, StmtClassDef};
+use ruff_python_ast::{Arguments, Expr, ExprCall, Stmt, StmtAssign, StmtClassDef};
 
 use crate::functions::{Frontend, analyze_method};
 use crate::{BoolKwarg, RawClass, RawField, bool_literal, expr_str, name_id};
@@ -154,9 +154,40 @@ fn field_from_assign(name: &str, value: &Expr) -> Option<RawField> {
         stored: BoolKwarg::of(call, "store"),
         required: BoolKwarg::of(call, "required"),
         attachment: BoolKwarg::of(call, "attachment"),
+        digits: float_digits(kind, call),
         related: BoolKwarg::enabling_of(call, "related"),
         computed: BoolKwarg::enabling_of(call, "compute"),
     })
+}
+
+/// Read a field constructor's `digits=` as [`BoolKwarg::setting_of`] does,
+/// with Odoo's Float signature and default. A Float takes `digits` and
+/// `min_display_digits` as its second and third positional arguments, and a
+/// starred positional argument may hold either, so it leaves both open.
+/// `min_display_digits` without `digits` sets `digits=False`, which is not
+/// `None`, so it counts as set; with an explicit `digits=None` beside it,
+/// which one wins is left open.
+fn float_digits(kind: &str, call: &ExprCall) -> BoolKwarg {
+    let args = &call.arguments.args;
+    let float = kind == "Float";
+    if float && args.iter().any(Expr::is_starred_expr) {
+        return BoolKwarg::Opaque;
+    }
+    let positional = |index: usize| if float { args.get(index) } else { None };
+    let digits = match positional(1) {
+        Some(value) => BoolKwarg::setting(value),
+        None => BoolKwarg::setting_of(call, "digits"),
+    };
+    let display =
+        positional(2).is_some() || call.arguments.find_keyword("min_display_digits").is_some();
+    if !display {
+        return digits;
+    }
+    match digits {
+        BoolKwarg::Absent => BoolKwarg::Literal(true),
+        BoolKwarg::Literal(false) => BoolKwarg::Opaque,
+        set_or_opaque => set_or_opaque,
+    }
 }
 
 /// Resolve a relational field's comodel (`target`), its cardinality
