@@ -161,6 +161,9 @@ pub(crate) struct RawField {
     /// The `required=` kwarg. A reopen's non-literal `required=` still
     /// overrides an earlier literal.
     pub required: BoolKwarg,
+    /// The `attachment=` kwarg. A Binary or Image field defaults to
+    /// `attachment=True`: its value lives in `ir.attachment`, not a column.
+    pub attachment: BoolKwarg,
     /// Whether a `related=` kwarg is present (Odoo does not store a related
     /// field by default).
     pub related: bool,
@@ -292,9 +295,11 @@ type ModelAccum<'a> = (
 /// - a field is computed or related if any declaration makes it so.
 ///
 /// A field has a column on the model's own table unless it is a One2many (the
-/// comodel's Many2one) or a Many2many (a relation table), and unless it is not
-/// stored: `store=False` always, and by default a computed or related field
-/// (Odoo stores neither unless told to). The result is `Some(true)` only for a
+/// comodel's Many2one) or a Many2many (a relation table), unless it is not
+/// stored (`store=False` always, and by default a computed or related field:
+/// Odoo stores neither unless told to), and unless it is a Binary or Image
+/// field kept as an attachment (Odoo's default; only `attachment=False` gives
+/// it a column). The result is `Some(true)` only for a
 /// column whose effective `required` is the literal `True`; anything else is
 /// nullable, which is Odoo's default.
 fn odoo_not_null_by_name(fields: &[(usize, &RawField)]) -> HashMap<String, Option<bool>> {
@@ -333,14 +338,18 @@ fn odoo_not_null_by_name(fields: &[(usize, &RawField)]) -> HashMap<String, Optio
     struct Effective {
         required: Written,
         stored: Written,
+        attachment: Written,
         derived: bool,
         multi: bool,
+        binary: bool,
     }
     let mut eff: HashMap<&str, Effective> = HashMap::new();
     for (source, f) in fields {
         let e = eff.entry(f.name.as_str()).or_default();
         e.required.write(*source, f.required);
         e.stored.write(*source, f.stored);
+        e.attachment.write(*source, f.attachment);
+        e.binary |= matches!(f.field_type.as_deref(), Some("binary" | "image"));
         e.derived |= f.compute_declared || f.related;
         e.multi |= matches!(f.relation_kind.as_deref(), Some("one2many" | "many2many"));
     }
@@ -354,13 +363,21 @@ fn odoo_not_null_by_name(fields: &[(usize, &RawField)]) -> HashMap<String, Optio
                 Decided::Known(BoolKwarg::Literal(stored)) => stored,
                 Decided::Known(BoolKwarg::Absent | BoolKwarg::Opaque) | Decided::Contested => false,
             };
+            // A Binary or Image field has a column only with attachment=False,
+            // established the same way; Odoo's default stores it as an
+            // attachment.
+            let in_table = !e.binary
+                || matches!(
+                    e.attachment.decided(),
+                    Decided::Known(BoolKwarg::Literal(false))
+                );
             let required = matches!(
                 e.required.decided(),
                 Decided::Known(BoolKwarg::Literal(true))
             );
             (
                 name.to_string(),
-                (!e.multi && stored && required).then_some(true),
+                (!e.multi && stored && in_table && required).then_some(true),
             )
         })
         .collect()
@@ -569,6 +586,10 @@ class Doc(models.Model):
     lambda_compute = fields.Float(compute=lambda self: self._total(), required=True)
     lambda_stored = fields.Float(compute=lambda self: self._total(), store=True, required=True)
     lambda_unstored = fields.Float(compute=lambda self: self._total(), store=False, required=True)
+    document = fields.Binary(required=True)
+    logo = fields.Image(required=True)
+    blob = fields.Binary(required=True, attachment=False)
+    blob_opaque = fields.Binary(required=True, attachment=USE_ATTACHMENT)
     store_reopened = fields.Char(required=True, store=True)
 
 class DocReopen(models.Model):
@@ -614,6 +635,12 @@ class DocReopen(models.Model):
         assert!(!not_null("lambda_compute"));
         assert!(not_null("lambda_stored"));
         assert!(!not_null("lambda_unstored"));
+        // Binary and Image fields are attachments by default; only a literal
+        // attachment=False gives them a column.
+        assert!(!not_null("document"));
+        assert!(!not_null("logo"));
+        assert!(not_null("blob"));
+        assert!(!not_null("blob_opaque"));
         assert!(!not_null("store_reopened"));
     }
 

@@ -124,6 +124,7 @@ fn field_from_assign(name: &str, value: &Expr) -> Option<RawField> {
         field_type,
         stored: BoolKwarg::of(call, "store"),
         required: BoolKwarg::of(call, "required"),
+        attachment: BoolKwarg::of(call, "attachment"),
         related: call.arguments.find_keyword("related").is_some(),
         compute_declared: call.arguments.find_keyword("compute").is_some(),
     })
