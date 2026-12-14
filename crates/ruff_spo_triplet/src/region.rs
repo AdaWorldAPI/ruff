@@ -25,12 +25,19 @@
 //! whatever namespace prefix the frontend uses (Rails `"{ns}:{menu}"`, Odoo
 //! `"{rel}#{view_id}"`, C# `"{ns}:{class}"`). Decoding is
 //! [`str::rsplit_once`] on `'.'`: the control is the tail after the **last**
-//! dot. This is sound because no control on any of the three frontends
-//! contains a dot in the common case — Rails symbols and C# member names
-//! never do, and Odoo field/button names are Python identifiers. Crucially,
-//! the `.xml` dot inside an Odoo screen (`widget_views.xml#view`) is *not* the
-//! last dot (the control follows it), so `rsplit` still recovers
-//! `(screen, control)` correctly.
+//! dot. The `.xml` dot inside an Odoo screen (`widget_views.xml#view`) is *not*
+//! the last dot (the control follows it), so `rsplit` recovers
+//! `(screen, control)`.
+//!
+//! The control segment itself must therefore carry no dot. Rails symbols, C#
+//! member names and Odoo field names never do, but an Odoo
+//! `<button type="action">` is named by its action's xml id, which does
+//! (`name="account.action_move_line_select"`). So [`RegionSubject::to_iri`]
+//! encodes each `.` in the control as `%2E` (and a `%` as `%25` where it would
+//! otherwise read as a code), and [`RegionSubject::decode_control`] reverses
+//! it. A control without a dot is normally written unchanged.
+
+use std::borrow::Cow;
 
 use crate::triple::{Predicate, Provenance, Triple};
 
@@ -50,22 +57,75 @@ pub struct RegionSubject<'a> {
 }
 
 impl<'a> RegionSubject<'a> {
-    /// Encode to the canonical `"{screen}.{control}"` IRI.
+    /// Encode to the canonical `"{screen}.{control}"` IRI, with the control
+    /// encoded by [`RegionSubject::encode_control`] so the last dot stays the
+    /// boundary.
     #[must_use]
     pub fn to_iri(&self) -> String {
-        format!("{}.{}", self.screen, self.control)
+        format!("{}.{}", self.screen, Self::encode_control(self.control))
     }
 
     /// Decode a canonical region-subject IRI back into `(screen, control)` by
     /// splitting on the **last** `.`. Returns `None` for a dot-less IRI (a
     /// malformed / control-less subject).
     ///
-    /// The last-dot rule is what makes a dotted screen (Odoo's `.xml`)
-    /// unambiguous — the control, which carries no dot, is always the final
-    /// segment.
+    /// The control slice is returned as written in the IRI, still encoded;
+    /// pass it to [`RegionSubject::decode_control`] for the control's name.
     #[must_use]
     pub fn from_iri(iri: &'a str) -> Option<(&'a str, &'a str)> {
         iri.rsplit_once('.')
+    }
+
+    /// Encode a control name for the subject IRI: every `.` becomes `%2E`,
+    /// and a `%` becomes `%25` only where it would otherwise read as one of
+    /// those two codes (followed by `2E` or `25`). Any other `%` is kept, so
+    /// an Odoo `%(xml_id)d` button name stays as written apart from its dots.
+    #[must_use]
+    pub fn encode_control(control: &str) -> Cow<'_, str> {
+        let needs_escape = |at: usize| {
+            let rest = &control[at + 1..];
+            rest.starts_with("2E") || rest.starts_with("25")
+        };
+        if !control.contains('.') && !control.match_indices('%').any(|(at, _)| needs_escape(at)) {
+            return Cow::Borrowed(control);
+        }
+        let mut out = String::with_capacity(control.len() + 8);
+        for (at, ch) in control.char_indices() {
+            match ch {
+                '.' => out.push_str("%2E"),
+                '%' if needs_escape(at) => out.push_str("%25"),
+                _ => out.push(ch),
+            }
+        }
+        Cow::Owned(out)
+    }
+
+    /// Reverse [`RegionSubject::encode_control`]: `%2E` becomes `.` and `%25`
+    /// becomes `%`. Any other text, including a `%` that does not start one of
+    /// those two codes, is kept as written.
+    #[must_use]
+    pub fn decode_control(encoded: &str) -> Cow<'_, str> {
+        if !encoded.contains('%') {
+            return Cow::Borrowed(encoded);
+        }
+        let mut out = String::with_capacity(encoded.len());
+        let mut rest = encoded;
+        while let Some(at) = rest.find('%') {
+            out.push_str(&rest[..at]);
+            let tail = &rest[at..];
+            if let Some(after) = tail.strip_prefix("%2E") {
+                out.push('.');
+                rest = after;
+            } else if let Some(after) = tail.strip_prefix("%25") {
+                out.push('%');
+                rest = after;
+            } else {
+                out.push('%');
+                rest = &tail[1..];
+            }
+        }
+        out.push_str(rest);
+        Cow::Owned(out)
     }
 }
 
@@ -162,6 +222,58 @@ pub fn region_triples(facts: &[RegionFact]) -> Vec<Triple> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An Odoo action button is named by a dotted xml id. Encoded, the last
+    /// dot is still the screen/control boundary, and decoding gives the name
+    /// back, including names whose own `%` looks like a code.
+    #[test]
+    fn a_dotted_control_keeps_the_last_dot_as_the_boundary() {
+        let subject = RegionSubject {
+            screen: "account_account_views.xml#view_account_form",
+            control: "account.action_move_line_select",
+        };
+        let iri = subject.to_iri();
+        assert_eq!(
+            iri,
+            "account_account_views.xml#view_account_form.account%2Eaction_move_line_select"
+        );
+        let (screen, control) = RegionSubject::from_iri(&iri).unwrap();
+        assert_eq!(screen, "account_account_views.xml#view_account_form");
+        assert_eq!(
+            RegionSubject::decode_control(control),
+            "account.action_move_line_select"
+        );
+
+        for name in [
+            "50% off",
+            "a%2Eb",
+            "a.b%25c",
+            "%",
+            "trailing%",
+            "%.",
+            "%%25",
+            "%2.",
+            "%(account.action_open)d",
+        ] {
+            let iri = RegionSubject {
+                screen: "s",
+                control: name,
+            }
+            .to_iri();
+            let (screen, control) = RegionSubject::from_iri(&iri).unwrap();
+            assert_eq!(screen, "s", "{name:?}");
+            assert_eq!(RegionSubject::decode_control(control), name, "{name:?}");
+        }
+        // A name without a dot, and a `%(xml_id)d` name, are written unchanged.
+        assert!(matches!(
+            RegionSubject::encode_control("partner_id"),
+            Cow::Borrowed("partner_id")
+        ));
+        assert!(matches!(
+            RegionSubject::encode_control("%(act_open_wizard)d"),
+            Cow::Borrowed("%(act_open_wizard)d")
+        ));
+    }
 
     /// The codec round-trips every producer's subject shape, including Odoo's
     /// dotted `.xml` screen (the last-dot rule keeps it unambiguous).

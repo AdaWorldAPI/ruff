@@ -45,12 +45,15 @@ fn screen_of(iri: &str) -> &str {
 /// IRI: the tail after the **last** `.`, e.g.
 /// `"csharp:uc_cipher_main.btn_save"` -> `"btn_save"`. Sibling of
 /// [`screen_of`] (the other half of the same [`crate::RegionSubject::from_iri`]
-/// split); when there is no `.` the whole namespace-stripped string is
-/// returned (degenerate case, not expected for `docked_at` / `tab_order` /
+/// split), decoded with [`crate::RegionSubject::decode_control`] so an
+/// encoded dotted name (an Odoo action button's xml id) reads back as written;
+/// when there is no `.` the whole namespace-stripped string is returned
+/// (degenerate case, not expected for `docked_at` / `tab_order` /
 /// `opens_popup` subjects).
-fn control_of(iri: &str) -> &str {
+fn control_of(iri: &str) -> String {
     let local = strip_ns(iri);
-    RegionSubject::from_iri(local).map_or(local, |(_, tail)| tail)
+    let tail = RegionSubject::from_iri(local).map_or(local, |(_, tail)| tail);
+    RegionSubject::decode_control(tail).into_owned()
 }
 
 /// Lower a menu node's LOCATION into the existing classid ontology: walk the
@@ -224,25 +227,13 @@ pub fn build_nav_digest(triples: &[Triple], config: &ExamConfig) -> String {
                     .1 += 1;
             }
             "docked_at" => {
-                docked_raw.insert((
-                    screen_of(&t.s).to_string(),
-                    control_of(&t.s).to_string(),
-                    t.o.clone(),
-                ));
+                docked_raw.insert((screen_of(&t.s).to_string(), control_of(&t.s), t.o.clone()));
             }
             "tab_order" => {
-                tab_order_raw.insert((
-                    screen_of(&t.s).to_string(),
-                    control_of(&t.s).to_string(),
-                    t.o.clone(),
-                ));
+                tab_order_raw.insert((screen_of(&t.s).to_string(), control_of(&t.s), t.o.clone()));
             }
             "opens_popup" => {
-                popup_raw.insert((
-                    screen_of(&t.s).to_string(),
-                    control_of(&t.s).to_string(),
-                    t.o.clone(),
-                ));
+                popup_raw.insert((screen_of(&t.s).to_string(), control_of(&t.s), t.o.clone()));
             }
             "part_of" => {
                 let child = strip_ns(&t.s).to_string();
@@ -280,10 +271,7 @@ pub fn build_nav_digest(triples: &[Triple], config: &ExamConfig) -> String {
     let mut popup_targets: BTreeSet<(String, String)> = BTreeSet::new();
     for (screen, control, target) in &popup_raw {
         popup_subjects.insert((screen.clone(), control.clone()));
-        popup_targets.insert((
-            screen_of(target).to_string(),
-            control_of(target).to_string(),
-        ));
+        popup_targets.insert((screen_of(target).to_string(), control_of(target)));
     }
     // Deterministic child->parent / screen->role lookups: iterate the sorted
     // raw sets so the smallest parent/role wins when a node carries several.
@@ -821,5 +809,26 @@ Invoice  loc=Invoice  purpose=list  id=-  action=root
         let digest = build_nav_digest(&triples, &config());
         assert!(digest.contains("Invoice / unmapped:right: mystery_ctrl(-)"));
         assert!(digest.contains("regions: 1"));
+    }
+
+    /// An Odoo action button is named by its action's dotted xml id. Written
+    /// through the region codec, it stays on its own screen and reads back
+    /// with its dots, instead of moving part of the name into the screen id.
+    #[test]
+    fn a_dotted_control_stays_on_its_screen() {
+        let fact = crate::RegionFact {
+            screen: "views.xml#view_form".to_string(),
+            control: "account.action_open".to_string(),
+            dock_token: "fill".to_string(),
+            tab_order: Some(2),
+            opens_popup: None,
+            parent: None,
+        };
+        let digest = build_nav_digest(&fact.to_triples(), &config());
+        assert!(
+            digest.contains("views.xml#view_form / center: account.action_open(2)"),
+            "{digest}"
+        );
+        assert!(!digest.contains("view_form.account"), "{digest}");
     }
 }
