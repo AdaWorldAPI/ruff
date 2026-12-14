@@ -45,7 +45,7 @@ use std::fs;
 use std::path::Path;
 
 use ruff_python_ast::{self as ast, Expr};
-use ruff_spo_triplet::{Field, Function, Model, ModelGraph, SuperCall};
+use ruff_spo_triplet::{Field, Function, Model, ModelGraph, NoColumn, SuperCall};
 
 mod drill;
 mod functions;
@@ -412,6 +412,33 @@ impl<'a> FieldEffect<'a> {
             self.kind != Kind::Mixed && self.required == Decided::Known(BoolKwarg::Literal(true));
         !self.multi && stored && in_table && required
     }
+
+    /// Why the field has no column on its model's own table, when that is
+    /// established; `None` when it has one or when it is not known. Claims
+    /// follow the same rules as [`Self::not_null`]: storage counts only when
+    /// unwritten (the default) or a literal every file agrees on, and
+    /// declarations of different types claim nothing.
+    fn no_column(self) -> Option<NoColumn> {
+        if self.kind == Kind::Mixed {
+            return None;
+        }
+        if self.multi {
+            return Some(NoColumn::Relation);
+        }
+        match self.stored {
+            Decided::Known(BoolKwarg::Literal(false)) => return Some(NoColumn::NotStored),
+            Decided::Unwritten if self.derived => return Some(NoColumn::Derived),
+            Decided::Known(BoolKwarg::Absent | BoolKwarg::Opaque) | Decided::Contested => {
+                return None;
+            }
+            Decided::Unwritten | Decided::Known(BoolKwarg::Literal(true)) => {}
+        }
+        let attached = matches!(
+            self.attachment,
+            Decided::Unwritten | Decided::Known(BoolKwarg::Literal(true))
+        );
+        (self.binary && attached).then_some(NoColumn::Attachment)
+    }
 }
 
 /// The effective attributes of each field of one model, from all its own
@@ -578,12 +605,13 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
                 .collect();
             // Odoo creates columns and their constraints only for a model it
             // manages (`_auto`): an AbstractModel, or a SQL-view model with
-            // `_auto = False`, gets no NOT NULL from `required=`. A model seen
-            // only through reopens is taken as managed.
+            // `_auto = False`, gets no NOT NULL from `required=`, and no
+            // column to be absent from. A model seen only through reopens is
+            // taken as managed.
             let managed = autos
                 .iter()
                 .all(|a| matches!(a, BoolKwarg::Absent | BoolKwarg::Literal(true)));
-            let not_null: HashMap<&str, bool> = if managed {
+            let effective: HashMap<&str, FieldEffect> = if managed {
                 let ancestors = harvested_ancestors(&name, &parents_of);
                 effects[&name]
                     .iter()
@@ -592,12 +620,13 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
                             .iter()
                             .filter_map(|a| effects.get(*a)?.get(field))
                             .fold(*own, |acc, parent| acc.inherit(*parent));
-                        (*field, effective.not_null())
+                        (*field, effective)
                     })
                     .collect()
             } else {
                 HashMap::new()
             };
+            let effect = |field: &str| effective.get(field).copied();
             Model {
                 fields: fields
                     .iter()
@@ -614,12 +643,11 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
                         inverse_name: f.inverse_name.clone(),
                         relation_kind: f.relation_kind.clone(),
                         field_type: f.field_type.clone(),
-                        not_null: not_null
-                            .get(f.name.as_str())
-                            .copied()
-                            .unwrap_or(false)
+                        not_null: effect(&f.name)
+                            .is_some_and(FieldEffect::not_null)
                             .then_some(true),
                         stored: f.stored.literal(),
+                        no_column: effect(&f.name).and_then(FieldEffect::no_column),
                     })
                     .collect(),
                 functions: methods
@@ -733,6 +761,78 @@ class AccountCashRounding(models.Model):
         difference = self.round(amount) - amount
         return currency.round(difference)
 "#;
+
+    /// Each reason a field has no column, paired with the shape next to it
+    /// that has one (or whose storage is not known), so no reason passes by
+    /// matching every field.
+    #[test]
+    fn odoo_no_column_names_why_a_field_has_no_column() {
+        let graph = extract_from_source(
+            r#"
+from odoo import models, fields
+
+class Doc(models.Model):
+    _name = 'x.doc'
+
+    name = fields.Char()
+    journal_id = fields.Many2one('x.journal')
+    line_ids = fields.One2many('x.line', 'doc_id')
+    tag_ids = fields.Many2many('x.tag')
+    transient = fields.Char(store=False)
+    store_opaque = fields.Char(store=STORE)
+    partner_name = fields.Char(related='journal_id.name')
+    kept_name = fields.Char(related='journal_id.name', store=True)
+    derived = fields.Monetary(compute='_compute_derived')
+    total = fields.Monetary(compute='_compute_total', store=True)
+    shown = fields.Monetary(compute='_compute_shown', store=False)
+    document = fields.Binary()
+    attached = fields.Binary(attachment=True)
+    blob = fields.Binary(attachment=False)
+    blob_opaque = fields.Binary(attachment=USE_ATTACHMENT)
+    retyped = fields.Char()
+
+class DocReopen(models.Model):
+    _inherit = 'x.doc'
+
+    retyped = fields.Many2many('x.tag')
+
+class Mixin(models.AbstractModel):
+    _name = 'x.mixin'
+
+    transient = fields.Char(store=False)
+"#,
+        );
+        let no_column = |model: &str, field: &str| {
+            graph
+                .models
+                .iter()
+                .find(|m| m.name == model)
+                .and_then(|m| m.fields.iter().find(|f| f.name == field))
+                .unwrap_or_else(|| panic!("missing field {model}.{field}"))
+                .no_column
+        };
+        let doc = |field: &str| no_column("x_doc", field);
+        assert_eq!(doc("name"), None);
+        assert_eq!(doc("journal_id"), None);
+        assert_eq!(doc("line_ids"), Some(NoColumn::Relation));
+        assert_eq!(doc("tag_ids"), Some(NoColumn::Relation));
+        assert_eq!(doc("transient"), Some(NoColumn::NotStored));
+        // A non-literal `store=` leaves storage unknown.
+        assert_eq!(doc("store_opaque"), None);
+        assert_eq!(doc("partner_name"), Some(NoColumn::Derived));
+        assert_eq!(doc("kept_name"), None);
+        assert_eq!(doc("derived"), Some(NoColumn::Derived));
+        assert_eq!(doc("total"), None);
+        assert_eq!(doc("shown"), Some(NoColumn::NotStored));
+        assert_eq!(doc("document"), Some(NoColumn::Attachment));
+        assert_eq!(doc("attached"), Some(NoColumn::Attachment));
+        assert_eq!(doc("blob"), None);
+        assert_eq!(doc("blob_opaque"), None);
+        // Declarations of different types claim nothing.
+        assert_eq!(doc("retyped"), None);
+        // An abstract model has no table, so nothing is claimed about it.
+        assert_eq!(no_column("x_mixin", "transient"), None);
+    }
 
     #[test]
     fn odoo_required_marks_a_column_not_null_only_where_a_column_exists() {
