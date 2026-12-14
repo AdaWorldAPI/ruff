@@ -51,6 +51,7 @@ pub(crate) fn walk_class(class: &StmtClassDef) -> Option<RawClass> {
         inherits,
         fields,
         methods,
+        source: 0,
     })
 }
 

@@ -101,6 +101,11 @@ pub(crate) struct RawClass {
     pub fields: Vec<RawField>,
     /// Method declarations (`def ...`).
     pub methods: Vec<RawMethod>,
+    /// Ordinal of the source file the class was parsed from, in the order the
+    /// files were read (`0` for a single source string). Within one file,
+    /// source order is the order Odoo applies declarations; across files that
+    /// order depends on addon loading, which the walk does not know.
+    pub source: usize,
 }
 
 /// One `x = fields.K(...)` declaration. Only the bits the core-7 needs.
@@ -178,7 +183,7 @@ pub fn extract_from_source(source: &str) -> ModelGraph {
 #[must_use]
 pub fn extract_with(root: &Path, namespace: &str) -> ModelGraph {
     let mut classes = Vec::new();
-    collect_py(root, &mut classes);
+    collect_py(root, &mut classes, &mut 0);
     build_graph(&classes, namespace)
 }
 
@@ -195,19 +200,25 @@ pub fn to_ndjson(graph: &ModelGraph) -> String {
     ruff_spo_triplet::to_ndjson(&ruff_spo_triplet::expand(graph))
 }
 
-/// Recursively collect every parseable class under `dir`.
-fn collect_py(dir: &Path, out: &mut Vec<RawClass>) {
+/// Recursively collect every parseable class under `dir`, tagging each with
+/// the ordinal of the file it came from (`next_source` counts files read).
+fn collect_py(dir: &Path, out: &mut Vec<RawClass>, next_source: &mut usize) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            collect_py(&path, out);
+            collect_py(&path, out, next_source);
         } else if path.extension().is_some_and(|e| e == "py")
             && let Ok(src) = fs::read_to_string(&path)
         {
-            out.extend(parse::parse_source(&src));
+            let source = *next_source;
+            *next_source += 1;
+            out.extend(parse::parse_source(&src).into_iter().map(|mut class| {
+                class.source = source;
+                class
+            }));
         }
     }
 }
@@ -225,16 +236,24 @@ fn resolve_name(class: &RawClass) -> Option<String> {
 /// Per-model accumulator: the raw fields + methods (borrowed from the input
 /// classes) plus the deduped inherit-parent set, keyed by resolved model name
 /// in [`build_graph`]'s phase 1.
-type ModelAccum<'a> = (Vec<&'a RawField>, Vec<&'a RawMethod>, BTreeSet<String>);
+type ModelAccum<'a> = (
+    Vec<(usize, &'a RawField)>,
+    Vec<&'a RawMethod>,
+    BTreeSet<String>,
+);
 
 /// Whether each Odoo field of one model has a `NOT NULL` column, decided from
 /// the field's *effective* attributes across all its declarations (the base
-/// class and every `_inherit` reopen, in the order they are accumulated, which
-/// is the order Odoo applies them):
+/// class and every `_inherit` reopen). Each declaration comes with the ordinal
+/// of the source file it was parsed from:
 ///
 /// - `required` and `store` are each decided by the last declaration that
 ///   writes them, so a reopen's `required=False` (or a non-literal
-///   `required=`) overrides an earlier `required=True`;
+///   `required=`) overrides an earlier `required=True`. "Last" is only known
+///   within one file, where source order is the order Odoo applies them.
+///   Across files the order depends on addon loading, which a directory walk
+///   does not know, so when declarations from different files write different
+///   values the attribute is undecided and no `NOT NULL` is claimed;
 /// - a field is computed or related if any declaration makes it so.
 ///
 /// A field has a column on the model's own table unless it is a One2many (the
@@ -243,33 +262,60 @@ type ModelAccum<'a> = (Vec<&'a RawField>, Vec<&'a RawMethod>, BTreeSet<String>);
 /// (Odoo stores neither unless told to). The result is `Some(true)` only for a
 /// column whose effective `required` is the literal `True`; anything else is
 /// nullable, which is Odoo's default.
-fn odoo_not_null_by_name(fields: &[&RawField]) -> HashMap<String, Option<bool>> {
+fn odoo_not_null_by_name(fields: &[(usize, &RawField)]) -> HashMap<String, Option<bool>> {
+    /// One overridable attribute: the last value written, and every source
+    /// file and every distinct value that wrote it.
+    #[derive(Default)]
+    struct Written {
+        last: Option<bool>,
+        sources: BTreeSet<usize>,
+        values: BTreeSet<Option<bool>>,
+    }
+    impl Written {
+        fn write(&mut self, source: usize, value: Option<bool>) {
+            self.last = value;
+            self.sources.insert(source);
+            self.values.insert(value);
+        }
+        /// The effective value, or `None` when files disagree and the winner
+        /// depends on an addon load order the walk does not know.
+        fn effective(&self) -> Option<bool> {
+            if self.sources.len() > 1 && self.values.len() > 1 {
+                None
+            } else {
+                self.last
+            }
+        }
+        fn decided(&self) -> bool {
+            self.sources.len() <= 1 || self.values.len() <= 1
+        }
+    }
     #[derive(Default)]
     struct Effective {
-        required: Option<bool>,
-        stored: Option<bool>,
+        required: Written,
+        stored: Written,
         derived: bool,
         multi: bool,
     }
     let mut eff: HashMap<&str, Effective> = HashMap::new();
-    for f in fields {
+    for (source, f) in fields {
         let e = eff.entry(f.name.as_str()).or_default();
         if f.required_declared {
-            e.required = f.required;
+            e.required.write(*source, f.required);
         }
         if f.stored.is_some() {
-            e.stored = f.stored;
+            e.stored.write(*source, f.stored);
         }
         e.derived |= f.compute.is_some() || f.related;
         e.multi |= matches!(f.relation_kind.as_deref(), Some("one2many" | "many2many"));
     }
     eff.into_iter()
         .map(|(name, e)| {
-            let stored = e.stored.unwrap_or(!e.derived);
-            let has_column = !e.multi && stored;
+            let stored = e.stored.effective().unwrap_or(!e.derived);
+            let has_column = !e.multi && stored && e.stored.decided();
             (
                 name.to_string(),
-                (has_column && e.required == Some(true)).then_some(true),
+                (has_column && e.required.effective() == Some(true)).then_some(true),
             )
         })
         .collect()
@@ -296,7 +342,9 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
             continue;
         };
         let entry = by_model.entry(model_name.clone()).or_default();
-        entry.0.extend(&class.fields);
+        entry
+            .0
+            .extend(class.fields.iter().map(|f| (class.source, f)));
         entry.1.extend(&class.methods);
         for parent in &class.inherits {
             let parent = parent.replace('.', "_");
@@ -318,7 +366,7 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
             Model {
                 fields: fields
                     .iter()
-                    .map(|f| Field {
+                    .map(|(_, f)| Field {
                         name: f.name.clone(),
                         emitted_by: f.compute.clone(),
                         depends_on: f
@@ -508,6 +556,59 @@ class DocReopen(models.Model):
         assert!(!not_null("relaxed"));
         assert!(not_null("tightened"));
         assert!(!not_null("opaque"));
+    }
+
+    /// Declarations in different files are ordered by addon loading, which a
+    /// directory walk does not know. Where files disagree on `required=` or
+    /// `store=`, no `NOT NULL` is claimed, whichever file the walk reads
+    /// first; where they agree, or only one file writes the attribute, the
+    /// value stands.
+    #[test]
+    fn odoo_required_across_files_is_decided_only_when_the_files_agree() {
+        let root =
+            std::env::temp_dir().join(format!("ruff_python_spo_not_null_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("base")).unwrap();
+        fs::create_dir_all(root.join("ext")).unwrap();
+        fs::write(
+            root.join("base/doc.py"),
+            r#"
+from odoo import models, fields
+
+class Doc(models.Model):
+    _name = 'x.doc'
+
+    contested = fields.Char(required=True)
+    agreed = fields.Char(required=True)
+    stored_contested = fields.Char(store=True, required=True)
+    tightened = fields.Char()
+"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("ext/doc.py"),
+            r#"
+from odoo import models, fields
+
+class DocReopen(models.Model):
+    _inherit = 'x.doc'
+
+    contested = fields.Char(required=False)
+    agreed = fields.Char(required=True)
+    stored_contested = fields.Char(store=False)
+    tightened = fields.Char(required=True)
+"#,
+        )
+        .unwrap();
+        let t = expand(&extract(&root));
+        let _ = fs::remove_dir_all(&root);
+        let not_null = |f: &str| has(&t, &format!("odoo:x_doc.{f}"), "column_not_null", "true");
+        // The files disagree, so the winner depends on load order: no claim.
+        assert!(!not_null("contested"));
+        assert!(!not_null("stored_contested"));
+        // The files agree, or only one of them writes required=.
+        assert!(not_null("agreed"));
+        assert!(not_null("tightened"));
     }
 
     #[test]
