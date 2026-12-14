@@ -124,6 +124,12 @@ pub(crate) struct RawField {
     pub stored: Option<bool>,
     /// The `required=` kwarg value, when it is a boolean literal.
     pub required: Option<bool>,
+    /// Whether a `required=` kwarg is present at all (literal or not), so a
+    /// reopen's non-literal `required=` still overrides an earlier literal.
+    pub required_declared: bool,
+    /// Whether a `related=` kwarg is present (Odoo does not store a related
+    /// field by default).
+    pub related: bool,
 }
 
 /// One `def ...` declaration with its extracted body facts.
@@ -221,18 +227,52 @@ fn resolve_name(class: &RawClass) -> Option<String> {
 /// in [`build_graph`]'s phase 1.
 type ModelAccum<'a> = (Vec<&'a RawField>, Vec<&'a RawMethod>, BTreeSet<String>);
 
-/// Whether an Odoo field's column is `NOT NULL`: `Some(true)` for
-/// `required=True` on a field that has a column on its model's own table, and
-/// `None` otherwise. A One2many is the comodel's Many2one and a Many2many is a
-/// relation table, so neither has a column here, whatever `required=` says
-/// (the same rule the Django arm applies to a `ManyToManyField`). A computed
-/// field has a column only with `store=True`: Odoo does not store computes by
-/// default. `required=False`, a non-literal value and an absent keyword all leave the
-/// column nullable, which is Odoo's default.
-fn odoo_not_null(f: &RawField) -> Option<bool> {
-    let has_column = !matches!(f.relation_kind.as_deref(), Some("one2many" | "many2many"))
-        && (f.compute.is_none() || f.stored == Some(true));
-    (has_column && f.required == Some(true)).then_some(true)
+/// Whether each Odoo field of one model has a `NOT NULL` column, decided from
+/// the field's *effective* attributes across all its declarations (the base
+/// class and every `_inherit` reopen, in the order they are accumulated, which
+/// is the order Odoo applies them):
+///
+/// - `required` and `store` are each decided by the last declaration that
+///   writes them, so a reopen's `required=False` (or a non-literal
+///   `required=`) overrides an earlier `required=True`;
+/// - a field is computed or related if any declaration makes it so.
+///
+/// A field has a column on the model's own table unless it is a One2many (the
+/// comodel's Many2one) or a Many2many (a relation table), and unless it is not
+/// stored: `store=False` always, and by default a computed or related field
+/// (Odoo stores neither unless told to). The result is `Some(true)` only for a
+/// column whose effective `required` is the literal `True`; anything else is
+/// nullable, which is Odoo's default.
+fn odoo_not_null_by_name(fields: &[&RawField]) -> HashMap<String, Option<bool>> {
+    #[derive(Default)]
+    struct Effective {
+        required: Option<bool>,
+        stored: Option<bool>,
+        derived: bool,
+        multi: bool,
+    }
+    let mut eff: HashMap<&str, Effective> = HashMap::new();
+    for f in fields {
+        let e = eff.entry(f.name.as_str()).or_default();
+        if f.required_declared {
+            e.required = f.required;
+        }
+        if f.stored.is_some() {
+            e.stored = f.stored;
+        }
+        e.derived |= f.compute.is_some() || f.related;
+        e.multi |= matches!(f.relation_kind.as_deref(), Some("one2many" | "many2many"));
+    }
+    eff.into_iter()
+        .map(|(name, e)| {
+            let stored = e.stored.unwrap_or(!e.derived);
+            let has_column = !e.multi && stored;
+            (
+                name.to_string(),
+                (has_column && e.required == Some(true)).then_some(true),
+            )
+        })
+        .collect()
 }
 
 /// Assemble raw classes into a [`ModelGraph`].
@@ -274,6 +314,7 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
                 .iter()
                 .map(|m| (m.name.as_str(), &m.depends))
                 .collect();
+            let not_null = odoo_not_null_by_name(&fields);
             Model {
                 fields: fields
                     .iter()
@@ -290,7 +331,7 @@ fn build_graph(classes: &[RawClass], namespace: &str) -> ModelGraph {
                         inverse_name: f.inverse_name.clone(),
                         relation_kind: f.relation_kind.clone(),
                         field_type: f.field_type.clone(),
-                        not_null: odoo_not_null(f),
+                        not_null: not_null.get(&f.name).copied().flatten(),
                         stored: f.stored,
                     })
                     .collect(),
@@ -425,6 +466,19 @@ class Doc(models.Model):
     total = fields.Monetary(compute='_compute_total', store=True, required=True)
     shown = fields.Monetary(compute='_compute_shown', store=False, required=True)
     derived = fields.Monetary(compute='_compute_derived', required=True)
+    transient = fields.Char(store=False, required=True)
+    partner_name = fields.Char(related='journal_id.name', required=True)
+    kept_name = fields.Char(related='journal_id.name', store=True, required=True)
+    relaxed = fields.Char(required=True)
+    tightened = fields.Char()
+    opaque = fields.Char(required=True)
+
+class DocReopen(models.Model):
+    _inherit = 'x.doc'
+
+    relaxed = fields.Char(required=False)
+    tightened = fields.Char(required=True)
+    opaque = fields.Char(required=lambda self: True)
 "#,
         );
         let t = expand(&graph);
@@ -444,6 +498,16 @@ class Doc(models.Model):
         assert!(not_null("total"));
         assert!(!not_null("shown"));
         assert!(!not_null("derived"));
+        // An ordinary field with store=False has no column; a related field
+        // has one only with store=True.
+        assert!(!not_null("transient"));
+        assert!(!not_null("partner_name"));
+        assert!(not_null("kept_name"));
+        // The last declaration that writes required= decides: a reopen can
+        // relax, tighten, or make it non-literal (unknown, so nullable).
+        assert!(!not_null("relaxed"));
+        assert!(not_null("tightened"));
+        assert!(!not_null("opaque"));
     }
 
     #[test]
