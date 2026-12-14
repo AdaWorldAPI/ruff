@@ -16,7 +16,9 @@
 //! denotes (`BodyWalker::binding_of`): a bound name, a relation of one
 //! (`self.line_ids`), a same-model ORM call on one (`self.filtered(...)`,
 //! `self.with_context(...)`), an element or slice of one, or a set operation
-//! (`-`, `|`, `&`) between recordsets of one binding. Any other value
+//! (`-`, `|`, `&`) whose operands share one binding or, in an Odoo model,
+//! whose left operand is the own recordset (Odoo rejects mixed models, so the
+//! result is of the left operand's model). Any other value
 //! (`other_records`, `self.mapped(...)`, `self.env['res.partner']`) drops the
 //! name's binding, so a name never keeps a binding it no longer has:
 //!
@@ -373,11 +375,12 @@ impl BodyWalker {
     ///   `self = self.with_context(...)`;
     /// - an element or slice of one: `first = self[0]` (a string key, as in
     ///   `self.env['res.partner']`, is a registry lookup and is not);
-    /// - a set operation between recordsets of one binding:
-    ///   `to_post = self - future_moves`, `moves = a | b`.
+    /// - a set operation between two recordsets of one binding, or, in an
+    ///   Odoo model, whose left operand is the own recordset
+    ///   (`to_post = self - future_moves`, `to_post |= partial.exchange_move_id`);
+    ///   see [`Self::keeps_left_binding`].
     ///
-    /// `None` for anything else, including a set operation whose operands
-    /// have different bindings.
+    /// `None` for anything else.
     fn binding_of(&self, value: &Expr) -> Option<String> {
         match value {
             Expr::Name(name) => self.record_vars.get(name.id.as_str()).cloned(),
@@ -401,10 +404,27 @@ impl BodyWalker {
                 ) =>
             {
                 let left = self.binding_of(&bin.left)?;
-                (self.binding_of(&bin.right).as_ref() == Some(&left)).then_some(left)
+                (self.keeps_left_binding(&left)
+                    || self.binding_of(&bin.right).as_ref() == Some(&left))
+                .then_some(left)
             }
             _ => None,
         }
+    }
+
+    /// Whether a set operation (`-`, `|`, `&`) whose left operand has the
+    /// binding `left` keeps it whatever the right operand is.
+    ///
+    /// True only in an Odoo model and only when the left operand is the
+    /// method's own recordset (the empty prefix: `self`, or a same-model
+    /// subset of it). Odoo's `BaseModel.__sub__`, `__and__` and `union` raise
+    /// `TypeError` on mixed models and return `self.browse(...)`, so the
+    /// result is a recordset of the left operand's model. A relation prefix
+    /// may name a scalar or Json field (`self.data | {'extra': 1}` is a dict
+    /// union), and a plain class's `__or__` may return anything; there both
+    /// operands must share the binding.
+    fn keeps_left_binding(&self, left: &str) -> bool {
+        self.frontend == Frontend::Odoo && left.is_empty()
     }
 
     /// Rebind the names in an assignment or loop target. A single name takes
@@ -651,13 +671,19 @@ impl<'a> Visitor<'a> for BodyWalker {
                 self.rebind(&assign.target, prefix);
             }
             Stmt::AugAssign(assign) => {
-                // `to_post |= other_moves` keeps a recordset a recordset of
-                // the same binding only when the other side has it too.
-                let keep = matches!(
+                // `to_post |= other_moves` keeps the target's binding: in Odoo
+                // a recordset set operation is of the left operand's model (see
+                // `binding_of`); elsewhere only when the other side has it too.
+                let set_op = matches!(
                     assign.op,
                     ast::Operator::Sub | ast::Operator::BitOr | ast::Operator::BitAnd
-                ) && self.binding_of(&assign.value).is_some()
-                    && self.binding_of(&assign.value) == self.binding_of(&assign.target);
+                );
+                let target = self.binding_of(&assign.target);
+                let keep = set_op
+                    && target.as_ref().is_some_and(|target| {
+                        self.keeps_left_binding(target)
+                            || self.binding_of(&assign.value).as_ref() == Some(target)
+                    });
                 if !keep {
                     self.rebind(&assign.target, None);
                 }
