@@ -67,11 +67,11 @@
 //! - **Buttons on a view with no `model` field** — an extension view that
 //!   only inherits its model from `inherit_id` names no source screen here;
 //!   its buttons still count in the denominator.
-//! - **Buttons inserted through an extension's locator** (a `<field>` with a
-//!   `position`, or an `<xpath>`) — where they land depends on the parent
-//!   view's arch, the `inherit_id` join this arm does not resolve; they count,
-//!   without an edge. A `<button>` carrying `position` is an inheritance spec,
-//!   not a control, and is not counted.
+//! - **Buttons of an extension view** (a record with `inherit_id`) — every
+//!   element of its arch patches the parent, so where a button lands depends
+//!   on the parent view's arch, the `inherit_id` join this arm does not
+//!   resolve; they count, without an edge. A `<button>` carrying `position` is
+//!   an inheritance spec, not a control, and is not counted.
 //! - **`ir.actions.server` / client actions / URL actions** — different
 //!   action families with different semantics; adding them is a deliberate
 //!   vocabulary extension, not a default.
@@ -457,10 +457,12 @@ fn scan_menuitems(
 ///
 /// - a button inside a relational field's subview (`<field name="line_ids">
 ///   <list><button …/></list></field>`), which belongs to the comodel;
-/// - a button an extension view inserts through a locator (a `<field>` with a
-///   `position`, or an `<xpath>`). Where it lands depends on the parent view's
-///   arch, the `inherit_id` join this arm does not resolve: an `//list`
-///   target may be a comodel subview without saying so.
+/// - any button of an extension view (a record with `inherit_id`). Every
+///   element of an extension's arch patches the parent (an `<xpath>`, or any
+///   element carrying `position`), so where the button lands depends on the
+///   parent view's arch, the `inherit_id` join this arm does not resolve: an
+///   `//list` or `<group position="inside">` target may be a comodel subview
+///   without saying so.
 ///
 /// A `<button>` that itself carries `position` is an inheritance spec (it
 /// replaces, moves or patches a parent button), not a rendered control, and is
@@ -477,35 +479,23 @@ fn scan_button_actions(
         RecordClose,
         FieldOpen {
             model_text: Option<String>,
+            inherit: bool,
             self_closing: bool,
-            locator: bool,
         },
         FieldClose,
-        XpathOpen {
-            self_closing: bool,
-        },
-        XpathClose,
         Button {
             action_ref: Option<String>,
         },
     }
 
-    /// An open `<field>` or `<xpath>` element inside a view record.
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Frame {
-        /// A `<field>` without `position`: the arch wrapper, or a relational
-        /// field's subview.
-        Subview,
-        /// An extension's locator: a `<field>` with `position`, or an `<xpath>`.
-        Locator,
-    }
-
-    /// The view record being scanned: its model once read, its open frames
-    /// (empty = a direct child of the record), and the action references of
-    /// its own buttons, resolved when the record closes.
+    /// The view record being scanned: its model once read, whether it is an
+    /// extension (`inherit_id`), its `<field>` nesting depth (0 = a direct
+    /// child of the record, 1 = inside the arch), and the action references
+    /// of its base-arch buttons, resolved when the record closes.
     struct View {
         model: Option<String>,
-        frames: Vec<Frame>,
+        extension: bool,
+        depth: usize,
         buttons: Vec<Option<String>>,
     }
 
@@ -544,11 +534,9 @@ fn scan_button_actions(
         }
         let tag = tag_slice(content, idx);
         let self_closing = tag.trim_end().ends_with('/');
-        // An extension view's shorthand locator (`<field name="amount"
-        // position="after">`) patches the parent arch; where its children land
-        // is not resolved here.
-        let locator = attr_value(tag, "position").is_some();
-        let model_text = if !self_closing && attr_value(tag, "name").as_deref() == Some("model") {
+        let name = attr_value(tag, "name");
+        let inherit = name.as_deref() == Some("inherit_id");
+        let model_text = if !self_closing && name.as_deref() == Some("model") {
             simple_text_after(content, idx + tag.len())
         } else {
             None
@@ -557,28 +545,13 @@ fn scan_button_actions(
             idx,
             Tok::FieldOpen {
                 model_text,
+                inherit,
                 self_closing,
-                locator,
             },
         ));
     }
     for (idx, _) in content.match_indices("</field") {
         toks.push((idx, Tok::FieldClose));
-    }
-    for (idx, _) in content.match_indices("<xpath") {
-        if !tag_name_boundary(content, idx + "<xpath".len()) {
-            continue;
-        }
-        let tag = tag_slice(content, idx);
-        toks.push((
-            idx,
-            Tok::XpathOpen {
-                self_closing: tag.trim_end().ends_with('/'),
-            },
-        ));
-    }
-    for (idx, _) in content.match_indices("</xpath") {
-        toks.push((idx, Tok::XpathClose));
     }
     for (idx, _) in content.match_indices("<button") {
         if !tag_name_boundary(content, idx + "<button".len()) {
@@ -606,6 +579,9 @@ fn scan_button_actions(
     let mut edges = Vec::new();
     let mut buttons = 0usize;
     let flush = |view: View, edges: &mut Vec<OdooNavEdge>| {
+        if view.extension {
+            return;
+        }
         for action_ref in view.buttons {
             if let Some(source) = &view.model
                 && let Some(action_ref) = action_ref
@@ -636,53 +612,43 @@ fn scan_button_actions(
                 if matches!(tok, Tok::ViewOpen) {
                     view = Some(View {
                         model: None,
-                        frames: Vec::new(),
+                        extension: false,
+                        depth: 0,
                         buttons: Vec::new(),
                     });
                 }
             }
             Tok::FieldOpen {
                 model_text,
+                inherit,
                 self_closing,
-                locator,
             } => {
                 let Some(v) = view.as_mut() else {
                     continue;
                 };
-                if v.frames.is_empty()
-                    && v.model.is_none()
-                    && let Some(text) = model_text
-                {
-                    v.model = Some(normalize_model(&text));
+                if v.depth == 0 {
+                    v.extension |= inherit;
+                    if v.model.is_none()
+                        && let Some(text) = model_text
+                    {
+                        v.model = Some(normalize_model(&text));
+                    }
                 }
                 if !self_closing {
-                    v.frames.push(if locator {
-                        Frame::Locator
-                    } else {
-                        Frame::Subview
-                    });
+                    v.depth += 1;
                 }
             }
-            Tok::XpathOpen { self_closing } => {
-                if let Some(v) = view.as_mut()
-                    && !self_closing
-                {
-                    v.frames.push(Frame::Locator);
-                }
-            }
-            Tok::FieldClose | Tok::XpathClose => {
+            Tok::FieldClose => {
                 if let Some(v) = view.as_mut() {
-                    v.frames.pop();
+                    v.depth = v.depth.saturating_sub(1);
                 }
             }
             Tok::Button { action_ref } => {
                 if let Some(v) = view.as_mut() {
                     buttons += 1;
-                    // The arch itself is the first subview frame; a second one
-                    // is a comodel subview. Any locator frame means the
-                    // button's place depends on the parent arch.
-                    let subviews = v.frames.iter().filter(|&&f| f == Frame::Subview).count();
-                    if subviews <= 1 && !v.frames.contains(&Frame::Locator) {
+                    // Depth 1 is the arch itself; deeper is a relational
+                    // field's comodel subview.
+                    if v.depth <= 1 {
                         v.buttons.push(action_ref);
                     }
                 }
@@ -1026,8 +992,8 @@ class MoveExt(models.Model):
     /// the arch it still names the source, while a `model` field nested inside
     /// the arch never does. A commented-out button is neither an edge nor
     /// counted, a `>` inside a quoted attribute does not end the tag, and a
-    /// button in a relational field's subview or behind an extension's locator
-    /// yields no edge, and a `<button position=…>` spec is not counted.
+    /// button in a relational field's subview or in an extension view yields
+    /// no edge, and a `<button position=…>` spec is not counted.
     #[test]
     fn button_source_is_the_records_own_model_and_comments_are_skipped() {
         let dir = tempdir();
@@ -1063,6 +1029,9 @@ class MoveExt(models.Model):
             <xpath expr="//field[@name='partner_id']" position="after">
                 <button name="%(action_partner_list)d" type="action"/>
             </xpath>
+            <group name="lines_group" position="inside">
+                <button name="%(action_partner_list)d" type="action"/>
+            </group>
             <button name="%(action_partner_list)d" type="action" position="replace"/>
         </field>
     </record>
@@ -1094,8 +1063,8 @@ class MoveExt(models.Model):
             .iter()
             .map(|e| format!("{} -> {} [{}]", e.source, e.target, e.via))
             .collect();
-        // Every res_partner button sits in a comodel subview, behind a
-        // locator, or is itself a `position` spec: none is a resolved
+        // Every res_partner button sits in a comodel subview, in an extension
+        // view, or is itself a `position` spec: none is a resolved
         // account.move click path, so no edge reaches res_partner.
         assert!(
             !shown
@@ -1108,10 +1077,10 @@ class MoveExt(models.Model):
             ["account_move -> account_move_reversal [button_action]"],
         );
         // Counted: the model-after-arch button, the comodel subview's button,
-        // the field locator's button, the two XPath buttons and the
-        // nested-model view's button. Not counted: the commented-out button
-        // and the `position="replace"` spec.
-        assert_eq!(report.raw_button_action_refs, 6);
+        // the extension's four buttons (field locator, two XPaths, group
+        // shorthand) and the nested-model view's button. Not counted: the
+        // commented-out button and the `position="replace"` spec.
+        assert_eq!(report.raw_button_action_refs, 7);
         cleanup(dir);
     }
 
