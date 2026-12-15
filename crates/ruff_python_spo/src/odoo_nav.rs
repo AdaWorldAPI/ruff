@@ -15,7 +15,7 @@
 //! `url_for` / `reverse` / `redirect` (measured on the real `account` addon:
 //! 2 stray hits, all noise). Navigation is expressed as **window actions**
 //! (`ir.actions.act_window`), and — like Rails, unlike Flask — it splits
-//! across two artifacts:
+//! across artifacts:
 //!
 //! - **Shape A (code-side, `.py`)** — an `action_*`-style method returns a
 //!   dict literal `{'type': 'ir.actions.act_window', 'res_model': '<target>',
@@ -28,14 +28,23 @@
 //!   `res_model`)* — the synthetic `menu` root screen, giving the
 //!   connectivity check its entry points (18 action-carrying view files +
 //!   52 menuitems in `account`).
+//! - **Shape C (data-side, `.xml`)** — a form button `<button
+//!   name="%(xml_id)d" type="action">` inside an `ir.ui.view` record is a
+//!   click path. `%(xml_id)d` joins the same addon-wide `act_window` map as
+//!   Shape B, and the edge is *(the view's `model` → `res_model`)*, with
+//!   `via = "button_action"`. An action declared `target="new"` opens a modal
+//!   wizard, so its edge carries [`OdooNavEdge::popup`]; the region arm uses
+//!   that to tell a wizard from in-place navigation.
 //!
 //! # Tier + doctrine (Inferred, closed-vocab, honest denominator)
 //!
 //! Shape A is **AST-based** like [`crate::navigation`] (parse with
 //! `ruff_python_parser`, walk with the [`Visitor`]); Shape B is a stateful
 //! line scanner in the `ruff_ruby_spo` ERB style (the XML surface is flat
-//! `<record>/<field>/<menuitem>` markup — no XML dependency warranted). Both
-//! shapes resolve targets against a caller-supplied closed vocabulary
+//! `<record>/<field>/<menuitem>` markup — no XML dependency warranted).
+//! Shape C scans the full text in document order, like
+//! [`crate::odoo_views`], because real form buttons wrap their attributes
+//! across lines. All shapes resolve targets against a caller-supplied closed vocabulary
 //! ([`NavVocab::screens`]); every `act_window` occurrence seen — vocab member
 //! or not — counts in the honest denominator
 //! ([`OdooNavScanReport::raw_act_window_refs`]).
@@ -52,10 +61,17 @@
 //! - **Dynamic `res_model`** — `{'res_model': self._name}` or any non-literal
 //!   value: skipped (the dict still counts in the denominator), mirroring
 //!   every sibling arm's dynamic-target exclusion.
-//! - **XML actions not wired to a menuitem** — a window action referenced only
-//!   from a `%(xml_id)d` button or returned indirectly is not a *menu* entry
-//!   point; its code-side counterpart is Shape A's job. Unwired records still
-//!   count in the denominator.
+//! - **XML actions wired to neither a menuitem nor a button** — a window
+//!   action returned indirectly is Shape A's job. Unwired records still count
+//!   in the denominator.
+//! - **Buttons on a view with no `model` field** — an extension view that
+//!   only inherits its model from `inherit_id` names no source screen here;
+//!   its buttons still count in the denominator.
+//! - **Buttons of an extension view** (a record with `inherit_id`) — every
+//!   element of its arch patches the parent, so where a button lands depends
+//!   on the parent view's arch, the `inherit_id` join this arm does not
+//!   resolve; they count, without an edge. A `<button>` carrying `position` is
+//!   an inheritance spec, not a control, and is not counted.
 //! - **`ir.actions.server` / client actions / URL actions** — different
 //!   action families with different semantics; adding them is a deliberate
 //!   vocabulary extension, not a default.
@@ -69,13 +85,17 @@ use ruff_spo_triplet::{Predicate, Provenance, Triple};
 
 use crate::expr_str;
 use crate::navigation::NavVocab;
+use crate::odoo_views::{
+    attr_value, comment_ranges, simple_text_after, tag_name_boundary, tag_slice,
+};
 
 /// One Odoo navigation edge: `source` screen navigates to `target` screen.
 ///
 /// `source`/`target` are normalized model names (`account_move`), or the
 /// synthetic `"menu"` root for Shape-B menu entry points. `via` records the
 /// harvest shape for provenance: `"act_window_return"` (code-side dict
-/// return) or `"menuitem"` (data-side XML join).
+/// return), `"menuitem"` (data-side menu join) or `"button_action"` (a form
+/// button joined to its window action).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OdooNavEdge {
     /// The screen the edge originates from (normalized model name, or `menu`).
@@ -84,8 +104,13 @@ pub struct OdooNavEdge {
     pub target: String,
     /// Source file path relative to the scanned root (stable id, `/`-joined).
     pub file: String,
-    /// The harvest shape: `"act_window_return"` / `"menuitem"`.
+    /// The harvest shape: `"act_window_return"` / `"menuitem"` /
+    /// `"button_action"`.
     pub via: String,
+    /// Whether the edge opens a modal wizard rather than navigating in place:
+    /// the window action declares `target` `new`. A menu entry is never a
+    /// popup.
+    pub popup: bool,
 }
 
 impl OdooNavEdge {
@@ -115,6 +140,9 @@ pub struct OdooNavScanReport {
     /// data-side `<record>` declarations — regardless of whether it produced
     /// an edge. The honest denominator.
     pub raw_act_window_refs: usize,
+    /// Every `<button type="action">` seen inside an `ir.ui.view` record,
+    /// whether or not it produced an edge (Shape C's denominator).
+    pub raw_button_action_refs: usize,
     /// Files (py or xml) that produced at least one [`OdooNavEdge`].
     pub files_with_edges: usize,
 }
@@ -184,15 +212,19 @@ pub fn extract_odoo_nav_edges_with_report(
         };
         xml_contents.push((relative_path(root, path), content));
     }
-    // Pass 1 — every act_window record across all files: (xml_id → res_model).
-    let mut actions: Vec<(String, Option<String>)> = Vec::new();
+    // Pass 1 — every act_window record across all files.
+    let mut actions: Vec<ActWindow> = Vec::new();
     for (_, content) in &xml_contents {
         collect_act_window_records(content, &mut actions);
     }
     report.raw_act_window_refs += actions.len();
     // Pass 2 — menuitems join against the global action map.
+    // Pass 3 (Shape C) — form buttons join against the same action map.
     for (rel, content) in &xml_contents {
         let mut file_edges = scan_menuitems(content, rel, &actions, vocab);
+        let (mut button_edges, buttons) = scan_button_actions(content, rel, &actions, vocab);
+        report.raw_button_action_refs += buttons;
+        file_edges.append(&mut button_edges);
         if !file_edges.is_empty() {
             report.files_with_edges += 1;
         }
@@ -204,9 +236,12 @@ pub fn extract_odoo_nav_edges_with_report(
             .cmp(&b.source)
             .then_with(|| a.target.cmp(&b.target))
             .then_with(|| a.via.cmp(&b.via))
+            .then_with(|| a.popup.cmp(&b.popup))
             .then_with(|| a.file.cmp(&b.file))
     });
-    edges.dedup_by(|a, b| a.source == b.source && a.target == b.target && a.via == b.via);
+    edges.dedup_by(|a, b| {
+        a.source == b.source && a.target == b.target && a.via == b.via && a.popup == b.popup
+    });
     (edges, report)
 }
 
@@ -266,6 +301,7 @@ impl<'a> Visitor<'a> for OdooNavWalker<'a> {
                         target,
                         file: self.file.clone(),
                         via: "act_window_return".to_string(),
+                        popup: dict_str_value(dict, "target").as_deref() == Some("new"),
                     });
                 }
             }
@@ -316,32 +352,107 @@ fn dict_str_value(dict: &ruff_python_ast::ExprDict, key: &str) -> Option<String>
     })
 }
 
+/// One `ir.actions.act_window` record: its xml id, its normalized
+/// `res_model` when declared, and whether it opens in a new window
+/// (`<field name="target">new</field>`, a modal wizard).
+struct ActWindow {
+    id: String,
+    res_model: Option<String>,
+    new_window: bool,
+}
+
+/// The window action an action reference names. A module-qualified reference
+/// (`mod.X`) joins on its local part, the within-addon convention.
+fn find_action<'a>(actions: &'a [ActWindow], reference: &str) -> Option<&'a ActWindow> {
+    let local = reference.rsplit('.').next().unwrap_or(reference);
+    actions.iter().find(|a| a.id == local || a.id == reference)
+}
+
 /// Shape B, pass 1: append every `<record id="X" model=
-/// "ir.actions.act_window">` block's `(xml_id → normalized res_model)` from
-/// one file into the ADDON-WIDE `actions` map. Cross-file by design: real
-/// addons declare actions in per-model view files and reference them from a
-/// central menu file.
-fn collect_act_window_records(content: &str, actions: &mut Vec<(String, Option<String>)>) {
+/// "ir.actions.act_window">` block from one file into the ADDON-WIDE `actions`
+/// map. Cross-file by design: real addons declare actions in per-model view
+/// files and reference them from a central menu file or a form button.
+fn collect_act_window_records(content: &str, actions: &mut Vec<ActWindow>) {
+    // Full-text and position-ordered, like the button scan: a record header
+    // or a field can wrap across lines, and a commented-out record is not a
+    // declaration.
+    enum Tok {
+        ActionOpen(String),
+        OtherRecordOpen,
+        RecordClose,
+        Field {
+            name: Option<String>,
+            text: Option<String>,
+        },
+    }
+    let comments = comment_ranges(content);
+    let mut toks: Vec<(usize, Tok)> = Vec::new();
+    for (idx, _) in content.match_indices("<record") {
+        if !tag_name_boundary(content, idx + "<record".len()) {
+            continue;
+        }
+        let tag = tag_slice(content, idx);
+        let tok = match attr_value(tag, "id") {
+            Some(id) if attr_value(tag, "model").as_deref() == Some("ir.actions.act_window") => {
+                Tok::ActionOpen(id)
+            }
+            _ => Tok::OtherRecordOpen,
+        };
+        toks.push((idx, tok));
+    }
+    for (idx, _) in content.match_indices("</record") {
+        if tag_name_boundary(content, idx + "</record".len()) {
+            toks.push((idx, Tok::RecordClose));
+        }
+    }
+    for (idx, _) in content.match_indices("<field") {
+        if !tag_name_boundary(content, idx + "<field".len()) {
+            continue;
+        }
+        let tag = tag_slice(content, idx);
+        let text = if tag.trim_end().ends_with('/') {
+            None
+        } else {
+            simple_text_after(content, idx + tag.len())
+        };
+        toks.push((
+            idx,
+            Tok::Field {
+                name: attr_value(tag, "name"),
+                text,
+            },
+        ));
+    }
+    toks.retain(|(idx, _)| !comments.iter().any(|&(a, b)| a <= *idx && *idx < b));
+    toks.sort_by_key(|(idx, _)| *idx);
+
     let mut in_record: Option<usize> = None; // index into `actions`
-    for line in content.lines() {
-        let t = line.trim();
-        if t.starts_with("<record")
-            && t.contains("model=\"ir.actions.act_window\"")
-            && let Some(id) = attr_value(t, "id")
-        {
-            actions.push((id, None));
-            in_record = Some(actions.len() - 1);
-        } else if t.starts_with("<record") {
-            // A different record kind closes any open act_window context.
-            in_record = None;
-        } else if t.starts_with("</record>") {
-            in_record = None;
-        } else if let Some(idx) = in_record
-            && t.starts_with("<field")
-            && attr_value(t, "name").as_deref() == Some("res_model")
-            && let Some(model) = tag_text(t)
-        {
-            actions[idx].1 = Some(normalize_model(&model));
+    for (_, tok) in toks {
+        match tok {
+            Tok::ActionOpen(id) => {
+                actions.push(ActWindow {
+                    id,
+                    res_model: None,
+                    new_window: false,
+                });
+                in_record = Some(actions.len() - 1);
+            }
+            // A different record kind, or a close, ends the action context.
+            Tok::OtherRecordOpen | Tok::RecordClose => in_record = None,
+            Tok::Field { name, text } => {
+                let Some(idx) = in_record else {
+                    continue;
+                };
+                match (name.as_deref(), text) {
+                    (Some("res_model"), Some(model)) => {
+                        actions[idx].res_model = Some(normalize_model(&model));
+                    }
+                    (Some("target"), Some(target)) if target == "new" => {
+                        actions[idx].new_window = true;
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 }
@@ -354,7 +465,7 @@ fn collect_act_window_records(content: &str, actions: &mut Vec<(String, Option<S
 fn scan_menuitems(
     content: &str,
     file: &str,
-    actions: &[(String, Option<String>)],
+    actions: &[ActWindow],
     vocab: &NavVocab,
 ) -> Vec<OdooNavEdge> {
     let mut edges = Vec::new();
@@ -362,39 +473,240 @@ fn scan_menuitems(
         let t = line.trim();
         if t.starts_with("<menuitem")
             && let Some(action_ref) = attr_value(t, "action")
+            && let Some(ActWindow {
+                res_model: Some(target),
+                ..
+            }) = find_action(actions, &action_ref)
+            && known_screen(target, vocab)
         {
-            let local = action_ref.rsplit('.').next().unwrap_or(&action_ref);
-            if let Some((_, Some(target))) = actions
-                .iter()
-                .find(|(id, _)| id == local || id == &action_ref)
-                && known_screen(target, vocab)
-            {
-                edges.push(OdooNavEdge {
-                    source: "menu".to_string(),
-                    target: target.clone(),
-                    file: file.to_string(),
-                    via: "menuitem".to_string(),
-                });
-            }
+            edges.push(OdooNavEdge {
+                source: "menu".to_string(),
+                target: target.clone(),
+                file: file.to_string(),
+                via: "menuitem".to_string(),
+                popup: false,
+            });
         }
     }
     edges
 }
 
-/// The value of `key="…"` inside a single-line XML tag, if present.
-fn attr_value(line: &str, key: &str) -> Option<String> {
-    let pat = format!("{key}=\"");
-    let start = line.find(&pat)? + pat.len();
-    let end = line[start..].find('"')? + start;
-    Some(line[start..end].to_string())
-}
+/// Shape C: every `<button name="%(X)d" type="action">` inside an
+/// `ir.ui.view` record of one file, joined against the addon-wide action map.
+/// The edge runs from the view's `<field name="model">` to the action's
+/// `res_model`, and is a popup when the action opens in a new window.
+///
+/// Returns the edges and the number of action buttons seen inside view
+/// records (the denominator, edge or not). The scan is full-text and
+/// position-ordered: a button's attributes routinely wrap across lines.
+/// Markup inside `<!-- … -->` is skipped, because Odoo renders no commented-out
+/// button. The record's model is its own `model` field, a direct child of the
+/// record, whether it is declared before or after the arch; a `model` field
+/// nested inside the arch never counts. Buttons are therefore resolved when the
+/// record closes.
+///
+/// Two kinds of button count in the denominator but yield no edge:
+///
+/// - a button inside a relational field's subview (`<field name="line_ids">
+///   <list><button …/></list></field>`), which belongs to the comodel;
+/// - any button of an extension view (a record with `inherit_id`). Every
+///   element of an extension's arch patches the parent (an `<xpath>`, or any
+///   element carrying `position`), so where the button lands depends on the
+///   parent view's arch, the `inherit_id` join this arm does not resolve: an
+///   `//list` or `<group position="inside">` target may be a comodel subview
+///   without saying so.
+///
+/// A `<button>` that itself carries `position` is an inheritance spec (it
+/// replaces, moves or patches a parent button), not a rendered control, and is
+/// not counted.
+fn scan_button_actions(
+    content: &str,
+    file: &str,
+    actions: &[ActWindow],
+    vocab: &NavVocab,
+) -> (Vec<OdooNavEdge>, usize) {
+    enum Tok {
+        ViewOpen,
+        OtherRecordOpen,
+        RecordClose,
+        FieldOpen {
+            model_text: Option<String>,
+            inherit: bool,
+            self_closing: bool,
+        },
+        FieldClose,
+        Button {
+            action_ref: Option<String>,
+        },
+    }
 
-/// The text content of a one-line `<tag …>text</tag>` element, if present.
-fn tag_text(line: &str) -> Option<String> {
-    let start = line.find('>')? + 1;
-    let end = line[start..].find('<')? + start;
-    let text = line[start..end].trim();
-    (!text.is_empty()).then(|| text.to_string())
+    /// The view record being scanned: its model once read, whether it is an
+    /// extension (`inherit_id`), its `<field>` nesting depth (0 = a direct
+    /// child of the record, 1 = inside the arch), and the action references
+    /// of its base-arch buttons, resolved when the record closes.
+    struct View {
+        model: Option<String>,
+        extension: bool,
+        depth: usize,
+        buttons: Vec<Option<String>>,
+    }
+
+    // A tag starting inside an XML comment is skipped.
+    let comments = comment_ranges(content);
+    let commented = |idx: usize| comments.iter().any(|&(a, b)| a <= idx && idx < b);
+
+    let mut toks: Vec<(usize, Tok)> = Vec::new();
+    for (idx, _) in content.match_indices("<record") {
+        if !tag_name_boundary(content, idx + "<record".len()) {
+            continue;
+        }
+        let tag = tag_slice(content, idx);
+        let tok = if attr_value(tag, "model").as_deref() == Some("ir.ui.view") {
+            Tok::ViewOpen
+        } else {
+            Tok::OtherRecordOpen
+        };
+        toks.push((idx, tok));
+    }
+    for (idx, _) in content.match_indices("</record") {
+        if tag_name_boundary(content, idx + "</record".len()) {
+            toks.push((idx, Tok::RecordClose));
+        }
+    }
+    for (idx, _) in content.match_indices("<field") {
+        if !tag_name_boundary(content, idx + "<field".len()) {
+            continue;
+        }
+        let tag = tag_slice(content, idx);
+        let self_closing = tag.trim_end().ends_with('/');
+        let name = attr_value(tag, "name");
+        let inherit = name.as_deref() == Some("inherit_id");
+        let model_text = if !self_closing && name.as_deref() == Some("model") {
+            simple_text_after(content, idx + tag.len())
+        } else {
+            None
+        };
+        toks.push((
+            idx,
+            Tok::FieldOpen {
+                model_text,
+                inherit,
+                self_closing,
+            },
+        ));
+    }
+    // `</fieldset>` shares the prefix; only a real `</field>` closes a frame.
+    for (idx, _) in content.match_indices("</field") {
+        if tag_name_boundary(content, idx + "</field".len()) {
+            toks.push((idx, Tok::FieldClose));
+        }
+    }
+    for (idx, _) in content.match_indices("<button") {
+        if !tag_name_boundary(content, idx + "<button".len()) {
+            continue;
+        }
+        let tag = tag_slice(content, idx);
+        // A `position` makes the button an inheritance spec, not a control.
+        if attr_value(tag, "type").as_deref() != Some("action")
+            || attr_value(tag, "position").is_some()
+        {
+            continue;
+        }
+        // `%(xml_id)d` is the action-reference form; a bare name is a server
+        // or client action id and does not join a window action here.
+        let action_ref = attr_value(tag, "name").and_then(|n| {
+            n.strip_prefix("%(")
+                .and_then(|r| r.strip_suffix(")d"))
+                .map(str::to_string)
+        });
+        toks.push((idx, Tok::Button { action_ref }));
+    }
+    toks.retain(|(idx, _)| !commented(*idx));
+    toks.sort_by_key(|(idx, _)| *idx);
+
+    let mut edges = Vec::new();
+    let mut buttons = 0usize;
+    let flush = |view: View, edges: &mut Vec<OdooNavEdge>| {
+        if view.extension {
+            return;
+        }
+        for action_ref in view.buttons {
+            if let Some(source) = &view.model
+                && let Some(action_ref) = action_ref
+                && let Some(ActWindow {
+                    res_model: Some(target),
+                    new_window,
+                    ..
+                }) = find_action(actions, &action_ref)
+                && known_screen(target, vocab)
+            {
+                edges.push(OdooNavEdge {
+                    source: source.clone(),
+                    target: target.clone(),
+                    file: file.to_string(),
+                    via: "button_action".to_string(),
+                    popup: *new_window,
+                });
+            }
+        }
+    };
+    let mut view: Option<View> = None;
+    for (_, tok) in toks {
+        match tok {
+            Tok::ViewOpen | Tok::OtherRecordOpen | Tok::RecordClose => {
+                if let Some(done) = view.take() {
+                    flush(done, &mut edges);
+                }
+                if matches!(tok, Tok::ViewOpen) {
+                    view = Some(View {
+                        model: None,
+                        extension: false,
+                        depth: 0,
+                        buttons: Vec::new(),
+                    });
+                }
+            }
+            Tok::FieldOpen {
+                model_text,
+                inherit,
+                self_closing,
+            } => {
+                let Some(v) = view.as_mut() else {
+                    continue;
+                };
+                if v.depth == 0 {
+                    v.extension |= inherit;
+                    if v.model.is_none()
+                        && let Some(text) = model_text
+                    {
+                        v.model = Some(normalize_model(&text));
+                    }
+                }
+                if !self_closing {
+                    v.depth += 1;
+                }
+            }
+            Tok::FieldClose => {
+                if let Some(v) = view.as_mut() {
+                    v.depth = v.depth.saturating_sub(1);
+                }
+            }
+            Tok::Button { action_ref } => {
+                if let Some(v) = view.as_mut() {
+                    buttons += 1;
+                    // Depth 1 is the arch itself; deeper is a relational
+                    // field's comodel subview.
+                    if v.depth <= 1 {
+                        v.buttons.push(action_ref);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(done) = view.take() {
+        flush(done, &mut edges);
+    }
+    (edges, buttons)
 }
 
 /// Recursively collect every `*.py` and `*.xml` file under `dir` (sorted for
@@ -492,6 +804,7 @@ class AccountMove(models.Model):
             target: "account_move_line".into(),
             file: "models/account_move.py".into(),
             via: "act_window_return".into(),
+            popup: false,
         };
         let t = edge.to_triple("odoo");
         assert_eq!(t.s, "odoo:account_move");
@@ -634,6 +947,295 @@ class MoveExt(models.Model):
         let edges = extract_odoo_nav_edges(&dir, &v);
         assert_eq!(edges.len(), 1, "{edges:?}");
         assert_eq!(edges[0].target, "res_partner");
+        cleanup(dir);
+    }
+
+    const XML_FORM_BUTTONS: &str = r#"<odoo>
+    <record id="view_move_form" model="ir.ui.view">
+        <field name="name">account.move.form</field>
+        <field name="model">account.move</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="%(action_view_account_move_reversal)d" string="Reverse Entry"
+                            type="action" groups="account.group_account_invoice"
+                            invisible="state != 'posted'"/>
+                    <button name="%(account.action_move_line_list)d"
+                            type="action" string="Lines"/>
+                    <button name="action_post" type="object" string="Post"/>
+                    <button name="%(action_not_declared)d" type="action"/>
+                    <button name="account.server_action_x" type="action"/>
+                </header>
+                <field name="partner_id"/>
+            </form>
+        </field>
+    </record>
+    <record id="view_move_ext" model="ir.ui.view">
+        <field name="inherit_id" ref="view_move_form"/>
+        <field name="arch" type="xml">
+            <button name="%(action_view_account_move_reversal)d" type="action"/>
+        </field>
+    </record>
+    <record id="data_not_a_view" model="res.partner">
+        <button name="%(action_view_account_move_reversal)d" type="action"/>
+    </record>
+</odoo>
+"#;
+
+    const XML_WINDOW_ACTIONS: &str = r#"<odoo>
+    <record id="action_view_account_move_reversal" model="ir.actions.act_window">
+        <field name="res_model">account.move.reversal</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+    <record id="action_move_line_list" model="ir.actions.act_window">
+        <field name="res_model">account.move.line</field>
+        <field name="target">current</field>
+    </record>
+</odoo>
+"#;
+
+    /// Shape C: a form button `%(xml_id)d` joins its window action declared
+    /// in another file, even when the button's attributes wrap across lines.
+    /// `target="new"` makes the edge a popup; an in-place action does not.
+    #[test]
+    fn form_button_joins_its_window_action_and_marks_wizards_as_popups() {
+        let dir = tempdir();
+        write(&dir, "views/account_move_views.xml", XML_FORM_BUTTONS);
+        write(
+            &dir,
+            "wizard/account_move_reversal_view.xml",
+            XML_WINDOW_ACTIONS,
+        );
+        let v = vocab(&["account_move_reversal", "account_move_line"]);
+        let (edges, report) = extract_odoo_nav_edges_with_report(&dir, &v);
+        let shown: Vec<String> = edges
+            .iter()
+            .map(|e| format!("{} -> {} [{}] popup={}", e.source, e.target, e.via, e.popup))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "account_move -> account_move_line [button_action] popup=false",
+                "account_move -> account_move_reversal [button_action] popup=true",
+            ],
+        );
+        // Four action buttons in the base view plus one in the extension view
+        // count; the `type="object"` button and the button outside any view
+        // record do not. The extension view has no model field, so its button
+        // counts without an edge; so do the undeclared and the server action.
+        assert_eq!(report.raw_button_action_refs, 5);
+        cleanup(dir);
+    }
+
+    /// Shape C reads the record's own `model` field wherever it sits: after
+    /// the arch it still names the source, while a `model` field nested inside
+    /// the arch never does. A commented-out button is neither an edge nor
+    /// counted, a `>` inside a quoted attribute does not end the tag, and a
+    /// button in a relational field's subview or in an extension view yields
+    /// no edge, and a `<button position=…>` spec is not counted.
+    #[test]
+    fn button_source_is_the_records_own_model_and_comments_are_skipped() {
+        let dir = tempdir();
+        write(
+            &dir,
+            "views/v.xml",
+            r#"<odoo>
+    <record id="view_after" model="ir.ui.view">
+        <field name="arch" type="xml">
+            <form>
+                <button invisible="amount > 0" name="%(action_view_account_move_reversal)d"
+                        type="action"/>
+                <button name='%(action_move_line_list)d' type='action'/>
+                <field name="line_ids">
+                    <list>
+                        <button name="%(action_partner_list)d" type="action"/>
+                    </list>
+                    <form>
+                        <fieldset></fieldset>
+                        <button name="%(action_partner_list)d" type="action"/>
+                    </form>
+                </field>
+                <!-- <button name="%(action_move_line_list)d" type="action"/> -->
+            </form>
+        </field>
+        <field name="model">account.move</field>
+    </record>
+    <record id="view_ext_locator" model="ir.ui.view">
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="view_after"/>
+        <field name="arch" type="xml">
+            <field name="partner_id" position="after">
+                <button name="%(action_partner_list)d" type="action"/>
+            </field>
+            <xpath expr="//list" position="inside">
+                <button name="%(action_partner_list)d" type="action"/>
+            </xpath>
+            <xpath expr="//field[@name='partner_id']" position="after">
+                <button name="%(action_partner_list)d" type="action"/>
+            </xpath>
+            <group name="lines_group" position="inside">
+                <button name="%(action_partner_list)d" type="action"/>
+            </group>
+            <button name="%(action_partner_list)d" type="action" position="replace"/>
+        </field>
+    </record>
+    <record id="view_nested_model" model="ir.ui.view">
+        <field name="arch" type="xml">
+            <form>
+                <field name="model">res.partner</field>
+                <button name="%(action_move_line_list)d" type="action"/>
+            </form>
+        </field>
+    </record>
+</odoo>
+"#,
+        );
+        write(&dir, "wizard/actions.xml", XML_WINDOW_ACTIONS);
+        write(
+            &dir,
+            "views/partner_actions.xml",
+            r#"<odoo>
+    <record id="action_partner_list" model="ir.actions.act_window">
+        <field name="res_model">res.partner</field>
+    </record>
+</odoo>
+"#,
+        );
+        let v = vocab(&["account_move_reversal", "account_move_line", "res_partner"]);
+        let (edges, report) = extract_odoo_nav_edges_with_report(&dir, &v);
+        let shown: Vec<String> = edges
+            .iter()
+            .map(|e| format!("{} -> {} [{}]", e.source, e.target, e.via))
+            .collect();
+        // Every res_partner button sits in a comodel subview, in an extension
+        // view, or is itself a `position` spec: none is a resolved
+        // account.move click path, so no edge reaches res_partner.
+        assert!(
+            !shown
+                .iter()
+                .any(|e| e.ends_with("res_partner [button_action]")),
+            "{shown:?}"
+        );
+        assert_eq!(
+            shown,
+            [
+                "account_move -> account_move_line [button_action]",
+                "account_move -> account_move_reversal [button_action]",
+            ],
+            "the single-quoted button joins like the double-quoted one"
+        );
+        // Counted: the model-after-arch buttons (one single-quoted), the
+        // comodel subviews' two
+        // buttons (one after a `<fieldset>`), the extension's four buttons (field locator, two XPaths, group
+        // shorthand) and the nested-model view's button. Not counted: the
+        // commented-out button and the `position="replace"` spec.
+        assert_eq!(report.raw_button_action_refs, 9);
+        cleanup(dir);
+    }
+
+    /// Window actions are read full-text, like buttons: a wrapped,
+    /// single-quoted record whose `target` text sits on its own line still
+    /// opens a popup, and a commented-out record declares nothing.
+    #[test]
+    fn action_records_are_read_full_text_and_comments_declare_nothing() {
+        let dir = tempdir();
+        write(
+            &dir,
+            "wizard/actions.xml",
+            r#"<odoo>
+    <record id='action_wrapped'
+            model='ir.actions.act_window'>
+        <field name="res_model">
+            account.move.reversal
+        </field>
+        <field name="target">
+            new
+        </field>
+    </record>
+    <!--
+    <record id="action_commented" model="ir.actions.act_window">
+        <field name="res_model">res.partner</field>
+    </record>
+    -->
+</odoo>
+"#,
+        );
+        write(
+            &dir,
+            "views/v.xml",
+            r#"<odoo>
+    <record id="view_form" model="ir.ui.view">
+        <field name="model">account.move</field>
+        <field name="arch" type="xml">
+            <form>
+                <button name="%(action_wrapped)d" type="action"/>
+                <button name="%(action_commented)d" type="action"/>
+            </form>
+        </field>
+    </record>
+</odoo>
+"#,
+        );
+        let v = vocab(&["account_move_reversal", "res_partner"]);
+        let (edges, report) = extract_odoo_nav_edges_with_report(&dir, &v);
+        let shown: Vec<String> = edges
+            .iter()
+            .map(|e| format!("{} -> {} popup={}", e.source, e.target, e.popup))
+            .collect();
+        assert_eq!(shown, ["account_move -> account_move_reversal popup=true"]);
+        assert_eq!(
+            report.raw_act_window_refs, 1,
+            "the commented record is not declared"
+        );
+        cleanup(dir);
+    }
+
+    /// An attribute value that contains attribute-like text never answers for
+    /// another attribute, and a name matches only whole.
+    #[test]
+    fn attr_value_walks_attributes_outside_quoted_values() {
+        use crate::odoo_views::attr_value;
+        let tag = r#"<field string="Use name='alias' here" xname="no" name='partner_id'/"#;
+        assert_eq!(attr_value(tag, "name").as_deref(), Some("partner_id"));
+        assert_eq!(
+            attr_value(tag, "string").as_deref(),
+            Some("Use name='alias' here")
+        );
+        assert_eq!(attr_value(tag, "xname").as_deref(), Some("no"));
+        assert_eq!(attr_value(tag, "missing"), None);
+        assert_eq!(
+            attr_value(r#"<button name="%(go)d" type="action""#, "type").as_deref(),
+            Some("action")
+        );
+    }
+
+    /// Shape A: a code-side window action returned with `'target': 'new'` is
+    /// a popup too; without it, the edge navigates in place.
+    #[test]
+    fn act_window_return_with_target_new_is_a_popup() {
+        let dir = tempdir();
+        write(
+            &dir,
+            "models/m.py",
+            r"
+from odoo import models
+
+class AccountMove(models.Model):
+    _name = 'account.move'
+
+    def action_reverse(self):
+        return {'type': 'ir.actions.act_window', 'res_model': 'account.move.reversal', 'target': 'new'}
+
+    def action_lines(self):
+        return {'type': 'ir.actions.act_window', 'res_model': 'account.move.line'}
+",
+        );
+        let v = vocab(&["account_move_reversal", "account_move_line"]);
+        let edges = extract_odoo_nav_edges(&dir, &v);
+        let popup = |t: &str| edges.iter().find(|e| e.target == t).map(|e| e.popup);
+        assert_eq!(popup("account_move_reversal"), Some(true));
+        assert_eq!(popup("account_move_line"), Some(false));
         cleanup(dir);
     }
 

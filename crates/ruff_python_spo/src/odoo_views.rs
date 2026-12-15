@@ -325,12 +325,20 @@ fn xml_tokens(content: &str) -> Vec<XmlToken> {
 }
 
 /// The tag slice starting at `idx`, up to (excluding) its own `>` — wherever
-/// that is, newlines included. An unterminated tag runs to end-of-content.
+/// that is, newlines included. A `>` inside a quoted attribute value does not
+/// end the tag: Odoo views write conditions such as `invisible="amount > 0"`
+/// unescaped, which is valid XML. An unterminated tag runs to end-of-content.
 pub(crate) fn tag_slice(content: &str, idx: usize) -> &str {
-    match content[idx..].find('>') {
-        Some(rel) => &content[idx..idx + rel],
-        None => &content[idx..],
+    let mut quote: Option<u8> = None;
+    for (rel, b) in content.as_bytes()[idx..].iter().enumerate() {
+        match (quote, *b) {
+            (None, b'>') => return &content[idx..idx + rel],
+            (None, q @ (b'"' | b'\'')) => quote = Some(q),
+            (Some(q), c) if c == q => quote = None,
+            _ => {}
+        }
     }
+    &content[idx..]
 }
 
 /// Whether the character at `pos` terminates a tag NAME (whitespace, `/`,
@@ -345,7 +353,7 @@ pub(crate) fn tag_name_boundary(content: &str, pos: usize) -> bool {
 /// The simple text between a tag's `>` (at `tag_end`, i.e. the index OF the
 /// `>`) and the next `<`, trimmed — the `<field name="model">a.b</field>`
 /// value shape. `None` when the tag is unterminated or the text is empty.
-fn simple_text_after(content: &str, tag_end: usize) -> Option<String> {
+pub(crate) fn simple_text_after(content: &str, tag_end: usize) -> Option<String> {
     if content.as_bytes().get(tag_end) != Some(&b'>') {
         return None;
     }
@@ -355,12 +363,86 @@ fn simple_text_after(content: &str, tag_end: usize) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
-/// The value of `key="…"` inside a tag slice, if present.
+/// The value of attribute `key` inside a tag slice (`<name a="1" b='2'/>`),
+/// if present. Attributes are walked one by one, outside quoted values, so a
+/// value that contains attribute-like text (`string="use name='x'"`) never
+/// answers for `name`, and `key` matches a whole attribute name only. XML
+/// allows either quote, and Odoo views use both (`type='object'`).
 pub(crate) fn attr_value(tag: &str, key: &str) -> Option<String> {
-    let pat = format!("{key}=\"");
-    let start = tag.find(&pat)? + pat.len();
-    let end = tag[start..].find('"')? + start;
-    Some(tag[start..end].to_string())
+    let bytes = tag.as_bytes();
+    let mut i = 0;
+    // Skip the element name (`<button`) when the slice starts at the tag.
+    if bytes.first() == Some(&b'<') {
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+            i += 1;
+        }
+    }
+    loop {
+        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b'/') {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] == b'>' {
+            return None;
+        }
+        let name_start = i;
+        while i < bytes.len()
+            && !bytes[i].is_ascii_whitespace()
+            && !matches!(bytes[i], b'=' | b'>' | b'/')
+        {
+            i += 1;
+        }
+        let name = &tag[name_start..i];
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if bytes.get(i) != Some(&b'=') {
+            // An attribute without a value; nothing to read.
+            if i == name_start {
+                i += 1;
+            }
+            continue;
+        }
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let (value_start, value_end) = match bytes.get(i) {
+            Some(&quote @ (b'"' | b'\'')) => {
+                let start = i + 1;
+                let end = tag[start..]
+                    .find(quote as char)
+                    .map_or(bytes.len(), |r| start + r);
+                i = (end + 1).min(bytes.len());
+                (start, end)
+            }
+            _ => {
+                let start = i;
+                while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+                    i += 1;
+                }
+                (start, i)
+            }
+        };
+        if name == key {
+            return Some(tag[value_start..value_end].to_string());
+        }
+    }
+}
+
+/// Byte ranges of every `<!-- … -->` comment in `content`; an unterminated
+/// comment runs to the end. A tag starting inside one is not markup.
+pub(crate) fn comment_ranges(content: &str) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    let mut from = 0;
+    while let Some(rel) = content[from..].find("<!--") {
+        let open = from + rel;
+        let close = content[open + 4..]
+            .find("-->")
+            .map_or(content.len(), |r| open + 4 + r + 3);
+        ranges.push((open, close));
+        from = close;
+    }
+    ranges
 }
 
 /// Recursively collect every `*.xml` file under `dir` (sorted for
