@@ -434,6 +434,39 @@ fn scan_menuitems(
     edges
 }
 
+/// Whether an `<xpath expr="…" position="…">` locator inserts into a
+/// relational field's subview. What it inserts lands in the target itself for
+/// `inside` (the default when `position` is absent), else in the target's
+/// parent; the insertion is in a subview when that container path passes
+/// through a `field` step. `//field[@name='line_ids']` with `inside` does;
+/// with `after` it does not; `//field[@name='line_ids']/list` does either way.
+fn xpath_lands_in_field(expr: &str, position: Option<&str>) -> bool {
+    let mut steps: Vec<&str> = Vec::new();
+    let (mut depth, mut start) = (0usize, 0usize);
+    for (i, c) in expr.char_indices() {
+        match c {
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            '/' if depth == 0 => {
+                steps.push(&expr[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    steps.push(&expr[start..]);
+    let names: Vec<&str> = steps
+        .iter()
+        .map(|step| step.split('[').next().unwrap_or("").trim())
+        .filter(|name| !name.is_empty())
+        .collect();
+    let container = match position.unwrap_or("inside") {
+        "inside" => &names[..],
+        _ => &names[..names.len().saturating_sub(1)],
+    };
+    container.contains(&"field")
+}
+
 /// Shape C: every `<button name="%(X)d" type="action">` inside an
 /// `ir.ui.view` record of one file, joined against the addon-wide action map.
 /// The edge runs from the view's `<field name="model">` to the action's
@@ -465,6 +498,13 @@ fn scan_button_actions(
             locator: bool,
         },
         FieldClose,
+        /// An extension's `<xpath>` locator: whether what it inserts lands in
+        /// a relational field's subview, and whether it self-closes.
+        XpathOpen {
+            subview: bool,
+            self_closing: bool,
+        },
+        XpathClose,
         Button {
             action_ref: Option<String>,
         },
@@ -536,6 +576,25 @@ fn scan_button_actions(
     }
     for (idx, _) in content.match_indices("</field") {
         toks.push((idx, Tok::FieldClose));
+    }
+    for (idx, _) in content.match_indices("<xpath") {
+        if !tag_name_boundary(content, idx + "<xpath".len()) {
+            continue;
+        }
+        let tag = tag_slice(content, idx);
+        let position = attr_value(tag, "position");
+        let subview = attr_value(tag, "expr")
+            .is_some_and(|expr| xpath_lands_in_field(&expr, position.as_deref()));
+        toks.push((
+            idx,
+            Tok::XpathOpen {
+                subview,
+                self_closing: tag.trim_end().ends_with('/'),
+            },
+        ));
+    }
+    for (idx, _) in content.match_indices("</xpath") {
+        toks.push((idx, Tok::XpathClose));
     }
     for (idx, _) in content.match_indices("<button") {
         if !tag_name_boundary(content, idx + "<button".len()) {
@@ -613,7 +672,17 @@ fn scan_button_actions(
                     v.frames.push(!locator);
                 }
             }
-            Tok::FieldClose => {
+            Tok::XpathOpen {
+                subview,
+                self_closing,
+            } => {
+                if let Some(v) = view.as_mut()
+                    && !self_closing
+                {
+                    v.frames.push(subview);
+                }
+            }
+            Tok::FieldClose | Tok::XpathClose => {
                 if let Some(v) = view.as_mut() {
                     v.frames.pop();
                 }
@@ -987,7 +1056,7 @@ class MoveExt(models.Model):
                         type="action"/>
                 <field name="line_ids">
                     <list>
-                        <button name="%(action_move_line_list)d" type="action"/>
+                        <button name="%(action_partner_list)d" type="action"/>
                     </list>
                 </field>
                 <!-- <button name="%(action_move_line_list)d" type="action"/> -->
@@ -1002,6 +1071,14 @@ class MoveExt(models.Model):
             <field name="partner_id" position="after">
                 <button name="%(action_move_line_list)d" type="action"/>
             </field>
+            <xpath expr="//field[@name='line_ids']" position="inside">
+                <list>
+                    <button name="%(action_partner_list)d" type="action"/>
+                </list>
+            </xpath>
+            <xpath expr="//field[@name='partner_id']" position="after">
+                <button name="%(action_view_account_move_reversal)d" type="action"/>
+            </xpath>
         </field>
     </record>
     <record id="view_nested_model" model="ir.ui.view">
@@ -1016,12 +1093,31 @@ class MoveExt(models.Model):
 "#,
         );
         write(&dir, "wizard/actions.xml", XML_WINDOW_ACTIONS);
-        let v = vocab(&["account_move_reversal", "account_move_line"]);
+        write(
+            &dir,
+            "views/partner_actions.xml",
+            r#"<odoo>
+    <record id="action_partner_list" model="ir.actions.act_window">
+        <field name="res_model">res.partner</field>
+    </record>
+</odoo>
+"#,
+        );
+        let v = vocab(&["account_move_reversal", "account_move_line", "res_partner"]);
         let (edges, report) = extract_odoo_nav_edges_with_report(&dir, &v);
         let shown: Vec<String> = edges
             .iter()
             .map(|e| format!("{} -> {} [{}]", e.source, e.target, e.via))
             .collect();
+        // Both comodel buttons (the direct `line_ids` subview and the one an
+        // XPath inserts inside `line_ids`) open the partner list; neither is
+        // an account.move click path, so no edge reaches res_partner.
+        assert!(
+            !shown
+                .iter()
+                .any(|e| e.ends_with("res_partner [button_action]")),
+            "{shown:?}"
+        );
         assert_eq!(
             shown,
             [
@@ -1029,12 +1125,12 @@ class MoveExt(models.Model):
                 "account_move -> account_move_reversal [button_action]",
             ],
         );
-        // The model-after-arch button, the comodel subview's button, the
-        // locator's button and the nested-model view's button count; the
-        // commented-out one does not. The `account_move -> account_move_line`
-        // edge comes from the extension view's `position="after"` locator,
-        // which sits on account.move; the comodel subview's button adds none.
-        assert_eq!(report.raw_button_action_refs, 4);
+        // Counted: the model-after-arch button, the comodel subview's button,
+        // the field locator's button, the two XPath buttons and the
+        // nested-model view's button. Not counted: the commented-out one.
+        // The `account_move -> account_move_line` edge comes from the
+        // `position="after"` field locator, which sits on account.move.
+        assert_eq!(report.raw_button_action_refs, 6);
         cleanup(dir);
     }
 
