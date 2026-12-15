@@ -447,7 +447,8 @@ fn scan_menuitems(
 /// record, whether it is declared before or after the arch; a `model` field
 /// nested inside the arch never counts. Buttons are therefore resolved when the
 /// record closes. A button inside a relational field's subview belongs to the
-/// comodel: it counts in the denominator but yields no edge.
+/// comodel: it counts in the denominator but yields no edge. A `<field>` with a
+/// `position` other than `inside` is an extension's locator, not a subview.
 fn scan_button_actions(
     content: &str,
     file: &str,
@@ -461,6 +462,7 @@ fn scan_button_actions(
         FieldOpen {
             model_text: Option<String>,
             self_closing: bool,
+            locator: bool,
         },
         FieldClose,
         Button {
@@ -468,13 +470,13 @@ fn scan_button_actions(
         },
     }
 
-    /// The view record being scanned: its model once read, the `<field>`
-    /// nesting depth (0 = a direct child of the record, 1 = inside the arch),
-    /// and the action references of its own buttons, resolved when the record
-    /// closes.
+    /// The view record being scanned: its model once read, its open `<field>`
+    /// frames (empty = a direct child of the record; each frame records
+    /// whether it opens a subview), and the action references of its own
+    /// buttons, resolved when the record closes.
     struct View {
         model: Option<String>,
-        depth: usize,
+        frames: Vec<bool>,
         buttons: Vec<Option<String>>,
     }
 
@@ -513,6 +515,11 @@ fn scan_button_actions(
         }
         let tag = tag_slice(content, idx);
         let self_closing = tag.trim_end().ends_with('/');
+        // An extension view's shorthand locator (`<field name="amount"
+        // position="after">`) places its children beside the named field on
+        // the same model; only `position="inside"` (or no position) opens the
+        // field's comodel subview, as in the region arm.
+        let locator = attr_value(tag, "position").is_some_and(|p| p != "inside");
         let model_text = if !self_closing && attr_value(tag, "name").as_deref() == Some("model") {
             simple_text_after(content, idx + tag.len())
         } else {
@@ -523,6 +530,7 @@ fn scan_button_actions(
             Tok::FieldOpen {
                 model_text,
                 self_closing,
+                locator,
             },
         ));
     }
@@ -582,7 +590,7 @@ fn scan_button_actions(
                 if matches!(tok, Tok::ViewOpen) {
                     view = Some(View {
                         model: None,
-                        depth: 0,
+                        frames: Vec::new(),
                         buttons: Vec::new(),
                     });
                 }
@@ -590,23 +598,24 @@ fn scan_button_actions(
             Tok::FieldOpen {
                 model_text,
                 self_closing,
+                locator,
             } => {
                 let Some(v) = view.as_mut() else {
                     continue;
                 };
-                if v.depth == 0
+                if v.frames.is_empty()
                     && v.model.is_none()
                     && let Some(text) = model_text
                 {
                     v.model = Some(normalize_model(&text));
                 }
                 if !self_closing {
-                    v.depth += 1;
+                    v.frames.push(!locator);
                 }
             }
             Tok::FieldClose => {
                 if let Some(v) = view.as_mut() {
-                    v.depth = v.depth.saturating_sub(1);
+                    v.frames.pop();
                 }
             }
             Tok::Button { action_ref } => {
@@ -617,7 +626,8 @@ fn scan_button_actions(
                     // belongs to the comodel, whose screen this scan does not
                     // know: it counts, but yields no edge from this view's
                     // model. This mirrors the region arm's comodel rule.
-                    if v.depth <= 1 {
+                    // The arch itself is the first subview frame.
+                    if v.frames.iter().filter(|&&opens| opens).count() <= 1 {
                         v.buttons.push(action_ref);
                     }
                 }
@@ -961,7 +971,8 @@ class MoveExt(models.Model):
     /// the arch it still names the source, while a `model` field nested inside
     /// the arch never does. A commented-out button is neither an edge nor
     /// counted, a `>` inside a quoted attribute does not end the tag, and a
-    /// button in a relational field's subview yields no edge from the parent.
+    /// button in a relational field's subview yields no edge from the parent,
+    /// while one placed by an extension's `position="after"` locator does.
     #[test]
     fn button_source_is_the_records_own_model_and_comments_are_skipped() {
         let dir = tempdir();
@@ -984,6 +995,15 @@ class MoveExt(models.Model):
         </field>
         <field name="model">account.move</field>
     </record>
+    <record id="view_ext_locator" model="ir.ui.view">
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="view_after"/>
+        <field name="arch" type="xml">
+            <field name="partner_id" position="after">
+                <button name="%(action_move_line_list)d" type="action"/>
+            </field>
+        </field>
+    </record>
     <record id="view_nested_model" model="ir.ui.view">
         <field name="arch" type="xml">
             <form>
@@ -1004,13 +1024,17 @@ class MoveExt(models.Model):
             .collect();
         assert_eq!(
             shown,
-            ["account_move -> account_move_reversal [button_action]"],
+            [
+                "account_move -> account_move_line [button_action]",
+                "account_move -> account_move_reversal [button_action]",
+            ],
         );
-        // The model-after-arch button, the comodel subview's button and the
-        // nested-model view's button count; the commented-out one does not.
-        // The comodel button yields no `account_move -> account_move_line`
-        // edge.
-        assert_eq!(report.raw_button_action_refs, 3);
+        // The model-after-arch button, the comodel subview's button, the
+        // locator's button and the nested-model view's button count; the
+        // commented-out one does not. The `account_move -> account_move_line`
+        // edge comes from the extension view's `position="after"` locator,
+        // which sits on account.move; the comodel subview's button adds none.
+        assert_eq!(report.raw_button_action_refs, 4);
         cleanup(dir);
     }
 
