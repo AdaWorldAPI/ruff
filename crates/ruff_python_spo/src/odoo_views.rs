@@ -325,12 +325,20 @@ fn xml_tokens(content: &str) -> Vec<XmlToken> {
 }
 
 /// The tag slice starting at `idx`, up to (excluding) its own `>` — wherever
-/// that is, newlines included. An unterminated tag runs to end-of-content.
+/// that is, newlines included. A `>` inside a quoted attribute value does not
+/// end the tag: Odoo views write conditions such as `invisible="amount > 0"`
+/// unescaped, which is valid XML. An unterminated tag runs to end-of-content.
 pub(crate) fn tag_slice(content: &str, idx: usize) -> &str {
-    match content[idx..].find('>') {
-        Some(rel) => &content[idx..idx + rel],
-        None => &content[idx..],
+    let mut quote: Option<u8> = None;
+    for (rel, b) in content.as_bytes()[idx..].iter().enumerate() {
+        match (quote, *b) {
+            (None, b'>') => return &content[idx..idx + rel],
+            (None, q @ (b'"' | b'\'')) => quote = Some(q),
+            (Some(q), c) if c == q => quote = None,
+            _ => {}
+        }
     }
+    &content[idx..]
 }
 
 /// Whether the character at `pos` terminates a tag NAME (whitespace, `/`,

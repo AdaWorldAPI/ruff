@@ -951,7 +951,7 @@ class MoveExt(models.Model):
     /// Shape C reads the record's own `model` field wherever it sits: after
     /// the arch it still names the source, while a `model` field nested inside
     /// the arch never does. A commented-out button is neither an edge nor
-    /// counted.
+    /// counted, and a `>` inside a quoted attribute does not end the tag.
     #[test]
     fn button_source_is_the_records_own_model_and_comments_are_skipped() {
         let dir = tempdir();
@@ -962,7 +962,8 @@ class MoveExt(models.Model):
     <record id="view_after" model="ir.ui.view">
         <field name="arch" type="xml">
             <form>
-                <button name="%(action_view_account_move_reversal)d" type="action"/>
+                <button invisible="amount > 0" name="%(action_view_account_move_reversal)d"
+                        type="action"/>
                 <!-- <button name="%(action_move_line_list)d" type="action"/> -->
             </form>
         </field>
