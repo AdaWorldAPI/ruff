@@ -446,7 +446,8 @@ fn scan_menuitems(
 /// button. The record's model is its own `model` field, a direct child of the
 /// record, whether it is declared before or after the arch; a `model` field
 /// nested inside the arch never counts. Buttons are therefore resolved when the
-/// record closes.
+/// record closes. A button inside a relational field's subview belongs to the
+/// comodel: it counts in the denominator but yields no edge.
 fn scan_button_actions(
     content: &str,
     file: &str,
@@ -468,8 +469,9 @@ fn scan_button_actions(
     }
 
     /// The view record being scanned: its model once read, the `<field>`
-    /// nesting depth (0 = a direct child of the record), and the action
-    /// references of its buttons, resolved when the record closes.
+    /// nesting depth (0 = a direct child of the record, 1 = inside the arch),
+    /// and the action references of its own buttons, resolved when the record
+    /// closes.
     struct View {
         model: Option<String>,
         depth: usize,
@@ -610,7 +612,14 @@ fn scan_button_actions(
             Tok::Button { action_ref } => {
                 if let Some(v) = view.as_mut() {
                     buttons += 1;
-                    v.buttons.push(action_ref);
+                    // A button nested in a relational field's subview
+                    // (`<field name="line_ids"><list><button …/></list></field>`)
+                    // belongs to the comodel, whose screen this scan does not
+                    // know: it counts, but yields no edge from this view's
+                    // model. This mirrors the region arm's comodel rule.
+                    if v.depth <= 1 {
+                        v.buttons.push(action_ref);
+                    }
                 }
             }
         }
@@ -951,7 +960,8 @@ class MoveExt(models.Model):
     /// Shape C reads the record's own `model` field wherever it sits: after
     /// the arch it still names the source, while a `model` field nested inside
     /// the arch never does. A commented-out button is neither an edge nor
-    /// counted, and a `>` inside a quoted attribute does not end the tag.
+    /// counted, a `>` inside a quoted attribute does not end the tag, and a
+    /// button in a relational field's subview yields no edge from the parent.
     #[test]
     fn button_source_is_the_records_own_model_and_comments_are_skipped() {
         let dir = tempdir();
@@ -964,6 +974,11 @@ class MoveExt(models.Model):
             <form>
                 <button invisible="amount > 0" name="%(action_view_account_move_reversal)d"
                         type="action"/>
+                <field name="line_ids">
+                    <list>
+                        <button name="%(action_move_line_list)d" type="action"/>
+                    </list>
+                </field>
                 <!-- <button name="%(action_move_line_list)d" type="action"/> -->
             </form>
         </field>
@@ -991,9 +1006,11 @@ class MoveExt(models.Model):
             shown,
             ["account_move -> account_move_reversal [button_action]"],
         );
-        // The model-after-arch button and the nested-model view's button
-        // count; the commented-out one does not.
-        assert_eq!(report.raw_button_action_refs, 2);
+        // The model-after-arch button, the comodel subview's button and the
+        // nested-model view's button count; the commented-out one does not.
+        // The comodel button yields no `account_move -> account_move_line`
+        // edge.
+        assert_eq!(report.raw_button_action_refs, 3);
         cleanup(dir);
     }
 
