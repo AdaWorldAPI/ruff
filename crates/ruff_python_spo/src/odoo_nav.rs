@@ -85,7 +85,9 @@ use ruff_spo_triplet::{Predicate, Provenance, Triple};
 
 use crate::expr_str;
 use crate::navigation::NavVocab;
-use crate::odoo_views::{attr_value, simple_text_after, tag_name_boundary, tag_slice};
+use crate::odoo_views::{
+    attr_value, comment_ranges, simple_text_after, tag_name_boundary, tag_slice,
+};
 
 /// One Odoo navigation edge: `source` screen navigates to `target` screen.
 ///
@@ -371,36 +373,86 @@ fn find_action<'a>(actions: &'a [ActWindow], reference: &str) -> Option<&'a ActW
 /// map. Cross-file by design: real addons declare actions in per-model view
 /// files and reference them from a central menu file or a form button.
 fn collect_act_window_records(content: &str, actions: &mut Vec<ActWindow>) {
+    // Full-text and position-ordered, like the button scan: a record header
+    // or a field can wrap across lines, and a commented-out record is not a
+    // declaration.
+    enum Tok {
+        ActionOpen(String),
+        OtherRecordOpen,
+        RecordClose,
+        Field {
+            name: Option<String>,
+            text: Option<String>,
+        },
+    }
+    let comments = comment_ranges(content);
+    let mut toks: Vec<(usize, Tok)> = Vec::new();
+    for (idx, _) in content.match_indices("<record") {
+        if !tag_name_boundary(content, idx + "<record".len()) {
+            continue;
+        }
+        let tag = tag_slice(content, idx);
+        let tok = match attr_value(tag, "id") {
+            Some(id) if attr_value(tag, "model").as_deref() == Some("ir.actions.act_window") => {
+                Tok::ActionOpen(id)
+            }
+            _ => Tok::OtherRecordOpen,
+        };
+        toks.push((idx, tok));
+    }
+    for (idx, _) in content.match_indices("</record") {
+        if tag_name_boundary(content, idx + "</record".len()) {
+            toks.push((idx, Tok::RecordClose));
+        }
+    }
+    for (idx, _) in content.match_indices("<field") {
+        if !tag_name_boundary(content, idx + "<field".len()) {
+            continue;
+        }
+        let tag = tag_slice(content, idx);
+        let text = if tag.trim_end().ends_with('/') {
+            None
+        } else {
+            simple_text_after(content, idx + tag.len())
+        };
+        toks.push((
+            idx,
+            Tok::Field {
+                name: attr_value(tag, "name"),
+                text,
+            },
+        ));
+    }
+    toks.retain(|(idx, _)| !comments.iter().any(|&(a, b)| a <= *idx && *idx < b));
+    toks.sort_by_key(|(idx, _)| *idx);
+
     let mut in_record: Option<usize> = None; // index into `actions`
-    for line in content.lines() {
-        let t = line.trim();
-        if t.starts_with("<record")
-            && t.contains("model=\"ir.actions.act_window\"")
-            && let Some(id) = attr_value(t, "id")
-        {
-            actions.push(ActWindow {
-                id,
-                res_model: None,
-                new_window: false,
-            });
-            in_record = Some(actions.len() - 1);
-        } else if t.starts_with("<record") {
-            // A different record kind closes any open act_window context.
-            in_record = None;
-        } else if t.starts_with("</record>") {
-            in_record = None;
-        } else if let Some(idx) = in_record
-            && t.starts_with("<field")
-            && attr_value(t, "name").as_deref() == Some("res_model")
-            && let Some(model) = tag_text(t)
-        {
-            actions[idx].res_model = Some(normalize_model(&model));
-        } else if let Some(idx) = in_record
-            && t.starts_with("<field")
-            && attr_value(t, "name").as_deref() == Some("target")
-            && tag_text(t).as_deref() == Some("new")
-        {
-            actions[idx].new_window = true;
+    for (_, tok) in toks {
+        match tok {
+            Tok::ActionOpen(id) => {
+                actions.push(ActWindow {
+                    id,
+                    res_model: None,
+                    new_window: false,
+                });
+                in_record = Some(actions.len() - 1);
+            }
+            // A different record kind, or a close, ends the action context.
+            Tok::OtherRecordOpen | Tok::RecordClose => in_record = None,
+            Tok::Field { name, text } => {
+                let Some(idx) = in_record else {
+                    continue;
+                };
+                match (name.as_deref(), text) {
+                    (Some("res_model"), Some(model)) => {
+                        actions[idx].res_model = Some(normalize_model(&model));
+                    }
+                    (Some("target"), Some(target)) if target == "new" => {
+                        actions[idx].new_window = true;
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 }
@@ -499,17 +551,8 @@ fn scan_button_actions(
         buttons: Vec<Option<String>>,
     }
 
-    // Byte ranges of every XML comment; a tag starting inside one is skipped.
-    let mut comments: Vec<(usize, usize)> = Vec::new();
-    let mut from = 0;
-    while let Some(rel) = content[from..].find("<!--") {
-        let open = from + rel;
-        let close = content[open + 4..]
-            .find("-->")
-            .map_or(content.len(), |r| open + 4 + r + 3);
-        comments.push((open, close));
-        from = close;
-    }
+    // A tag starting inside an XML comment is skipped.
+    let comments = comment_ranges(content);
     let commented = |idx: usize| comments.iter().any(|&(a, b)| a <= idx && idx < b);
 
     let mut toks: Vec<(usize, Tok)> = Vec::new();
@@ -664,14 +707,6 @@ fn scan_button_actions(
         flush(done, &mut edges);
     }
     (edges, buttons)
-}
-
-/// The text content of a one-line `<tag …>text</tag>` element, if present.
-fn tag_text(line: &str) -> Option<String> {
-    let start = line.find('>')? + 1;
-    let end = line[start..].find('<')? + start;
-    let text = line[start..end].trim();
-    (!text.is_empty()).then(|| text.to_string())
 }
 
 /// Recursively collect every `*.py` and `*.xml` file under `dir` (sorted for
@@ -1097,6 +1132,82 @@ class MoveExt(models.Model):
         // commented-out button and the `position="replace"` spec.
         assert_eq!(report.raw_button_action_refs, 9);
         cleanup(dir);
+    }
+
+    /// Window actions are read full-text, like buttons: a wrapped,
+    /// single-quoted record whose `target` text sits on its own line still
+    /// opens a popup, and a commented-out record declares nothing.
+    #[test]
+    fn action_records_are_read_full_text_and_comments_declare_nothing() {
+        let dir = tempdir();
+        write(
+            &dir,
+            "wizard/actions.xml",
+            r#"<odoo>
+    <record id='action_wrapped'
+            model='ir.actions.act_window'>
+        <field name="res_model">
+            account.move.reversal
+        </field>
+        <field name="target">
+            new
+        </field>
+    </record>
+    <!--
+    <record id="action_commented" model="ir.actions.act_window">
+        <field name="res_model">res.partner</field>
+    </record>
+    -->
+</odoo>
+"#,
+        );
+        write(
+            &dir,
+            "views/v.xml",
+            r#"<odoo>
+    <record id="view_form" model="ir.ui.view">
+        <field name="model">account.move</field>
+        <field name="arch" type="xml">
+            <form>
+                <button name="%(action_wrapped)d" type="action"/>
+                <button name="%(action_commented)d" type="action"/>
+            </form>
+        </field>
+    </record>
+</odoo>
+"#,
+        );
+        let v = vocab(&["account_move_reversal", "res_partner"]);
+        let (edges, report) = extract_odoo_nav_edges_with_report(&dir, &v);
+        let shown: Vec<String> = edges
+            .iter()
+            .map(|e| format!("{} -> {} popup={}", e.source, e.target, e.popup))
+            .collect();
+        assert_eq!(shown, ["account_move -> account_move_reversal popup=true"]);
+        assert_eq!(
+            report.raw_act_window_refs, 1,
+            "the commented record is not declared"
+        );
+        cleanup(dir);
+    }
+
+    /// An attribute value that contains attribute-like text never answers for
+    /// another attribute, and a name matches only whole.
+    #[test]
+    fn attr_value_walks_attributes_outside_quoted_values() {
+        use crate::odoo_views::attr_value;
+        let tag = r#"<field string="Use name='alias' here" xname="no" name='partner_id'/"#;
+        assert_eq!(attr_value(tag, "name").as_deref(), Some("partner_id"));
+        assert_eq!(
+            attr_value(tag, "string").as_deref(),
+            Some("Use name='alias' here")
+        );
+        assert_eq!(attr_value(tag, "xname").as_deref(), Some("no"));
+        assert_eq!(attr_value(tag, "missing"), None);
+        assert_eq!(
+            attr_value(r#"<button name="%(go)d" type="action""#, "type").as_deref(),
+            Some("action")
+        );
     }
 
     /// Shape A: a code-side window action returned with `'target': 'new'` is
