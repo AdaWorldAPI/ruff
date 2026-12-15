@@ -526,7 +526,9 @@ fn scan_button_actions(
         toks.push((idx, tok));
     }
     for (idx, _) in content.match_indices("</record") {
-        toks.push((idx, Tok::RecordClose));
+        if tag_name_boundary(content, idx + "</record".len()) {
+            toks.push((idx, Tok::RecordClose));
+        }
     }
     for (idx, _) in content.match_indices("<field") {
         if !tag_name_boundary(content, idx + "<field".len()) {
@@ -550,8 +552,11 @@ fn scan_button_actions(
             },
         ));
     }
+    // `</fieldset>` shares the prefix; only a real `</field>` closes a frame.
     for (idx, _) in content.match_indices("</field") {
-        toks.push((idx, Tok::FieldClose));
+        if tag_name_boundary(content, idx + "</field".len()) {
+            toks.push((idx, Tok::FieldClose));
+        }
     }
     for (idx, _) in content.match_indices("<button") {
         if !tag_name_boundary(content, idx + "<button".len()) {
@@ -1010,6 +1015,10 @@ class MoveExt(models.Model):
                     <list>
                         <button name="%(action_partner_list)d" type="action"/>
                     </list>
+                    <form>
+                        <fieldset></fieldset>
+                        <button name="%(action_partner_list)d" type="action"/>
+                    </form>
                 </field>
                 <!-- <button name="%(action_move_line_list)d" type="action"/> -->
             </form>
@@ -1076,11 +1085,11 @@ class MoveExt(models.Model):
             shown,
             ["account_move -> account_move_reversal [button_action]"],
         );
-        // Counted: the model-after-arch button, the comodel subview's button,
-        // the extension's four buttons (field locator, two XPaths, group
+        // Counted: the model-after-arch button, the comodel subviews' two
+        // buttons (one after a `<fieldset>`), the extension's four buttons (field locator, two XPaths, group
         // shorthand) and the nested-model view's button. Not counted: the
         // commented-out button and the `position="replace"` spec.
-        assert_eq!(report.raw_button_action_refs, 7);
+        assert_eq!(report.raw_button_action_refs, 8);
         cleanup(dir);
     }
 
