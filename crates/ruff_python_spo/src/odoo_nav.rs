@@ -1011,6 +1011,7 @@ class MoveExt(models.Model):
             <form>
                 <button invisible="amount > 0" name="%(action_view_account_move_reversal)d"
                         type="action"/>
+                <button name='%(action_move_line_list)d' type='action'/>
                 <field name="line_ids">
                     <list>
                         <button name="%(action_partner_list)d" type="action"/>
@@ -1083,13 +1084,18 @@ class MoveExt(models.Model):
         );
         assert_eq!(
             shown,
-            ["account_move -> account_move_reversal [button_action]"],
+            [
+                "account_move -> account_move_line [button_action]",
+                "account_move -> account_move_reversal [button_action]",
+            ],
+            "the single-quoted button joins like the double-quoted one"
         );
-        // Counted: the model-after-arch button, the comodel subviews' two
+        // Counted: the model-after-arch buttons (one single-quoted), the
+        // comodel subviews' two
         // buttons (one after a `<fieldset>`), the extension's four buttons (field locator, two XPaths, group
         // shorthand) and the nested-model view's button. Not counted: the
         // commented-out button and the `position="replace"` spec.
-        assert_eq!(report.raw_button_action_refs, 8);
+        assert_eq!(report.raw_button_action_refs, 9);
         cleanup(dir);
     }
 

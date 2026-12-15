@@ -363,12 +363,20 @@ pub(crate) fn simple_text_after(content: &str, tag_end: usize) -> Option<String>
     (!text.is_empty()).then(|| text.to_string())
 }
 
-/// The value of `key="…"` inside a tag slice, if present.
+/// The value of `key="…"` or `key='…'` inside a tag slice, if present. XML
+/// allows either quote, and Odoo views use both (`type='object'`); the
+/// earlier of the two spellings in the tag wins.
 pub(crate) fn attr_value(tag: &str, key: &str) -> Option<String> {
-    let pat = format!("{key}=\"");
-    let start = tag.find(&pat)? + pat.len();
-    let end = tag[start..].find('"')? + start;
-    Some(tag[start..end].to_string())
+    ['"', '\'']
+        .into_iter()
+        .filter_map(|quote| {
+            let pat = format!("{key}={quote}");
+            let start = tag.find(&pat)? + pat.len();
+            let end = tag[start..].find(quote)? + start;
+            Some((start, &tag[start..end]))
+        })
+        .min_by_key(|(start, _)| *start)
+        .map(|(_, value)| value.to_string())
 }
 
 /// Recursively collect every `*.xml` file under `dir` (sorted for
