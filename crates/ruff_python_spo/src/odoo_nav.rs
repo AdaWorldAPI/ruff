@@ -441,9 +441,12 @@ fn scan_menuitems(
 ///
 /// Returns the edges and the number of action buttons seen inside view
 /// records (the denominator, edge or not). The scan is full-text and
-/// position-ordered: a button's attributes routinely wrap across lines. A
-/// `model` field inside the arch never replaces the record's own model,
-/// because the record's model field precedes its arch.
+/// position-ordered: a button's attributes routinely wrap across lines.
+/// Markup inside `<!-- … -->` is skipped, because Odoo renders no commented-out
+/// button. The record's model is its own `model` field, a direct child of the
+/// record, whether it is declared before or after the arch; a `model` field
+/// nested inside the arch never counts. Buttons are therefore resolved when the
+/// record closes.
 fn scan_button_actions(
     content: &str,
     file: &str,
@@ -454,9 +457,38 @@ fn scan_button_actions(
         ViewOpen,
         OtherRecordOpen,
         RecordClose,
-        Model(String),
-        Button { action_ref: Option<String> },
+        FieldOpen {
+            model_text: Option<String>,
+            self_closing: bool,
+        },
+        FieldClose,
+        Button {
+            action_ref: Option<String>,
+        },
     }
+
+    /// The view record being scanned: its model once read, the `<field>`
+    /// nesting depth (0 = a direct child of the record), and the action
+    /// references of its buttons, resolved when the record closes.
+    struct View {
+        model: Option<String>,
+        depth: usize,
+        buttons: Vec<Option<String>>,
+    }
+
+    // Byte ranges of every XML comment; a tag starting inside one is skipped.
+    let mut comments: Vec<(usize, usize)> = Vec::new();
+    let mut from = 0;
+    while let Some(rel) = content[from..].find("<!--") {
+        let open = from + rel;
+        let close = content[open + 4..]
+            .find("-->")
+            .map_or(content.len(), |r| open + 4 + r + 3);
+        comments.push((open, close));
+        from = close;
+    }
+    let commented = |idx: usize| comments.iter().any(|&(a, b)| a <= idx && idx < b);
+
     let mut toks: Vec<(usize, Tok)> = Vec::new();
     for (idx, _) in content.match_indices("<record") {
         if !tag_name_boundary(content, idx + "<record".len()) {
@@ -478,11 +510,22 @@ fn scan_button_actions(
             continue;
         }
         let tag = tag_slice(content, idx);
-        if attr_value(tag, "name").as_deref() == Some("model")
-            && let Some(text) = simple_text_after(content, idx + tag.len())
-        {
-            toks.push((idx, Tok::Model(text)));
-        }
+        let self_closing = tag.trim_end().ends_with('/');
+        let model_text = if !self_closing && attr_value(tag, "name").as_deref() == Some("model") {
+            simple_text_after(content, idx + tag.len())
+        } else {
+            None
+        };
+        toks.push((
+            idx,
+            Tok::FieldOpen {
+                model_text,
+                self_closing,
+            },
+        ));
+    }
+    for (idx, _) in content.match_indices("</field") {
+        toks.push((idx, Tok::FieldClose));
     }
     for (idx, _) in content.match_indices("<button") {
         if !tag_name_boundary(content, idx + "<button".len()) {
@@ -501,46 +544,79 @@ fn scan_button_actions(
         });
         toks.push((idx, Tok::Button { action_ref }));
     }
+    toks.retain(|(idx, _)| !commented(*idx));
     toks.sort_by_key(|(idx, _)| *idx);
 
     let mut edges = Vec::new();
     let mut buttons = 0usize;
-    // `Some(model)` inside a view record; the inner option is its model once
-    // read.
-    let mut view: Option<Option<String>> = None;
+    let flush = |view: View, edges: &mut Vec<OdooNavEdge>| {
+        for action_ref in view.buttons {
+            if let Some(source) = &view.model
+                && let Some(action_ref) = action_ref
+                && let Some(ActWindow {
+                    res_model: Some(target),
+                    new_window,
+                    ..
+                }) = find_action(actions, &action_ref)
+                && known_screen(target, vocab)
+            {
+                edges.push(OdooNavEdge {
+                    source: source.clone(),
+                    target: target.clone(),
+                    file: file.to_string(),
+                    via: "button_action".to_string(),
+                    popup: *new_window,
+                });
+            }
+        }
+    };
+    let mut view: Option<View> = None;
     for (_, tok) in toks {
         match tok {
-            Tok::ViewOpen => view = Some(None),
-            Tok::OtherRecordOpen | Tok::RecordClose => view = None,
-            Tok::Model(text) => {
-                if let Some(model @ None) = view.as_mut() {
-                    *model = Some(normalize_model(&text));
+            Tok::ViewOpen | Tok::OtherRecordOpen | Tok::RecordClose => {
+                if let Some(done) = view.take() {
+                    flush(done, &mut edges);
                 }
-            }
-            Tok::Button { action_ref } => {
-                let Some(model) = view.as_ref() else {
-                    continue;
-                };
-                buttons += 1;
-                if let Some(source) = model
-                    && let Some(action_ref) = action_ref
-                    && let Some(ActWindow {
-                        res_model: Some(target),
-                        new_window,
-                        ..
-                    }) = find_action(actions, &action_ref)
-                    && known_screen(target, vocab)
-                {
-                    edges.push(OdooNavEdge {
-                        source: source.clone(),
-                        target: target.clone(),
-                        file: file.to_string(),
-                        via: "button_action".to_string(),
-                        popup: *new_window,
+                if matches!(tok, Tok::ViewOpen) {
+                    view = Some(View {
+                        model: None,
+                        depth: 0,
+                        buttons: Vec::new(),
                     });
                 }
             }
+            Tok::FieldOpen {
+                model_text,
+                self_closing,
+            } => {
+                let Some(v) = view.as_mut() else {
+                    continue;
+                };
+                if v.depth == 0
+                    && v.model.is_none()
+                    && let Some(text) = model_text
+                {
+                    v.model = Some(normalize_model(&text));
+                }
+                if !self_closing {
+                    v.depth += 1;
+                }
+            }
+            Tok::FieldClose => {
+                if let Some(v) = view.as_mut() {
+                    v.depth = v.depth.saturating_sub(1);
+                }
+            }
+            Tok::Button { action_ref } => {
+                if let Some(v) = view.as_mut() {
+                    buttons += 1;
+                    v.buttons.push(action_ref);
+                }
+            }
         }
+    }
+    if let Some(done) = view.take() {
+        flush(done, &mut edges);
     }
     (edges, buttons)
 }
@@ -869,6 +945,54 @@ class MoveExt(models.Model):
         // record do not. The extension view has no model field, so its button
         // counts without an edge; so do the undeclared and the server action.
         assert_eq!(report.raw_button_action_refs, 5);
+        cleanup(dir);
+    }
+
+    /// Shape C reads the record's own `model` field wherever it sits: after
+    /// the arch it still names the source, while a `model` field nested inside
+    /// the arch never does. A commented-out button is neither an edge nor
+    /// counted.
+    #[test]
+    fn button_source_is_the_records_own_model_and_comments_are_skipped() {
+        let dir = tempdir();
+        write(
+            &dir,
+            "views/v.xml",
+            r#"<odoo>
+    <record id="view_after" model="ir.ui.view">
+        <field name="arch" type="xml">
+            <form>
+                <button name="%(action_view_account_move_reversal)d" type="action"/>
+                <!-- <button name="%(action_move_line_list)d" type="action"/> -->
+            </form>
+        </field>
+        <field name="model">account.move</field>
+    </record>
+    <record id="view_nested_model" model="ir.ui.view">
+        <field name="arch" type="xml">
+            <form>
+                <field name="model">res.partner</field>
+                <button name="%(action_move_line_list)d" type="action"/>
+            </form>
+        </field>
+    </record>
+</odoo>
+"#,
+        );
+        write(&dir, "wizard/actions.xml", XML_WINDOW_ACTIONS);
+        let v = vocab(&["account_move_reversal", "account_move_line"]);
+        let (edges, report) = extract_odoo_nav_edges_with_report(&dir, &v);
+        let shown: Vec<String> = edges
+            .iter()
+            .map(|e| format!("{} -> {} [{}]", e.source, e.target, e.via))
+            .collect();
+        assert_eq!(
+            shown,
+            ["account_move -> account_move_reversal [button_action]"],
+        );
+        // The model-after-arch button and the nested-model view's button
+        // count; the commented-out one does not.
+        assert_eq!(report.raw_button_action_refs, 2);
         cleanup(dir);
     }
 
