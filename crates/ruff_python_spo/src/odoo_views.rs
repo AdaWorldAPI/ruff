@@ -345,7 +345,7 @@ pub(crate) fn tag_name_boundary(content: &str, pos: usize) -> bool {
 /// The simple text between a tag's `>` (at `tag_end`, i.e. the index OF the
 /// `>`) and the next `<`, trimmed — the `<field name="model">a.b</field>`
 /// value shape. `None` when the tag is unterminated or the text is empty.
-fn simple_text_after(content: &str, tag_end: usize) -> Option<String> {
+pub(crate) fn simple_text_after(content: &str, tag_end: usize) -> Option<String> {
     if content.as_bytes().get(tag_end) != Some(&b'>') {
         return None;
     }
