@@ -67,6 +67,11 @@
 //! - **Buttons on a view with no `model` field** — an extension view that
 //!   only inherits its model from `inherit_id` names no source screen here;
 //!   its buttons still count in the denominator.
+//! - **Buttons inserted through an extension's locator** (a `<field>` with a
+//!   `position`, or an `<xpath>`) — where they land depends on the parent
+//!   view's arch, the `inherit_id` join this arm does not resolve; they count,
+//!   without an edge. A `<button>` carrying `position` is an inheritance spec,
+//!   not a control, and is not counted.
 //! - **`ir.actions.server` / client actions / URL actions** — different
 //!   action families with different semantics; adding them is a deliberate
 //!   vocabulary extension, not a default.
@@ -434,39 +439,6 @@ fn scan_menuitems(
     edges
 }
 
-/// Whether an `<xpath expr="…" position="…">` locator inserts into a
-/// relational field's subview. What it inserts lands in the target itself for
-/// `inside` (the default when `position` is absent), else in the target's
-/// parent; the insertion is in a subview when that container path passes
-/// through a `field` step. `//field[@name='line_ids']` with `inside` does;
-/// with `after` it does not; `//field[@name='line_ids']/list` does either way.
-fn xpath_lands_in_field(expr: &str, position: Option<&str>) -> bool {
-    let mut steps: Vec<&str> = Vec::new();
-    let (mut depth, mut start) = (0usize, 0usize);
-    for (i, c) in expr.char_indices() {
-        match c {
-            '[' => depth += 1,
-            ']' => depth = depth.saturating_sub(1),
-            '/' if depth == 0 => {
-                steps.push(&expr[start..i]);
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    steps.push(&expr[start..]);
-    let names: Vec<&str> = steps
-        .iter()
-        .map(|step| step.split('[').next().unwrap_or("").trim())
-        .filter(|name| !name.is_empty())
-        .collect();
-    let container = match position.unwrap_or("inside") {
-        "inside" => &names[..],
-        _ => &names[..names.len().saturating_sub(1)],
-    };
-    container.contains(&"field")
-}
-
 /// Shape C: every `<button name="%(X)d" type="action">` inside an
 /// `ir.ui.view` record of one file, joined against the addon-wide action map.
 /// The edge runs from the view's `<field name="model">` to the action's
@@ -479,9 +451,20 @@ fn xpath_lands_in_field(expr: &str, position: Option<&str>) -> bool {
 /// button. The record's model is its own `model` field, a direct child of the
 /// record, whether it is declared before or after the arch; a `model` field
 /// nested inside the arch never counts. Buttons are therefore resolved when the
-/// record closes. A button inside a relational field's subview belongs to the
-/// comodel: it counts in the denominator but yields no edge. A `<field>` with a
-/// `position` other than `inside` is an extension's locator, not a subview.
+/// record closes.
+///
+/// Two kinds of button count in the denominator but yield no edge:
+///
+/// - a button inside a relational field's subview (`<field name="line_ids">
+///   <list><button …/></list></field>`), which belongs to the comodel;
+/// - a button an extension view inserts through a locator (a `<field>` with a
+///   `position`, or an `<xpath>`). Where it lands depends on the parent view's
+///   arch, the `inherit_id` join this arm does not resolve: an `//list`
+///   target may be a comodel subview without saying so.
+///
+/// A `<button>` that itself carries `position` is an inheritance spec (it
+/// replaces, moves or patches a parent button), not a rendered control, and is
+/// not counted.
 fn scan_button_actions(
     content: &str,
     file: &str,
@@ -498,10 +481,7 @@ fn scan_button_actions(
             locator: bool,
         },
         FieldClose,
-        /// An extension's `<xpath>` locator: whether what it inserts lands in
-        /// a relational field's subview, and whether it self-closes.
         XpathOpen {
-            subview: bool,
             self_closing: bool,
         },
         XpathClose,
@@ -510,13 +490,22 @@ fn scan_button_actions(
         },
     }
 
-    /// The view record being scanned: its model once read, its open `<field>`
-    /// frames (empty = a direct child of the record; each frame records
-    /// whether it opens a subview), and the action references of its own
-    /// buttons, resolved when the record closes.
+    /// An open `<field>` or `<xpath>` element inside a view record.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Frame {
+        /// A `<field>` without `position`: the arch wrapper, or a relational
+        /// field's subview.
+        Subview,
+        /// An extension's locator: a `<field>` with `position`, or an `<xpath>`.
+        Locator,
+    }
+
+    /// The view record being scanned: its model once read, its open frames
+    /// (empty = a direct child of the record), and the action references of
+    /// its own buttons, resolved when the record closes.
     struct View {
         model: Option<String>,
-        frames: Vec<bool>,
+        frames: Vec<Frame>,
         buttons: Vec<Option<String>>,
     }
 
@@ -556,10 +545,9 @@ fn scan_button_actions(
         let tag = tag_slice(content, idx);
         let self_closing = tag.trim_end().ends_with('/');
         // An extension view's shorthand locator (`<field name="amount"
-        // position="after">`) places its children beside the named field on
-        // the same model; only `position="inside"` (or no position) opens the
-        // field's comodel subview, as in the region arm.
-        let locator = attr_value(tag, "position").is_some_and(|p| p != "inside");
+        // position="after">`) patches the parent arch; where its children land
+        // is not resolved here.
+        let locator = attr_value(tag, "position").is_some();
         let model_text = if !self_closing && attr_value(tag, "name").as_deref() == Some("model") {
             simple_text_after(content, idx + tag.len())
         } else {
@@ -582,13 +570,9 @@ fn scan_button_actions(
             continue;
         }
         let tag = tag_slice(content, idx);
-        let position = attr_value(tag, "position");
-        let subview = attr_value(tag, "expr")
-            .is_some_and(|expr| xpath_lands_in_field(&expr, position.as_deref()));
         toks.push((
             idx,
             Tok::XpathOpen {
-                subview,
                 self_closing: tag.trim_end().ends_with('/'),
             },
         ));
@@ -601,7 +585,10 @@ fn scan_button_actions(
             continue;
         }
         let tag = tag_slice(content, idx);
-        if attr_value(tag, "type").as_deref() != Some("action") {
+        // A `position` makes the button an inheritance spec, not a control.
+        if attr_value(tag, "type").as_deref() != Some("action")
+            || attr_value(tag, "position").is_some()
+        {
             continue;
         }
         // `%(xml_id)d` is the action-reference form; a bare name is a server
@@ -669,17 +656,18 @@ fn scan_button_actions(
                     v.model = Some(normalize_model(&text));
                 }
                 if !self_closing {
-                    v.frames.push(!locator);
+                    v.frames.push(if locator {
+                        Frame::Locator
+                    } else {
+                        Frame::Subview
+                    });
                 }
             }
-            Tok::XpathOpen {
-                subview,
-                self_closing,
-            } => {
+            Tok::XpathOpen { self_closing } => {
                 if let Some(v) = view.as_mut()
                     && !self_closing
                 {
-                    v.frames.push(subview);
+                    v.frames.push(Frame::Locator);
                 }
             }
             Tok::FieldClose | Tok::XpathClose => {
@@ -690,13 +678,11 @@ fn scan_button_actions(
             Tok::Button { action_ref } => {
                 if let Some(v) = view.as_mut() {
                     buttons += 1;
-                    // A button nested in a relational field's subview
-                    // (`<field name="line_ids"><list><button …/></list></field>`)
-                    // belongs to the comodel, whose screen this scan does not
-                    // know: it counts, but yields no edge from this view's
-                    // model. This mirrors the region arm's comodel rule.
-                    // The arch itself is the first subview frame.
-                    if v.frames.iter().filter(|&&opens| opens).count() <= 1 {
+                    // The arch itself is the first subview frame; a second one
+                    // is a comodel subview. Any locator frame means the
+                    // button's place depends on the parent arch.
+                    let subviews = v.frames.iter().filter(|&&f| f == Frame::Subview).count();
+                    if subviews <= 1 && !v.frames.contains(&Frame::Locator) {
                         v.buttons.push(action_ref);
                     }
                 }
@@ -1040,8 +1026,8 @@ class MoveExt(models.Model):
     /// the arch it still names the source, while a `model` field nested inside
     /// the arch never does. A commented-out button is neither an edge nor
     /// counted, a `>` inside a quoted attribute does not end the tag, and a
-    /// button in a relational field's subview yields no edge from the parent,
-    /// while one placed by an extension's `position="after"` locator does.
+    /// button in a relational field's subview or behind an extension's locator
+    /// yields no edge, and a `<button position=…>` spec is not counted.
     #[test]
     fn button_source_is_the_records_own_model_and_comments_are_skipped() {
         let dir = tempdir();
@@ -1069,16 +1055,15 @@ class MoveExt(models.Model):
         <field name="inherit_id" ref="view_after"/>
         <field name="arch" type="xml">
             <field name="partner_id" position="after">
-                <button name="%(action_move_line_list)d" type="action"/>
+                <button name="%(action_partner_list)d" type="action"/>
             </field>
-            <xpath expr="//field[@name='line_ids']" position="inside">
-                <list>
-                    <button name="%(action_partner_list)d" type="action"/>
-                </list>
+            <xpath expr="//list" position="inside">
+                <button name="%(action_partner_list)d" type="action"/>
             </xpath>
             <xpath expr="//field[@name='partner_id']" position="after">
-                <button name="%(action_view_account_move_reversal)d" type="action"/>
+                <button name="%(action_partner_list)d" type="action"/>
             </xpath>
+            <button name="%(action_partner_list)d" type="action" position="replace"/>
         </field>
     </record>
     <record id="view_nested_model" model="ir.ui.view">
@@ -1109,9 +1094,9 @@ class MoveExt(models.Model):
             .iter()
             .map(|e| format!("{} -> {} [{}]", e.source, e.target, e.via))
             .collect();
-        // Both comodel buttons (the direct `line_ids` subview and the one an
-        // XPath inserts inside `line_ids`) open the partner list; neither is
-        // an account.move click path, so no edge reaches res_partner.
+        // Every res_partner button sits in a comodel subview, behind a
+        // locator, or is itself a `position` spec: none is a resolved
+        // account.move click path, so no edge reaches res_partner.
         assert!(
             !shown
                 .iter()
@@ -1120,16 +1105,12 @@ class MoveExt(models.Model):
         );
         assert_eq!(
             shown,
-            [
-                "account_move -> account_move_line [button_action]",
-                "account_move -> account_move_reversal [button_action]",
-            ],
+            ["account_move -> account_move_reversal [button_action]"],
         );
         // Counted: the model-after-arch button, the comodel subview's button,
         // the field locator's button, the two XPath buttons and the
-        // nested-model view's button. Not counted: the commented-out one.
-        // The `account_move -> account_move_line` edge comes from the
-        // `position="after"` field locator, which sits on account.move.
+        // nested-model view's button. Not counted: the commented-out button
+        // and the `position="replace"` spec.
         assert_eq!(report.raw_button_action_refs, 6);
         cleanup(dir);
     }
