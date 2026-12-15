@@ -30,8 +30,9 @@
 //!   52 menuitems in `account`).
 //! - **Shape C (data-side, `.xml`)** — a form button `<button
 //!   name="%(xml_id)d" type="action">` inside an `ir.ui.view` record is a
-//!   click path. `%(xml_id)d` joins the same addon-wide `act_window` map as
-//!   Shape B, and the edge is *(the view's `model` → `res_model`)*, with
+//!   click path, as is a button named by a bare `module.xml_id`, which the
+//!   web client loads directly. The reference joins the same addon-wide
+//!   `act_window` map as Shape B, and the edge is *(the view's `model` → `res_model`)*, with
 //!   `via = "button_action"`. An action declared `target="new"` opens a modal
 //!   wizard, so its edge carries [`OdooNavEdge::popup`]; the region arm uses
 //!   that to tell a wizard from in-place navigation.
@@ -491,8 +492,8 @@ fn scan_menuitems(
     edges
 }
 
-/// Shape C: every `<button name="%(X)d" type="action">` inside an
-/// `ir.ui.view` record of one file, joined against the addon-wide action map.
+/// Shape C: every `<button name="%(X)d" type="action">` (or `name="module.X"`)
+/// inside an `ir.ui.view` record of one file, joined against the addon-wide action map.
 /// The edge runs from the view's `<field name="model">` to the action's
 /// `res_model`, and is a popup when the action opens in a new window.
 ///
@@ -612,12 +613,17 @@ fn scan_button_actions(
         {
             continue;
         }
-        // `%(xml_id)d` is the action-reference form; a bare name is a server
-        // or client action id and does not join a window action here.
+        // The web client loads a `type="action"` button's name through
+        // `/web/action/load`, which takes `%(xml_id)d` (resolved to an id when
+        // the view loads) or a module-qualified `module.xml_id` (resolved by
+        // `env.ref`). A name without a dot is an action `path` and does not
+        // join a window action here.
         let action_ref = attr_value(tag, "name").and_then(|n| {
-            n.strip_prefix("%(")
-                .and_then(|r| r.strip_suffix(")d"))
-                .map(str::to_string)
+            match n.strip_prefix("%(").and_then(|r| r.strip_suffix(")d")) {
+                Some(xml_id) => Some(xml_id.to_string()),
+                None if n.contains('.') => Some(n),
+                None => None,
+            }
         });
         toks.push((idx, Tok::Button { action_ref }));
     }
@@ -1025,6 +1031,46 @@ class MoveExt(models.Model):
         // record do not. The extension view has no model field, so its button
         // counts without an edge; so do the undeclared and the server action.
         assert_eq!(report.raw_button_action_refs, 5);
+        cleanup(dir);
+    }
+
+    /// Shape C also takes a button named by a module-qualified xml id without
+    /// the `%(…)d` wrapper, as the web client loads that name directly. A
+    /// dotted name that is not a window action, and an undotted name (an
+    /// action path), count without an edge.
+    #[test]
+    fn bare_module_qualified_button_name_joins_its_window_action() {
+        let dir = tempdir();
+        write(
+            &dir,
+            "views/account_account_views.xml",
+            r#"<odoo>
+    <record id="view_account_form" model="ir.ui.view">
+        <field name="model">account.account</field>
+        <field name="arch" type="xml">
+            <form>
+                <button class="oe_stat_button" name="account.action_move_line_list"
+                        type="action" icon="fa-bars"/>
+                <button name="account.server_action_x" type="action"/>
+                <button name="action_move_line_list" type="action"/>
+            </form>
+        </field>
+    </record>
+</odoo>
+"#,
+        );
+        write(&dir, "views/actions.xml", XML_WINDOW_ACTIONS);
+        let v = vocab(&["account_move_line"]);
+        let (edges, report) = extract_odoo_nav_edges_with_report(&dir, &v);
+        let shown: Vec<String> = edges
+            .iter()
+            .map(|e| format!("{} -> {} [{}] popup={}", e.source, e.target, e.via, e.popup))
+            .collect();
+        assert_eq!(
+            shown,
+            ["account_account -> account_move_line [button_action] popup=false"],
+        );
+        assert_eq!(report.raw_button_action_refs, 3);
         cleanup(dir);
     }
 
