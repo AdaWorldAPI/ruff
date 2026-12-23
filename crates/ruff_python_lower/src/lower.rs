@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 
 use ruff_python_ast::{
-    ArgOrKeyword, Arguments, CmpOp, Comprehension, ConversionFlag, Expr, ExprCall, ExprCompare,
-    FStringPartRef, InterpolatedStringElement, Number, Operator, Parameters, Pattern, Singleton,
-    Stmt, StmtFunctionDef, StmtMatch, UnaryOp,
+    ArgOrKeyword, Arguments, CmpOp, Comprehension, ConversionFlag, ExceptHandlerExceptHandler,
+    Expr, ExprCall, ExprCompare, FStringPartRef, InterpolatedStringElement, Number, Operator,
+    Parameters, Pattern, Singleton, Stmt, StmtFunctionDef, StmtMatch, StmtTry, UnaryOp,
 };
 use ruff_python_polyfill as polyfill;
 use ruff_text_size::{Ranged, TextRange};
@@ -158,19 +158,24 @@ const CONSUMERS: &[&str] = &[
 /// Methods that do.
 const CONSUMER_METHODS: &[&str] = &["join", "extend", "update"];
 
-const EXCEPTIONS: &[&str] = &[
-    "ArithmeticError",
-    "AssertionError",
-    "AttributeError",
-    "Exception",
-    "IndexError",
-    "KeyError",
-    "LookupError",
-    "NotImplementedError",
-    "RuntimeError",
-    "TypeError",
-    "ValueError",
-    "ZeroDivisionError",
+/// The builtin exceptions and the class each derives from.
+const EXCEPTIONS: &[(&str, &str)] = &[
+    ("Exception", "BaseException"),
+    ("ArithmeticError", "Exception"),
+    ("AssertionError", "Exception"),
+    ("AttributeError", "Exception"),
+    ("IndexError", "LookupError"),
+    ("KeyError", "LookupError"),
+    ("LookupError", "Exception"),
+    ("NameError", "Exception"),
+    ("NotImplementedError", "RuntimeError"),
+    ("OverflowError", "ArithmeticError"),
+    ("RuntimeError", "Exception"),
+    ("StopIteration", "Exception"),
+    ("TypeError", "Exception"),
+    ("UnboundLocalError", "NameError"),
+    ("ValueError", "Exception"),
+    ("ZeroDivisionError", "ArithmeticError"),
 ];
 
 /// Decorators that do not change what a call does here: they state triggers or
@@ -198,9 +203,15 @@ struct Frame {
     function: bool,
 }
 
-struct Loop {
-    /// The flag a `break` sets, when the loop has an `else`.
-    broke: Option<String>,
+/// What `break`, `continue` and `return` have to leave, innermost last.
+enum Block {
+    Loop {
+        /// The flag a `break` sets, when the loop has an `else`.
+        broke: Option<String>,
+    },
+    /// The statements of a `try`: a closure of their own, which reports how it
+    /// was left.
+    Try,
 }
 
 pub struct Lowerer<'a> {
@@ -475,6 +486,17 @@ impl Lowerer<'_> {
     }
 }
 
+impl Lowerer<'_> {
+    /// The class an exception class derives from; `None` for an unknown one.
+    fn parent<'s>(&'s self, kind: &str) -> Option<&'s str> {
+        EXCEPTIONS
+            .iter()
+            .find(|(name, _)| *name == kind)
+            .map(|(_, parent)| *parent)
+            .or_else(|| self.config.exceptions.get(kind).map(String::as_str))
+    }
+}
+
 enum Target {
     Primitive(&'static str),
     Unit(Unit),
@@ -491,7 +513,9 @@ struct Body<'l, 'a> {
     /// The name of the receiver parameter, while nothing rebinds it.
     receiver: Option<String>,
     frames: Vec<Frame>,
-    loops: Vec<Loop>,
+    blocks: Vec<Block>,
+    /// The variables of the exceptions being handled, for a bare `raise`.
+    handling: Vec<String>,
     /// Set while a generator function is lowered.
     generator: Vec<bool>,
     calls: BTreeSet<Call>,
@@ -519,7 +543,8 @@ impl<'l, 'a> Body<'l, 'a> {
             owner: None,
             receiver: None,
             frames: Vec::new(),
-            loops: Vec::new(),
+            blocks: Vec::new(),
+            handling: Vec::new(),
             generator: Vec::new(),
             calls: BTreeSet::new(),
             fresh: 0,
@@ -604,9 +629,11 @@ impl<'l, 'a> Body<'l, 'a> {
         if scope.yields {
             code.push_str("let mut yielded: Vec<rt::Value> = Vec::new();\n");
         }
-        let loops = std::mem::take(&mut self.loops);
+        let blocks = std::mem::take(&mut self.blocks);
+        let handling = std::mem::take(&mut self.handling);
         let statements = self.block(body);
-        self.loops = loops;
+        self.blocks = blocks;
+        self.handling = handling;
         self.generator.pop();
         self.frames.pop();
         code.push_str(&statements?);
@@ -891,13 +918,13 @@ impl<'l, 'a> Body<'l, 'a> {
                     if r.value.is_some() {
                         return self.syntax(stmt, "a value returned by a generator");
                     }
-                    return Ok("return Ok(rt::generator(yielded));\n".into());
+                    return Ok(self.leave_function(NONE));
                 }
                 let v = r
                     .value
                     .as_deref()
                     .map_or_else(|| Ok(NONE.into()), |v| self.expr(v))?;
-                format!("return Ok({v});\n")
+                self.leave_function(&v)
             }
             Stmt::Assign(a) => {
                 let value = self.expr(&a.value)?;
@@ -987,11 +1014,9 @@ impl<'l, 'a> Body<'l, 'a> {
                     ),
                 }
             }
-            Stmt::Break(_) => match self.loops.last().and_then(|l| l.broke.clone()) {
-                Some(flag) => format!("{flag} = true;\nbreak;\n"),
-                None => "break;\n".into(),
-            },
-            Stmt::Continue(_) => "continue;\n".into(),
+            Stmt::Break(_) => self.leave_loop(true),
+            Stmt::Continue(_) => self.leave_loop(false),
+            Stmt::Try(t) => self.try_stmt(t)?,
             Stmt::FunctionDef(f) => {
                 if !f.decorator_list.is_empty() || f.is_async {
                     return self.syntax(stmt, "a decorated or async nested function");
@@ -1005,7 +1030,10 @@ impl<'l, 'a> Body<'l, 'a> {
             }
             Stmt::Raise(r) => {
                 let Some(exc) = r.exc.as_deref() else {
-                    return self.syntax(stmt, "a bare raise");
+                    return match self.handling.last() {
+                        Some(e) => Ok(format!("return Err({e});\n")),
+                        None => self.syntax(stmt, "a bare raise outside an except"),
+                    };
                 };
                 let (class, args) = match exc {
                     Expr::Call(c) => (&*c.func, self.args(&c.arguments, false)?),
@@ -1013,7 +1041,7 @@ impl<'l, 'a> Body<'l, 'a> {
                 };
                 let kind = self.dotted(class);
                 match kind {
-                    Some(kind) if EXCEPTIONS.contains(&&*kind) || kind.contains(".exceptions.") => {
+                    Some(kind) if self.l.parent(&kind).is_some() => {
                         format!("return Err(rt::call::exception({kind:?}, &{args}));\n")
                     }
                     kind => {
@@ -1042,12 +1070,126 @@ impl<'l, 'a> Body<'l, 'a> {
 
     fn loop_body(&mut self, body: &[Stmt], has_else: bool) -> R<(Option<String>, String)> {
         let broke = has_else.then(|| self.temp("broke"));
-        self.loops.push(Loop {
+        self.blocks.push(Block::Loop {
             broke: broke.clone(),
         });
         let code = self.block(body);
-        self.loops.pop();
+        self.blocks.pop();
         Ok((broke, code?))
+    }
+
+    /// `return value`. Within a `try` this only leaves its statements, and the
+    /// `try` returns for them.
+    fn leave_function(&self, value: &str) -> String {
+        if self.blocks.iter().any(|b| matches!(b, Block::Try)) {
+            format!("return Ok(rt::Flow::Return({value}));\n")
+        } else if self.generator.last() == Some(&true) {
+            "return Ok(rt::generator(yielded));\n".into()
+        } else {
+            format!("return Ok({value});\n")
+        }
+    }
+
+    /// `break` or `continue`, of a loop that may be outside the current `try`.
+    fn leave_loop(&self, stop: bool) -> String {
+        let (word, flow) = if stop {
+            ("break", "Break")
+        } else {
+            ("continue", "Continue")
+        };
+        match self.blocks.last() {
+            Some(Block::Try) => format!("return Ok(rt::Flow::{flow});\n"),
+            Some(Block::Loop { broke: Some(flag) }) if stop => {
+                format!("{flag} = true;\nbreak;\n")
+            }
+            _ => format!("{word};\n"),
+        }
+    }
+
+    fn try_stmt(&mut self, t: &StmtTry) -> R {
+        if t.is_star || !t.finalbody.is_empty() {
+            return self.syntax(t, "except* or finally");
+        }
+        self.blocks.push(Block::Try);
+        let body = self.block(&t.body);
+        self.blocks.pop();
+        let flow = self.temp("flow");
+        let mut code = format!(
+            "{{\nlet {flow}: rt::R<rt::Flow> = (|| {{\n{}Ok(rt::Flow::Next)\n}})();\nmatch {flow} {{\n",
+            body?
+        );
+        let value = self.temp("v");
+        let _ = write!(
+            code,
+            "Ok(rt::Flow::Next) => {{\n{}}}\nOk(rt::Flow::Return({value})) => {{\n{}}}\n",
+            // What the `else` raises is not caught here.
+            self.block(&t.orelse)?,
+            self.leave_function(&value),
+        );
+        if self.blocks.iter().any(|b| matches!(b, Block::Loop { .. })) {
+            let _ = write!(
+                code,
+                "Ok(rt::Flow::Break) => {{\n{}}}\nOk(rt::Flow::Continue) => {{\n{}}}\n",
+                self.leave_loop(true),
+                self.leave_loop(false),
+            );
+        } else {
+            code.push_str("Ok(rt::Flow::Break | rt::Flow::Continue) => {}\n");
+        }
+        let error = self.temp("e");
+        for handler in &t.handlers {
+            let ruff_python_ast::ExceptHandler::ExceptHandler(h) = handler;
+            let kinds = self.caught(h)?;
+            self.handling.push(error.clone());
+            let body = self.block(&h.body);
+            self.handling.pop();
+            let _ = write!(
+                code,
+                "Err({error}) if matches!(&*{error}.kind, {kinds}) => {{\n{}}}\n",
+                body?
+            );
+        }
+        let _ = write!(code, "Err({error}) => return Err({error}),\n}}\n}}\n");
+        Ok(code)
+    }
+
+    /// The exceptions an `except` clause catches: each class it names and every
+    /// known class derived from it. What Python itself would not have raised,
+    /// `NotLoweredError` above all, is never among them.
+    fn caught(&self, handler: &ExceptHandlerExceptHandler) -> R {
+        if let Some(name) = &handler.name {
+            return self.syntax(name, "except ... as");
+        }
+        let classes = match handler.type_.as_deref() {
+            None => return self.syntax(handler, "an except that names no class"),
+            Some(Expr::Tuple(t)) => t.elts.iter().collect(),
+            Some(class) => vec![class],
+        };
+        let mut wanted = Vec::new();
+        for class in classes {
+            match self.dotted(class) {
+                Some(name) if self.l.parent(&name).is_some() => wanted.push(name),
+                name => {
+                    let what = name.unwrap_or_else(|| "exception".into());
+                    return self.fail(class, Reason::UnknownName, what);
+                }
+            }
+        }
+        let builtin = EXCEPTIONS.iter().map(|(name, _)| *name);
+        let own = self.l.config.exceptions.keys().map(String::as_str);
+        let kinds: Vec<String> = builtin
+            .chain(own)
+            .filter(|kind| {
+                // A class derives from another in at most as many steps as
+                // there are classes.
+                let steps = EXCEPTIONS.len() + self.l.config.exceptions.len();
+                std::iter::successors(Some(*kind), |k| self.l.parent(k))
+                    .take(steps)
+                    .any(|k| wanted.iter().any(|w| w == k))
+            })
+            .map(string)
+            .collect();
+        Ok(kinds.join(" | "))
     }
 
     fn aug_assign(&mut self, target: &Expr, op: Operator, value: &Expr, stmt: &Stmt) -> R {
@@ -1760,7 +1902,6 @@ fn known_method(name: &str) -> bool {
 
 fn stmt_kind(stmt: &Stmt) -> &'static str {
     match stmt {
-        Stmt::Try(_) => "try",
         Stmt::With(_) => "with",
         Stmt::ClassDef(_) => "a nested class",
         Stmt::Import(_) | Stmt::ImportFrom(_) => "an import in a function",

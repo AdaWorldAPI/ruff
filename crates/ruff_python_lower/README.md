@@ -19,6 +19,8 @@ One TOML file, and nothing else, names the application:
 - `[boundary]`: method names the host answers.
 - `[generators.eager]`: generator functions that may run to their end before
   their consumer starts, each with the reason why that makes no difference.
+- `[exceptions]`: the application's exception classes and what each derives
+  from, so that an `except` catches what it does in Python.
 
 The checkout must be at `source_revision`.
 
@@ -41,7 +43,8 @@ The exit status is 1 when a reached function was not lowered.
 A function with one construct outside the subset is not lowered at all. Its stub
 raises `NotLoweredError`, so it can never pass for a result. Each residual names
 the reason, the place and what would melt it: a config row, a primitive, or an
-extension of this crate. Not in the subset today: `try`, `with`, `global`,
+extension of this crate. Not in the subset today: `finally`,
+`except ... as`, `with`, `global`,
 classes and imports inside functions, assignment expressions, starred targets,
 slices with a step, slice assignment, structural patterns, defaults that are not
 literals, and generator expressions whose consumer may stop early (except `any`,
@@ -52,7 +55,8 @@ literals, and generator expressions whose consumer may stop early (except `any`,
 `tests/semantics.rs` runs the lowered Rust of `tests/data/semantics.py` and
 compares it with what CPython recorded for the same functions: arithmetic,
 compensated `sum`, rounding, formatting, ordering, aliasing, closures,
-short-circuiting and exceptions. An application adds its own oracle on top.
+short-circuiting, exceptions, dates and `relativedelta`. An application adds its own oracle on top.
 
 `ruff_python_polyfill` documents where it differs from CPython on purpose:
-64-bit integers that raise on overflow, and sets in insertion order.
+64-bit integers that raise on overflow, sets in insertion order, and dates
+without a time of day.

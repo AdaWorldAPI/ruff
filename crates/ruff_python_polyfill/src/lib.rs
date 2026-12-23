@@ -8,14 +8,18 @@
 //!
 //! What differs from `CPython`, on purpose:
 //!
-//! - Integers are 64-bit. An overflow is an `OverflowError`, never a wrap.
+//! - Integers are 64-bit. An overflow is a `NotLoweredError`, never a wrap.
 //! - A set iterates in insertion order. `CPython` iterates in hash order, which
 //!   for strings changes from run to run, so no program may rely on it.
+//! - A date has no time of day. What needs one is a `NotLoweredError`.
+//!   Weekdays from `calendar` are plain integers, not members of an enum.
 //! - A method or function the compiler could not lower raises
-//!   `NotLoweredError` when it is reached. It never returns a value.
+//!   `NotLoweredError` when it is reached. It never returns a value, and no
+//!   `except` catches it.
 
 pub mod builtins;
 pub mod call;
+mod date;
 pub mod format;
 pub mod host;
 mod iter;
@@ -24,7 +28,8 @@ pub mod ops;
 pub mod recordset;
 mod value;
 
-pub use call::{Args, Cell, Ctx, Func, Function, Method, Params, func, unbound};
+pub use call::{Args, Cell, Ctx, Flow, Func, Function, Method, Params, func, unbound};
+pub use date::{Date, RelativeDelta};
 pub use host::{FieldType, Host, MemoryHost};
 pub use iter::{Iter, generator, iter};
 pub use value::{Dict, Env, Exc, Key, R, Records, Set, Value};

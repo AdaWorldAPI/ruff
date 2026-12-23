@@ -226,6 +226,16 @@ pub fn call(ctx: &Ctx, f: &Value, args: Args) -> R {
     }
 }
 
+/// How the statements of a `try` were left.
+#[derive(Debug)]
+pub enum Flow {
+    /// At their end.
+    Next,
+    Break,
+    Continue,
+    Return(Value),
+}
+
 /// `raise kind(...)`: the message is the first argument.
 pub fn exception(kind: &str, args: &Args) -> Exc {
     Exc::new(

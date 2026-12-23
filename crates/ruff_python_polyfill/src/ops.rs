@@ -61,8 +61,9 @@ pub(crate) fn float(i: i64) -> f64 {
     i as f64
 }
 
+/// Python has no such limit, so no `except` may take this for its own.
 fn overflow() -> Exc {
-    Exc::new("OverflowError", "integer result does not fit in 64 bits")
+    Exc::not_lowered("an integer beyond 64 bits")
 }
 
 fn zero_division(what: &str) -> Exc {
@@ -242,6 +243,9 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> R {
         }
         _ => {}
     }
+    if let Some(out) = crate::date::binary(op, a, b)? {
+        return Ok(out);
+    }
     match (op, a, b) {
         (Op::Add, Value::Str(x), Value::Str(y)) => return Ok(Value::str(format!("{x}{y}"))),
         (Op::Add, Value::List(x), Value::List(y)) => {
@@ -326,10 +330,12 @@ pub fn neg(value: &Value) -> R {
     match num(value) {
         Some(Num::Int(i)) => i.checked_neg().map(Value::Int).ok_or_else(overflow),
         Some(Num::Float(f)) => Ok(Value::Float(-f)),
-        None => Err(Exc::type_error(format!(
-            "bad operand type for unary -: '{}'",
-            value.type_name()
-        ))),
+        None => crate::date::neg(value).ok_or_else(|| {
+            Exc::type_error(format!(
+                "bad operand type for unary -: '{}'",
+                value.type_name()
+            ))
+        }),
     }
 }
 
@@ -353,6 +359,8 @@ pub fn compare(a: &Value, b: &Value) -> R<Option<Ordering>> {
     };
     match (a, b) {
         (Value::Str(x), Value::Str(y)) => Ok(Some(x.cmp(y))),
+        (Value::Date(x), Value::Date(y)) => Ok(Some(x.cmp(y))),
+        (Value::Days(x), Value::Days(y)) => Ok(Some(x.cmp(y))),
         (Value::Tuple(x), Value::Tuple(y)) => sequence(x, y),
         (Value::List(x), Value::List(y)) => sequence(&x.borrow(), &y.borrow()),
         (Value::Set(_) | Value::FrozenSet(_), Value::Set(_) | Value::FrozenSet(_)) => Ok(a
@@ -607,6 +615,11 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
             "_" => Ok(Value::Builtin("odoo.translate")),
             _ => ctx.host.env_attr(env, name),
         },
+        Value::Date(_) | Value::Days(_) | Value::Delta(_)
+            if let Some(part) = crate::date::attr(value, name) =>
+        {
+            Ok(part)
+        }
         other if crate::methods::NAMES.contains(&name) => {
             let bound = other.clone();
             Ok(crate::call::func(name, move |ctx, args| {

@@ -1,4 +1,4 @@
-//! Methods of strings, lists, dictionaries and sets.
+//! Methods of strings, lists, dictionaries, sets and dates.
 
 use std::rc::Rc;
 
@@ -21,6 +21,8 @@ pub const NAMES: &[&str] = &[
     "index",
     "insert",
     "is_integer",
+    "isoformat",
+    "isoweekday",
     "issubset",
     "items",
     "join",
@@ -36,11 +38,14 @@ pub const NAMES: &[&str] = &[
     "sort",
     "split",
     "startswith",
+    "strftime",
     "strip",
+    "toordinal",
     "union",
     "update",
     "upper",
     "values",
+    "weekday",
 ];
 
 fn text(value: &Value) -> R<Rc<str>> {
@@ -160,12 +165,12 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 let item = p.required("value")?;
                 let at = l.borrow().iter().position(|v| v.py_eq(&item));
                 let at = at.ok_or_else(|| Exc::new("ValueError", "value is not in list"))?;
-                Value::Int(i64::try_from(at).map_err(|_| Exc::new("OverflowError", "index"))?)
+                Value::Int(i64::try_from(at).map_err(|_| Exc::not_lowered("index()"))?)
             }
             "count" => {
                 let item = p.required("value")?;
                 let n = l.borrow().iter().filter(|v| v.py_eq(&item)).count();
-                Value::Int(i64::try_from(n).map_err(|_| Exc::new("OverflowError", "count"))?)
+                Value::Int(i64::try_from(n).map_err(|_| Exc::not_lowered("count()"))?)
             }
             "sort" => {
                 let key = p.keyword_only("key").unwrap_or(Value::None);
@@ -283,6 +288,7 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             }
             _ => return Err(missing()),
         },
+        Value::Date(d) => crate::date::method(*d, name, &mut p)?.ok_or_else(missing)?,
         Value::Float(f) if name == "is_integer" => Value::Bool(f.is_finite() && f.fract() == 0.0),
         Value::Int(_) if name == "is_integer" => Value::Bool(true),
         _ => return Err(missing()),

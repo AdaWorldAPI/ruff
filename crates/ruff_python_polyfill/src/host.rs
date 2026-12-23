@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use crate::call::{Args, Ctx};
+use crate::date::Date;
 use crate::value::{Env, Exc, R, Records, Value};
 
 /// What the runtime must know of a field before it reads one.
@@ -34,6 +35,12 @@ pub trait Host {
         Err(Exc::not_lowered(format!("env.{name}")))
     }
 
+    /// The current day: of the clock, or for an environment as its user's time
+    /// zone has it.
+    fn today(&self, _env: Option<&Env>) -> R<Date> {
+        Err(Exc::not_lowered("the current day"))
+    }
+
     /// A method neither compiled nor a recordset primitive.
     fn call(&self, _ctx: &Ctx, records: &Records, name: &str, _args: Args) -> R {
         Err(Exc::not_lowered(format!("{}.{name}()", records.model)))
@@ -46,6 +53,7 @@ pub struct MemoryHost {
     pub types: BTreeMap<(String, String), FieldType>,
     pub rows: RefCell<BTreeMap<(String, i64), BTreeMap<String, Value>>>,
     pub env: BTreeMap<String, Value>,
+    pub today: Option<Date>,
 }
 
 impl MemoryHost {
@@ -81,12 +89,7 @@ impl Host for MemoryHost {
                 }
                 v => v,
             })
-            .ok_or_else(|| {
-                Exc::new(
-                    "MissingError",
-                    format!("{}({id}).{name} is not loaded", record.model),
-                )
-            })
+            .ok_or_else(|| Exc::not_lowered(format!("{}({id}).{name} is not loaded", record.model)))
     }
 
     fn set_field(&self, record: &Records, name: &str, value: Value) -> R<()> {
@@ -101,5 +104,10 @@ impl Host for MemoryHost {
             .get(name)
             .cloned()
             .ok_or_else(|| Exc::not_lowered(format!("env.{name}")))
+    }
+
+    fn today(&self, _env: Option<&Env>) -> R<Date> {
+        self.today
+            .ok_or_else(|| Exc::not_lowered("the current day"))
     }
 }

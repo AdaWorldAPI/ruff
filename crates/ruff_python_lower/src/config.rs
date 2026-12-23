@@ -28,6 +28,10 @@ pub struct Config {
     pub boundary: Boundary,
     #[serde(default)]
     pub generators: Generators,
+    /// The application's exceptions: qualified name to the name of the class it
+    /// derives from, one of these or a builtin.
+    #[serde(default)]
+    pub exceptions: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

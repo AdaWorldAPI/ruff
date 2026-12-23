@@ -9,6 +9,7 @@ use ruff_python_lower::{compile, emit, report};
 
 const BASE: &str = r"
 from odoo import api, models
+from app.errors import AccessError
 
 class Shape(models.Model):
     _name = 'shape'
@@ -46,6 +47,12 @@ class Circle(models.Model):
 
     def unknown(self):
         return mystery(1)
+
+    def refused(self):
+        try:
+            self.width
+        except AccessError:
+            raise
 ";
 
 const EXTENSION: &str = r"
@@ -171,6 +178,22 @@ fn every_refusal_names_its_reason() {
         "{slag:?}"
     );
     assert_eq!(code.matches("rt::call::not_lowered(").count(), 3);
+}
+
+#[test]
+fn an_application_exception_needs_a_declaration() {
+    let (_, _, slag) = run(&config(&["circle.refused"], ""));
+    assert!(slag[0].contains("app.errors.AccessError"), "{slag:?}");
+
+    let declared = "[exceptions]\n'app.errors.AccessError' = 'app.errors.UserError'\n\
+                    'app.errors.UserError' = 'Exception'\n'app.errors.Lost' = 'app.errors.AccessError'";
+    let (code, _, slag) = run(&config(&["circle.refused"], declared));
+    assert!(slag.is_empty(), "{slag:?}");
+    // It and what derives from it, but not what it derives from.
+    assert!(
+        code.contains(".kind, \"app.errors.AccessError\" | \"app.errors.Lost\")"),
+        "{code}"
+    );
 }
 
 #[test]

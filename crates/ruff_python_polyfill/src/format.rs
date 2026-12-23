@@ -35,6 +35,8 @@ pub fn float_repr(f: f64) -> String {
 pub fn str(value: &Value) -> String {
     match value {
         Value::Str(s) => s.to_string(),
+        Value::Date(d) => d.to_string(),
+        Value::Days(n) => crate::date::span_str(*n),
         value => repr(value),
     }
 }
@@ -76,6 +78,9 @@ pub fn repr(value: &Value) -> String {
         Value::Int(i) => i.to_string(),
         Value::Float(f) => float_repr(*f),
         Value::Str(s) => quoted(s),
+        Value::Date(d) => d.repr(),
+        Value::Days(n) => crate::date::span_repr(*n),
+        Value::Delta(r) => r.repr(),
         Value::Tuple(t) if t.len() == 1 => format!("({},)", repr(&t[0])),
         Value::Tuple(t) => format!("({})", join(&mut t.iter().map(repr))),
         Value::List(l) => format!("[{}]", join(&mut l.borrow().iter().map(repr))),

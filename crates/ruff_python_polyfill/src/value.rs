@@ -6,6 +6,7 @@ use std::rc::Rc;
 use indexmap::IndexMap;
 
 use crate::call::Func;
+use crate::date::{Date, RelativeDelta};
 use crate::iter::Iter;
 
 /// A raised Python exception.
@@ -69,6 +70,11 @@ pub enum Value {
     Int(i64),
     Float(f64),
     Str(Rc<str>),
+    Date(Date),
+    /// A `timedelta` of whole days.
+    Days(i64),
+    /// A `relativedelta`.
+    Delta(Rc<RelativeDelta>),
     Tuple(Rc<[Value]>),
     List(Rc<RefCell<Vec<Value>>>),
     Dict(Rc<RefCell<Dict>>),
@@ -196,6 +202,8 @@ fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
         Value::Float(f) if f.fract() == 0.0 && f.abs() < 9.0e18 => (*f as i64).hash(state),
         Value::Float(f) => f.to_bits().hash(state),
         Value::Str(s) => s.hash(state),
+        Value::Date(d) => d.hash(state),
+        Value::Days(n) => n.hash(state),
         Value::Tuple(items) => items.iter().for_each(|v| hash_value(v, state)),
         Value::Records(r) => {
             r.model.hash(state);
@@ -252,6 +260,9 @@ impl Value {
             Self::Int(_) => "int",
             Self::Float(_) => "float",
             Self::Str(_) => "str",
+            Self::Date(_) => "datetime.date",
+            Self::Days(_) => "datetime.timedelta",
+            Self::Delta(_) => "relativedelta",
             Self::Tuple(_) => "tuple",
             Self::List(_) => "list",
             Self::Dict(_) => "dict",
@@ -275,6 +286,8 @@ impl Value {
             Self::Int(i) => *i != 0,
             Self::Float(f) => *f != 0.0,
             Self::Str(s) => !s.is_empty(),
+            Self::Days(n) => *n != 0,
+            Self::Delta(r) => r.truthy(),
             Self::Tuple(t) => !t.is_empty(),
             Self::List(l) => !l.borrow().is_empty(),
             Self::Dict(d) | Self::View(d, _) => !d.borrow().map.is_empty(),
@@ -282,9 +295,12 @@ impl Value {
             Self::Set(s) => !s.borrow().map.is_empty(),
             Self::FrozenSet(s) => !s.map.is_empty(),
             Self::Records(r) => !r.ids.is_empty(),
-            Self::Env(_) | Self::Fields(_) | Self::Func(_) | Self::Builtin(_) | Self::Iter(_) => {
-                true
-            }
+            Self::Date(_)
+            | Self::Env(_)
+            | Self::Fields(_)
+            | Self::Func(_)
+            | Self::Builtin(_)
+            | Self::Iter(_) => true,
         }
     }
 
@@ -308,6 +324,9 @@ impl Value {
                 *a as f64 == *b && (*a as f64) as i128 == i128::from(*a)
             }
             (Self::Str(a), Self::Str(b)) => a == b,
+            (Self::Date(a), Self::Date(b)) => a == b,
+            (Self::Days(a), Self::Days(b)) => a == b,
+            (Self::Delta(a), Self::Delta(b)) => a == b,
             (Self::Tuple(a), Self::Tuple(b)) => eq_all(a, b),
             (Self::List(a), Self::List(b)) => Rc::ptr_eq(a, b) || eq_all(&a.borrow(), &b.borrow()),
             (Self::Dict(_) | Self::FrozenDict(_), Self::Dict(_) | Self::FrozenDict(_)) => {

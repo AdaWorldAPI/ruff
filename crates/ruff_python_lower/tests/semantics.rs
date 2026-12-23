@@ -72,8 +72,9 @@ fn every_case_agrees_with_cpython() {
             Ok(v) => rt::format::repr(&v),
             Err(e) => format!("!{}", e.kind),
         };
-        // This one uses syntax the compiler refuses: it must raise, not answer.
-        let python = if name == "case_not_lowered_is_an_error" {
+        // Syntax the compiler refuses, and a value the runtime has not: both must
+        // raise, and nothing may catch that.
+        let python = if name.starts_with("case_not_lowered_is_") {
             "!NotLoweredError".into()
         } else {
             python

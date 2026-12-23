@@ -15,8 +15,24 @@ pub const NAMES: &[&str] = &[
     "all",
     "any",
     "bool",
+    "calendar.isleap",
+    "calendar.monthrange",
+    "calendar.weekday",
     "collections.OrderedDict",
     "collections.defaultdict",
+    "datetime.date",
+    "datetime.date.fromisoformat",
+    "datetime.date.today",
+    // Of a time of day only the names: `isinstance(_, datetime)` is answered,
+    // and calling one is an error.
+    "datetime.datetime",
+    "datetime.datetime.combine",
+    "datetime.datetime.now",
+    "datetime.datetime.strptime",
+    "datetime.time.max",
+    "datetime.time.min",
+    "datetime.timedelta",
+    "dateutil.relativedelta.relativedelta",
     "dict",
     "dict.fromkeys",
     "enumerate",
@@ -49,6 +65,11 @@ pub const NAMES: &[&str] = &[
     "odoo.Command.unlink",
     "odoo.Command.update",
     "odoo.Model",
+    "odoo.fields.Date.context_today",
+    "odoo.fields.Date.from_string",
+    "odoo.fields.Date.to_date",
+    "odoo.fields.Date.to_string",
+    "odoo.fields.Date.today",
     "odoo.frozendict",
     "odoo.translate",
     "range",
@@ -95,10 +116,13 @@ fn to_int(f: f64) -> R {
         )]
         return Ok(Value::Int(f as i64));
     }
-    Err(Exc::new(
-        "OverflowError",
-        "integer result does not fit in 64 bits",
-    ))
+    if f.is_infinite() {
+        return Err(Exc::new(
+            "OverflowError",
+            "cannot convert float infinity to integer",
+        ));
+    }
+    Err(Exc::not_lowered("an integer beyond 64 bits"))
 }
 
 /// Stable sort by `key`, in Python's `<`.
@@ -213,6 +237,7 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
             | ("int", Value::Bool(_))
             | ("dict", Value::FrozenDict(_))
             | ("object", _) => true,
+            ("dateutil.relativedelta.relativedelta", v) => matches!(v, Value::Delta(_)),
             ("odoo.frozendict", v) => v.type_name() == "frozendict",
             ("collections.defaultdict", Value::Dict(d)) => d.borrow().factory.is_some(),
             (name, v) => name == v.type_name(),
@@ -534,7 +559,8 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let parts = items(&p.varargs())?.iter().map(iter).collect::<R<_>>()?;
             Iter::Zip { parts, strict }.into_value()
         }
-        _ => return Err(Exc::not_lowered(format!("{name}()"))),
+        _ => crate::date::call(ctx, name, &mut p)?
+            .ok_or_else(|| Exc::not_lowered(format!("{name}()")))?,
     };
     p.finish()?;
     Ok(out)
@@ -578,5 +604,5 @@ pub fn len(value: &Value) -> R<i64> {
             )));
         }
     };
-    i64::try_from(n).map_err(|_| Exc::new("OverflowError", "len()"))
+    i64::try_from(n).map_err(|_| Exc::not_lowered("len()"))
 }

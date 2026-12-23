@@ -3,8 +3,12 @@
 Every function named case_* takes nothing. `record.py` runs them on CPython and
 writes what they return, or the exception they raise.
 """
+import calendar
 import math
 from collections import defaultdict
+from datetime import date, datetime, timedelta
+
+from dateutil.relativedelta import relativedelta
 
 LIMITS = {'low': 0.1, 'high': 9.5}
 
@@ -249,3 +253,128 @@ def case_too_many_values():
 
 def case_not_lowered_is_an_error():
     return [x := 3]
+
+
+def case_dates():
+    out = []
+    for start in (date(2024, 1, 31), date(2023, 12, 1), date(2024, 2, 29), date(1, 1, 1), date(9999, 12, 31), date(1900, 2, 28)):
+        for delta in (
+            relativedelta(months=1), relativedelta(months=-1), relativedelta(day=1, months=1, days=-1), relativedelta(years=-4), relativedelta(months=25, day=31),
+            relativedelta(weeks=2, days=-3), relativedelta(year=2025, month=2, day=30), relativedelta(months=-14), timedelta(days=40), timedelta(-1), timedelta(weeks=1),
+        ):
+            for sign in (1, -1):
+                try:
+                    out.append(start + delta if sign == 1 else start - delta)
+                except (ValueError, OverflowError):
+                    out.append(None)
+    return out
+
+
+def case_date_parts():
+    day = date(2024, 2, 29)
+    return [
+        day, str(day), f'{day}', '%s' % day, day.year, day.month, day.day, day.weekday(), day.isoweekday(), day.isoformat(), day.toordinal(), day.strftime('%d.%m.%Y 100%%'),
+        day.replace(day=1), day.replace(2023, 3), day.replace(month=12, day=31), date.fromisoformat('0987-06-05'), [int(v) for v in calendar.monthrange(2023, 2)], calendar.isleap(1900), int(calendar.weekday(2000, 1, 1)),
+        isinstance(day, date), isinstance(day, datetime), isinstance('2024-01-01', date),
+    ]
+
+
+def case_date_order():
+    days = [date(2024, 3, 1), date(2023, 12, 31), date(2024, 2, 29)]
+    seen = {days[0]: 'a', date(2024, 3, 1): 'b'}
+    return [sorted(days), max(days), days[0] > days[1], days[0] == date(2024, 3, 1), days[0] == '2024-03-01', seen, days[0] - days[1], (days[0] - days[1]).days, days[1] - days[0] < timedelta(0), bool(days[0] - days[0])]
+
+
+def case_relativedelta_algebra():
+    a = relativedelta(months=13, days=5, day=31)
+    b = relativedelta(years=1, months=-14, day=1)
+    return [a, b, a + b, a - b, b - a, -a, a == relativedelta(years=1, months=1, days=5, day=31), bool(relativedelta()), bool(relativedelta(day=1)), a.years, a.months, a.day, a.year, timedelta(1) * 3 - timedelta(5), relativedelta(days=False)]
+
+
+def case_date_out_of_range():
+    return date(2023, 2, 29)
+
+
+def case_date_compared_with_a_string():
+    return date(2023, 2, 28) < '2024'
+
+
+def case_try():
+    log = []
+
+    def number(text):
+        try:
+            value = int(text)
+        except ValueError:
+            log.append('not a number')
+            return -1
+        else:
+            log.append('else')
+        return value
+
+    def first(items):
+        for item in items:
+            try:
+                if item == 0:
+                    continue
+                if item == 'stop':
+                    break
+                if 10 / item > 4:
+                    return item
+            except TypeError:
+                log.append(item)
+        else:
+            return 'none'
+        return 'stopped'
+
+    results = [number('12'), number('x'), first([0, 5, 'a', 2]), first([9, 'stop', 2]), first([9])]
+    try:
+        try:
+            {}['missing']
+        except IndexError:
+            log.append('never')
+        except LookupError:
+            log.append('lookup')
+            raise
+    except (TypeError, KeyError):
+        log.append('again')
+    try:
+        try:
+            log.append('try')
+        except Exception:
+            log.append('never')
+        else:
+            raise ValueError('from else')
+    except Exception:
+        log.append('outer')
+    total = 0
+    for i in range(6):
+        try:
+            for j in range(6):
+                if j == i:
+                    break
+                if j > 3:
+                    raise RuntimeError
+                total += 1
+            else:
+                total += 100
+        except ArithmeticError:
+            total = -1
+        except RuntimeError:
+            total += 1000
+            break
+    return [results, log, total]
+
+
+def case_an_except_lets_others_pass():
+    try:
+        return 1 / 0
+    except (ValueError, KeyError):
+        return 'caught'
+
+
+def case_not_lowered_is_not_caught():
+    try:
+        return date(2024, 1, 1) + relativedelta(hours=1)
+    except Exception:
+        return 'caught'
