@@ -26,10 +26,12 @@ mod iter;
 pub mod methods;
 pub mod ops;
 pub mod recordset;
+mod sql;
 mod value;
 
 pub use call::{Args, Cell, Ctx, Flow, Func, Function, Method, Params, func, unbound};
 pub use date::{Date, RelativeDelta};
 pub use host::{FieldType, Host, MemoryHost};
 pub use iter::{Iter, generator, iter};
+pub use sql::Sql;
 pub use value::{Dict, Env, Exc, Key, R, Records, Set, Value};

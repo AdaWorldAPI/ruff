@@ -67,6 +67,8 @@ pub const NAMES: &[&str] = &[
     "odoo.Command.unlink",
     "odoo.Command.update",
     "odoo.Model",
+    "odoo.SQL",
+    "odoo.SQL.identifier",
     "odoo.fields.Date.context_today",
     "odoo.fields.Date.from_string",
     "odoo.fields.Date.to_date",
@@ -273,6 +275,7 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
             | ("dict", Value::FrozenDict(_))
             | ("object", _) => true,
             ("dateutil.relativedelta.relativedelta", v) => matches!(v, Value::Delta(_)),
+            ("odoo.SQL", v) => matches!(v, Value::Sql(_)),
             // It is kept as a plain dictionary, so the two cannot be told apart.
             ("collections.OrderedDict", Value::Dict(_)) => {
                 return Err(Exc::not_lowered("isinstance(_, OrderedDict)"));
@@ -647,6 +650,7 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             Iter::Zip { parts, strict }.into_value()
         }
         _ => crate::date::call(ctx, name, &mut p)?
+            .map_or_else(|| crate::sql::call(name, &mut p), |out| Ok(Some(out)))?
             .ok_or_else(|| Exc::not_lowered(format!("{name}()")))?,
     };
     p.finish()?;
@@ -682,6 +686,8 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
                 value.type_name()
             )))
         }
+        Value::Sql(_) if &**name == "join" => method(),
+        Value::Sql(sql) => sql.attr(name),
         _ => match crate::date::attr(value, name) {
             Some(part) => Ok(part),
             None if find(crate::methods::NAMES).is_some() => method(),
