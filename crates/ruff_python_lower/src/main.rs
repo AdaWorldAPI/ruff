@@ -23,20 +23,33 @@ fn main() -> Result<ExitCode> {
     let root = std::env::var_os(&config.source_env)
         .map(PathBuf::from)
         .with_context(|| format!("set {} to the source checkout", config.source_env))?;
-    let head = Command::new("git")
-        .args(["-c", "safe.directory=*", "-C"])
-        .arg(&root)
-        .args(["rev-parse", "HEAD"])
-        .output()?;
-    let head = String::from_utf8_lossy(&head.stdout).trim().to_owned();
+    let git = |args: &[&str]| -> Result<Vec<u8>> {
+        let done = Command::new("git")
+            .args(["-c", "safe.directory=*", "-C"])
+            .arg(&root)
+            .args(args)
+            .output()?;
+        if !done.status.success() {
+            bail!(
+                "git {}: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&done.stderr)
+            );
+        }
+        Ok(done.stdout)
+    };
+    let head = String::from_utf8(git(&["rev-parse", "HEAD"])?)?;
+    let head = head.trim();
     if head != config.source_revision {
         bail!(
             "the checkout is at {head}, the config wants {}",
             config.source_revision
         );
     }
+    // The files as the commit has them, whatever the working tree holds.
     let compiled = compile(&config, &|p| {
-        std::fs::read_to_string(root.join(p)).with_context(|| p.to_owned())
+        let shown = git(&["show", &format!("{}:./{p}", config.source_revision)])?;
+        String::from_utf8(shown).with_context(|| p.to_owned())
     })?;
 
     let output = base.join(&config.output);

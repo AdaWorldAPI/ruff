@@ -16,6 +16,7 @@ pub enum Part {
 }
 
 pub enum Iter {
+    Done,
     List(Rc<RefCell<Vec<Value>>>, usize),
     /// A reversed list, with the number of items still to come.
     Reversed(Rc<RefCell<Vec<Value>>>, usize),
@@ -26,7 +27,8 @@ pub enum Iter {
         len: usize,
     },
     Fixed(std::vec::IntoIter<Value>),
-    Enumerate(Box<Iter>, i64),
+    /// With the next index, unless it leaves 64 bits.
+    Enumerate(Box<Iter>, Option<i64>),
     Zip {
         parts: Vec<Iter>,
         strict: bool,
@@ -47,17 +49,20 @@ impl Iter {
     #[expect(clippy::should_implement_trait, reason = "fallible")]
     pub fn next(&mut self) -> R<Option<Value>> {
         Ok(match self {
+            // Once at its end an iterator stays there, also when the container
+            // grows again.
+            Self::Done => None,
             Self::List(list, at) => {
                 let item = list.borrow().get(*at).cloned();
                 *at += 1;
-                item
+                self.or_done(item)
             }
             Self::Reversed(list, left) => {
-                let Some(at) = left.checked_sub(1) else {
-                    return Ok(None);
-                };
-                *left = at;
-                list.borrow().get(at).cloned()
+                let item = left.checked_sub(1).and_then(|at| {
+                    *left = at;
+                    list.borrow().get(at).cloned()
+                });
+                self.or_done(item)
             }
             Self::Dict {
                 dict,
@@ -73,13 +78,18 @@ impl Iter {
                     ));
                 }
                 *at += 1;
-                entry(&dict, *part, *at - 1)
+                let item = entry(&dict, *part, *at - 1);
+                drop(dict);
+                self.or_done(item)
             }
             Self::Fixed(items) => items.next(),
             Self::Enumerate(inner, n) => match inner.next()? {
                 Some(item) => {
-                    *n += 1;
-                    Some(Value::tuple(vec![Value::Int(*n - 1), item]))
+                    let Some(at) = *n else {
+                        return Err(Exc::not_lowered("an integer beyond 64 bits"));
+                    };
+                    *n = at.checked_add(1);
+                    Some(Value::tuple(vec![Value::Int(at), item]))
                 }
                 None => None,
             },
@@ -112,6 +122,13 @@ impl Iter {
             }
             Self::Shared(inner) => return inner.borrow_mut().next(),
         })
+    }
+
+    fn or_done(&mut self, item: Option<Value>) -> Option<Value> {
+        if item.is_none() {
+            *self = Self::Done;
+        }
+        item
     }
 
     pub fn collect(mut self) -> R<Vec<Value>> {

@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 
 use crate::call::{Args, Ctx, call};
+use crate::iter::Part;
 use crate::value::{Dict, Exc, Key, R, Records, Set, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,7 +200,6 @@ fn set_op(op: Op, a: &Set, b: &Set) -> Option<Set> {
 
 /// A set, or a view of keys or items as one.
 fn as_set(value: &Value) -> R<Option<Set>> {
-    use crate::iter::Part;
     match value {
         Value::Set(s) => Ok(Some(s.borrow().clone())),
         Value::FrozenSet(s) => Ok(Some((**s).clone())),
@@ -284,8 +284,12 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> R {
         (Op::Add, Value::Tuple(x), Value::Tuple(y)) => {
             return Ok(Value::tuple(x.iter().chain(y.iter()).cloned().collect()));
         }
-        (Op::Mul, Value::Int(n), seq) | (Op::Mul, seq, Value::Int(n)) => {
-            let n = usize::try_from(*n).unwrap_or(0);
+        (Op::Mul, n @ (Value::Int(_) | Value::Bool(_)), seq)
+        | (Op::Mul, seq, n @ (Value::Int(_) | Value::Bool(_))) => {
+            let n = match num(n) {
+                Some(Num::Int(n)) => usize::try_from(n).unwrap_or(0),
+                _ => 0,
+            };
             match seq {
                 Value::Str(s) => return Ok(Value::str(s.repeat(n))),
                 Value::List(l) => return Ok(Value::list(repeat(&l.borrow(), n))),
@@ -341,6 +345,14 @@ pub fn inplace(op: Op, a: &Value, b: &Value) -> R {
             l.borrow_mut().extend(items);
             Ok(a.clone())
         }
+        (Op::Mul, Value::List(l)) => {
+            let Value::List(repeated) = binary(op, a, b)? else {
+                return Err(unsupported(op, a, b));
+            };
+            let items = repeated.borrow().clone();
+            *l.borrow_mut() = items;
+            Ok(a.clone())
+        }
         (Op::BitOr, Value::Dict(d)) => {
             let other = b.with_dict(Clone::clone);
             if !matches!(b, Value::Dict(_) | Value::FrozenDict(_)) {
@@ -372,14 +384,29 @@ pub fn neg(value: &Value) -> R {
     }
 }
 
+/// The exact order of an integer and a float. Rounding the integer keeps the
+/// order unless the two tie; then the float is integral and the integers decide.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a float that ties with an i64 fits in an i128"
+)]
+fn int_float(x: i64, y: f64) -> Option<Ordering> {
+    match float(x).partial_cmp(&y) {
+        Some(Ordering::Equal) => Some(i128::from(x).cmp(&(y as i128))),
+        order => order,
+    }
+}
+
 /// The order of two values, for `<` and its kin. `None` when neither is less
 /// and they are not equal (a NaN).
 pub fn compare(a: &Value, b: &Value) -> R<Option<Ordering>> {
     match (num(a), num(b)) {
         (Some(Num::Int(x)), Some(Num::Int(y))) => return Ok(Some(x.cmp(&y))),
         (Some(Num::Float(x)), Some(Num::Float(y))) => return Ok(x.partial_cmp(&y)),
-        (Some(Num::Int(x)), Some(Num::Float(y))) => return Ok(float(x).partial_cmp(&y)),
-        (Some(Num::Float(x)), Some(Num::Int(y))) => return Ok(x.partial_cmp(&float(y))),
+        (Some(Num::Int(x)), Some(Num::Float(y))) => return Ok(int_float(x, y)),
+        (Some(Num::Float(x)), Some(Num::Int(y))) => {
+            return Ok(int_float(y, x).map(Ordering::reverse));
+        }
         _ => {}
     }
     let sequence = |x: &[Value], y: &[Value]| {
@@ -438,6 +465,13 @@ pub fn is(a: &Value, b: &Value) -> bool {
         (Value::Dict(x), Value::Dict(y)) => Rc::ptr_eq(x, y),
         (Value::Set(x), Value::Set(y)) => Rc::ptr_eq(x, y),
         (Value::Records(x), Value::Records(y)) => Rc::ptr_eq(x, y),
+        (Value::Tuple(x), Value::Tuple(y)) => Rc::ptr_eq(x, y),
+        (Value::Str(x), Value::Str(y)) => Rc::ptr_eq(x, y),
+        (Value::FrozenDict(x), Value::FrozenDict(y)) => Rc::ptr_eq(x, y),
+        (Value::FrozenSet(x), Value::FrozenSet(y)) => Rc::ptr_eq(x, y),
+        (Value::Iter(x), Value::Iter(y)) => Rc::ptr_eq(x, y),
+        (Value::Func(x), Value::Func(y)) => Rc::ptr_eq(&x.f, &y.f),
+        (Value::Env(_), Value::Env(_)) => a.py_eq(b),
         (Value::Builtin(x), Value::Builtin(y)) => x == y,
         _ => false,
     }
@@ -447,9 +481,7 @@ pub fn is(a: &Value, b: &Value) -> bool {
 pub fn contains(ctx: &Ctx, container: &Value, item: &Value) -> R<bool> {
     let hashed = || Key::new(item.clone());
     match container {
-        Value::Dict(d) | Value::View(d, crate::iter::Part::Keys) => {
-            Ok(d.borrow().map.contains_key(&hashed()?))
-        }
+        Value::Dict(d) | Value::View(d, Part::Keys) => Ok(d.borrow().map.contains_key(&hashed()?)),
         Value::FrozenDict(d) => Ok(d.map.contains_key(&hashed()?)),
         Value::Set(_) | Value::FrozenSet(_) => {
             let key = hashed()?;

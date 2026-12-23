@@ -56,11 +56,8 @@ fn the_committed_rust_is_current() {
 
 #[test]
 fn every_case_agrees_with_cpython() {
-    let ctx = rt::Ctx {
-        host: Rc::new(rt::MemoryHost::default()),
-        methods: generated::METHODS,
-        python_minor: 12,
-    };
+    let host = Rc::new(rt::MemoryHost::default());
+    let ctx = rt::Ctx::new(host, generated::METHODS, 12);
     let mut wrong = Vec::new();
     for (name, python) in expected() {
         let f = generated::FUNCTIONS
@@ -89,11 +86,7 @@ fn every_case_agrees_with_cpython() {
 #[test]
 fn sum_follows_the_python_version() {
     let sum = |python_minor| {
-        let ctx = rt::Ctx {
-            host: Rc::new(rt::MemoryHost::default()),
-            methods: &[],
-            python_minor,
-        };
+        let ctx = rt::Ctx::new(Rc::new(rt::MemoryHost::default()), &[], python_minor);
         let tenths = rt::Value::list(vec![rt::Value::Float(0.1); 10]);
         rt::format::repr(&rt::builtins::call(&ctx, "sum", rt::Args::new().pos(tenths)).unwrap())
     };
@@ -107,14 +100,22 @@ fn sum_follows_the_python_version() {
 fn what_is_not_lowered_is_reported() {
     let (config, compiled) = compiled();
     let report = report::report(&config, &compiled);
-    assert_eq!(report.not_lowered, 1);
-    assert_eq!(report.slag.len(), 1);
-    assert_eq!(report.slag[0].reason, "syntax_not_in_subset");
-    assert!(
-        report.slag[0].items[0].contains("a slice with a step"),
-        "{:?}",
-        report.slag[0].items
-    );
+    assert_eq!(report.not_lowered, 3);
+    let slag: Vec<String> = report
+        .slag
+        .iter()
+        .flat_map(|s| s.items.iter().map(move |i| format!("{}: {i}", s.reason)))
+        .collect();
+    for (reason, what) in [
+        ("syntax_not_in_subset", "a slice with a step"),
+        ("syntax_not_in_subset", "raise with a cause"),
+        ("name_not_resolved", "semantics.TWICE"),
+    ] {
+        let found = slag
+            .iter()
+            .any(|s| s.starts_with(reason) && s.ends_with(what));
+        assert!(found, "no {reason} {what} in {slag:?}");
+    }
 
     let files = report::files(&config, &compiled);
     let rows = &files["semantics.rows.tsv"];
@@ -128,6 +129,10 @@ fn what_is_not_lowered_is_reported() {
             .lines()
             .filter(|l| !l.starts_with('#'))
             .collect::<Vec<_>>(),
-        ["BODY_NOT_STRUCTURED\tsemantics::semantics::case_not_lowered_is_an_error"]
+        [
+            "BODY_NOT_STRUCTURED\tsemantics::semantics::case_not_lowered_is_a_name_bound_twice",
+            "BODY_NOT_STRUCTURED\tsemantics::semantics::case_not_lowered_is_a_raise_with_a_cause",
+            "BODY_NOT_STRUCTURED\tsemantics::semantics::case_not_lowered_is_an_error",
+        ]
     );
 }

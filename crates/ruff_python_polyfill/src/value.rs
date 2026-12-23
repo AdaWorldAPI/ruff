@@ -7,7 +7,7 @@ use indexmap::IndexMap;
 
 use crate::call::Func;
 use crate::date::{Date, RelativeDelta};
-use crate::iter::Iter;
+use crate::iter::{Iter, Part};
 
 /// A raised Python exception.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,7 +82,7 @@ pub enum Value {
     Set(Rc<RefCell<Set>>),
     FrozenSet(Rc<Set>),
     /// A live view of a dictionary (`d.items()`).
-    View(Rc<RefCell<Dict>>, crate::iter::Part),
+    View(Rc<RefCell<Dict>>, Part),
     Records(Rc<Records>),
     Env(Rc<Env>),
     /// `Model._fields`.
@@ -201,7 +201,13 @@ fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
             clippy::cast_possible_truncation,
             reason = "checked: the value is integral and in range"
         )]
-        Value::Float(f) if f.fract() == 0.0 && f.abs() < 9.0e18 => (*f as i64).hash(state),
+        // From -2**63 to below 2**63: every float an `i64` may equal.
+        Value::Float(f)
+            if f.fract() == 0.0
+                && (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(f) =>
+        {
+            (*f as i64).hash(state);
+        }
         Value::Float(f) => f.to_bits().hash(state),
         Value::Str(s) => s.hash(state),
         Value::Date(d) => d.hash(state),
@@ -351,7 +357,41 @@ impl Value {
             (Self::Builtin(a), Self::Builtin(b)) => a == b,
             (Self::Field(a), Self::Field(b)) => a == b,
             (Self::Func(a), Self::Func(b)) => Rc::ptr_eq(&a.f, &b.f),
+            // Odoo keeps one environment per user, context and mode.
+            (Self::Env(a), Self::Env(b)) => {
+                Rc::ptr_eq(a, b)
+                    || (a.su == b.su && a.company == b.company && dict_eq(&a.context, &b.context))
+            }
+            (Self::Iter(a), Self::Iter(b)) => Rc::ptr_eq(a, b),
+            (Self::Fields(a), Self::Fields(b)) => a == b,
+            // Keys and items compare as sets. `d.values()` is a new object each
+            // time and equals no other.
+            (Self::View(_, Part::Keys | Part::Items), _)
+            | (_, Self::View(_, Part::Keys | Part::Items)) => {
+                match (self.elements(), other.elements()) {
+                    (Some(a), Some(b)) => {
+                        a.len() == b.len() && a.iter().all(|x| b.iter().any(|y| x.py_eq(y)))
+                    }
+                    _ => false,
+                }
+            }
             _ => false,
+        }
+    }
+
+    /// The elements of what compares as a set.
+    fn elements(&self) -> Option<Vec<Self>> {
+        match self {
+            Self::View(d, Part::Keys) => Some(d.borrow().map.keys().map(|k| k.0.clone()).collect()),
+            Self::View(d, Part::Items) => Some(
+                d.borrow()
+                    .map
+                    .iter()
+                    .map(|(k, v)| Self::tuple(vec![k.0.clone(), v.clone()]))
+                    .collect(),
+            ),
+            Self::Set(_) | Self::FrozenSet(_) => Some(self.with_set(|s| s.values().collect())),
+            _ => None,
         }
     }
 

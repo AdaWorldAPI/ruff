@@ -94,7 +94,7 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 d.borrow_mut().map.entry(key).or_insert(default).clone()
             }
             "update" => {
-                let source = p.optional("other")?;
+                let source = p.positional_only();
                 let mut args = Args::new();
                 if let Some(source) = source {
                     args = args.pos(source);
@@ -212,6 +212,25 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             }
             _ => return Err(missing()),
         },
+        // What only reads is the same for both kinds of set.
+        Value::Set(_) | Value::FrozenSet(_) if matches!(name, "copy" | "issubset" | "union") => {
+            let own = value.with_set(Clone::clone);
+            if name == "issubset" {
+                let other = Set::collect(iter(&p.required("other")?)?.collect()?)?;
+                Value::Bool(own.map.keys().all(|k| other.map.contains_key(k)))
+            } else {
+                let mut out = own;
+                if name == "union" {
+                    for more in iter(&p.varargs())?.collect()? {
+                        out.map.extend(Set::collect(iter(&more)?.collect()?)?.map);
+                    }
+                }
+                match value {
+                    Value::FrozenSet(_) => Value::FrozenSet(Rc::new(out)),
+                    _ => Value::set(out),
+                }
+            }
+        }
         Value::Set(s) => match name {
             "add" => {
                 let key = Key::new(p.required("elem")?)?;
@@ -227,22 +246,12 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 Value::None
             }
             "update" => {
-                let items = iter(&p.required("iterable")?)?.collect()?;
-                s.borrow_mut().map.extend(Set::collect(items)?.map);
+                for more in iter(&p.varargs())?.collect()? {
+                    let items = Set::collect(iter(&more)?.collect()?)?;
+                    s.borrow_mut().map.extend(items.map);
+                }
                 Value::None
             }
-            "union" => {
-                let mut out = s.borrow().clone();
-                for more in iter(&p.varargs())?.collect()? {
-                    out.map.extend(Set::collect(iter(&more)?.collect()?)?.map);
-                }
-                Value::set(out)
-            }
-            "issubset" => {
-                let other = Set::collect(iter(&p.required("other")?)?.collect()?)?;
-                Value::Bool(s.borrow().map.keys().all(|k| other.map.contains_key(k)))
-            }
-            "copy" => Value::set(s.borrow().clone()),
             "clear" => {
                 s.borrow_mut().map.clear();
                 Value::None
@@ -316,4 +325,39 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
     };
     p.finish()?;
     Ok(out)
+}
+
+/// Where a generator's items go one by one, because Python takes each before
+/// it asks for the next: `list.extend`, `set.update` and `dict.update`.
+pub struct Feed<'a> {
+    to: &'a Value,
+}
+
+impl<'a> Feed<'a> {
+    pub fn new(to: &'a Value, name: &str) -> R<Self> {
+        match (to, name) {
+            (Value::List(_), "extend") | (Value::Set(_) | Value::Dict(_), "update") => {
+                Ok(Self { to })
+            }
+            _ => Err(ops::no_attribute(to, name)),
+        }
+    }
+
+    pub fn push(&self, item: Value) -> R<()> {
+        match self.to {
+            Value::List(l) => l.borrow_mut().push(item),
+            Value::Set(s) => {
+                let key = Key::new(item)?;
+                s.borrow_mut().map.insert(key, ());
+            }
+            Value::Dict(d) => {
+                let mut pair = ops::unpack(&item, 2)?;
+                if let (Some(key), Some(value)) = (pair.next(), pair.next()) {
+                    d.borrow_mut().insert(key, value)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
 }

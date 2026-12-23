@@ -3,9 +3,15 @@
 //! module and an extension of it.
 
 use std::collections::BTreeSet;
+use std::path::Path;
+use std::rc::Rc;
 
 use ruff_python_lower::config::Config;
 use ruff_python_lower::{compile, emit, report};
+use ruff_python_polyfill as rt;
+
+#[path = "data/models.generated.rs"]
+mod generated;
 
 const BASE: &str = r"
 from odoo import api, models
@@ -101,6 +107,81 @@ fn run(config: &Config) -> (String, BTreeSet<String>, Vec<String>) {
     (emit::lib_rs(config, &compiled), rows, slag)
 }
 
+/// The generated crate, compiled and run. `LOWER_BLESS=1` rewrites it.
+#[test]
+fn the_generated_methods_run() {
+    let config = config(&["shape.total", "shape.area"], "");
+    let (code, _, _) = run(&config);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/models.generated.rs");
+    if std::env::var_os("LOWER_BLESS").is_some() {
+        std::fs::write(&path, &code).unwrap();
+    }
+    assert!(
+        code == std::fs::read_to_string(&path).unwrap(),
+        "run with LOWER_BLESS=1 and review the diff"
+    );
+
+    let mut host = rt::MemoryHost::default();
+    for field in ["width", "height"] {
+        host.define("shape", field, rt::FieldType::Int);
+        host.put("shape", 1, field, rt::Value::Int(3));
+        host.put("shape", 2, field, rt::Value::Int(5));
+    }
+    host.define("circle", "radius", rt::FieldType::Int);
+    host.put("circle", 1, "radius", rt::Value::Int(2));
+    let ctx = rt::Ctx::new(Rc::new(host), generated::METHODS, 12);
+    let records = |model, ids| rt::Value::records(model, ids, Rc::default());
+    let total = |of| {
+        let args = rt::Args::new().pos(of);
+        rt::ops::call_method(&ctx, &records("shape", Vec::new()), "total", args)
+    };
+    // The extension adds one to each area.
+    let shapes = total(records("shape", vec![1, 2])).unwrap();
+    assert!(shapes.py_eq(&rt::Value::Int(9 + 1 + 25 + 1)), "{shapes:?}");
+    let circles = total(records("circle", vec![1])).unwrap();
+    assert!(circles.py_eq(&rt::Value::Int(4)), "{circles:?}");
+}
+
+#[test]
+fn records_answer_as_in_odoo() {
+    let mut host = rt::MemoryHost::default();
+    host.define("res.company", "name", rt::FieldType::Scalar);
+    let ctx = rt::Ctx::new(Rc::new(host), &[], 12);
+    let call = |value: &rt::Value, name, args| rt::ops::call_method(&ctx, value, name, args);
+    let env = |value: &rt::Value| match value {
+        rt::Value::Records(r) => (*r.env).clone(),
+        other => panic!("{other:?}"),
+    };
+    let args = || rt::Args::new();
+    let records = |ids| rt::Value::records("res.company", ids, Rc::default());
+
+    let two = records(vec![1, 2]);
+    let ids = call(&two, "mapped", args().pos(rt::Value::str("id"))).unwrap();
+    assert_eq!(rt::format::repr(&ids), "[1, 2]");
+
+    // A context given in place of the current one keeps the companies.
+    let one = call(
+        &two,
+        "with_context",
+        args().kw("allowed_company_ids", ids.clone()),
+    )
+    .unwrap();
+    let other = rt::Value::dict(rt::Dict::default());
+    let kept = env(&call(&one, "with_context", args().pos(other)).unwrap()).context;
+    let companies = rt::Value::str("allowed_company_ids");
+    assert!(kept.get(&companies).is_some_and(|v| v.py_eq(&ids)));
+    let own = args().kw("allowed_company_ids", rt::Value::None);
+    let own = env(&call(&one, "with_context", own).unwrap()).context;
+    assert!(own.get(&companies).is_some_and(rt::Value::is_none));
+
+    let company = |of| call(&two, "with_company", args().pos(of)).map(|r| env(&r).company);
+    assert_eq!(company(rt::Value::Int(0)), Ok(None));
+    assert_eq!(company(rt::Value::Int(3)), Ok(Some(3)));
+    assert_eq!(company(records(vec![4])), Ok(Some(4)));
+    assert_eq!(company(records(Vec::new())), Ok(None));
+    assert_eq!(&*company(two.clone()).unwrap_err().kind, "ValueError");
+}
+
 #[test]
 fn an_extension_overrides_and_super_reaches_what_it_overrides() {
     let (code, rows, slag) = run(&config(&["shape.area"], ""));
@@ -112,6 +193,82 @@ fn an_extension_overrides_and_super_reaches_what_it_overrides() {
         rows.contains("CALLS_RESOLVED demo::shape::area demo::base::shape::area"),
         "{rows:?}"
     );
+}
+
+#[test]
+fn definitions_of_one_module_keep_apart() {
+    const TWO: &str = "
+class A(Model):
+    _name = 'm'
+    def f(self):
+        return 0
+    def f(self):
+        return 1
+class B(Model):
+    _inherit = 'm'
+    def f(self):
+        return super().f() + 1
+class C(Model):
+    _inherit = 'm'
+    def f(self):
+        return super().f() + 1
+";
+    let config = config(&["m.f"], "");
+    let read = |p: &str| Ok(if p == "base.py" { TWO } else { "" }.to_owned());
+    let compiled = compile(&config, &read).unwrap();
+    let rows = &report::files(&config, &compiled)["demo.rows.tsv"];
+    for edge in [
+        "CALLS_RESOLVED\tdemo::m::f\tdemo::base::m::f::1\t",
+        "CALLS_RESOLVED\tdemo::base::m::f::1\tdemo::base::m::f::0\t",
+    ] {
+        assert!(rows.contains(edge), "no {edge} in {rows}");
+    }
+    // The first `f` of class A is gone, as in Python.
+    let code = emit::lib_rs(&config, &compiled);
+    assert!(!code.contains("Ok(rt::Value::Int(0))"), "{code}");
+}
+
+#[test]
+fn two_units_of_one_name_are_an_error() {
+    let config = config(&["base.compute", "base.other"], "");
+    let read = |p: &str| {
+        let text = "class A(Model):\n    _name = 'base'\n    def compute(self):\n        return 1\ndef compute():\n    return 2\ndef other():\n    return compute()\n";
+        Ok(if p == "base.py" { text } else { "" }.to_owned())
+    };
+    let error = compile(&config, &read).err().unwrap().to_string();
+    assert!(error.contains("base__compute"), "{error}");
+}
+
+#[test]
+fn a_package_imports_from_itself() {
+    let mut config = config(&["base.f"], "");
+    config.slice.modules[0].path = "base/__init__.py".into();
+    config.slice.modules[1].name = "base.ext".into();
+    let read = |p: &str| {
+        Ok(if p == "ext.py" {
+            "def g():\n    return 1\n"
+        } else {
+            "from .ext import g\ndef f():\n    return g()\n"
+        }
+        .to_owned())
+    };
+    let compiled = compile(&config, &read).unwrap();
+    assert_eq!(report::report(&config, &compiled).not_lowered, 0);
+}
+
+#[test]
+fn async_functions_are_refused() {
+    let config = config(&["base.f"], "");
+    let read = |p: &str| {
+        Ok(if p == "base.py" {
+            "async def f():\n    return 1\n"
+        } else {
+            ""
+        }
+        .to_owned())
+    };
+    let compiled = compile(&config, &read).unwrap();
+    assert_eq!(report::report(&config, &compiled).not_lowered, 1);
 }
 
 #[test]

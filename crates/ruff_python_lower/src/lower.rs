@@ -157,7 +157,10 @@ const CONSUMERS: &[&str] = &[
 ];
 
 /// Methods that do.
-const CONSUMER_METHODS: &[&str] = &["browse", "extend", "join", "update"];
+const CONSUMER_METHODS: &[&str] = &["browse", "join"];
+
+/// Methods that take one item before they ask a generator for the next.
+const FEEDING_METHODS: &[&str] = &["extend", "update"];
 
 /// The builtin exceptions and the class each derives from.
 const EXCEPTIONS: &[(&str, &str)] = &[
@@ -267,6 +270,16 @@ impl<'a> Lowerer<'a> {
             self.unit(unit);
         }
         self.out.units.sort_by(|a, b| a.unit.cmp(&b.unit));
+        let mut names = BTreeMap::new();
+        for unit in &self.out.units {
+            if let Some(other) = names.insert(&unit.ident, &unit.qualified) {
+                anyhow::bail!(
+                    "{other} and {} would both be the Rust function {}",
+                    unit.qualified,
+                    unit.ident
+                );
+            }
+        }
         Ok(self.out)
     }
 
@@ -298,26 +311,8 @@ impl<'a> Lowerer<'a> {
         })
     }
 
-    /// The Codegraph symbol of a unit. A definition that another overrides
-    /// carries its module, so the two stay apart.
     fn symbol(&self, unit: &Unit) -> String {
-        let ns = &self.config.namespace;
-        match unit {
-            Unit::Method { model, name, nth } => {
-                let defs = self.definitions(model, name);
-                if *nth + 1 == defs.len() {
-                    format!("{ns}::{model}::{name}")
-                } else {
-                    format!(
-                        "{ns}::{}::{model}::{name}",
-                        self.slice.modules[defs[*nth].module].name
-                    )
-                }
-            }
-            Unit::Function { module, name } | Unit::Constant { module, name } => {
-                format!("{ns}::{}::{name}", self.slice.modules[*module].name)
-            }
-        }
+        symbol(self.slice, &self.config.namespace, unit)
     }
 
     fn rust_ident(&self, unit: &Unit) -> String {
@@ -341,7 +336,7 @@ impl<'a> Lowerer<'a> {
                 format!(
                     "{}__const_{}",
                     ident(&self.slice.modules[*module].name),
-                    ident(name).to_lowercase()
+                    ident(name)
                 )
             }
         }
@@ -393,7 +388,9 @@ impl<'a> Lowerer<'a> {
                     function: true,
                 });
                 let code = body.expr(value).map(|v| {
-                    format!("pub fn {name}(ctx: &rt::Ctx) -> rt::R {{\n    Ok({v})\n}}\n")
+                    format!(
+                        "pub fn {name}(ctx: &rt::Ctx) -> rt::R {{\n    ctx.global({qualified:?}, |ctx| Ok({v}))\n}}\n"
+                    )
                 });
                 let calls = body.calls;
                 (*module, qualified, value.range(), (code, calls))
@@ -590,6 +587,9 @@ impl<'l, 'a> Body<'l, 'a> {
     // ── functions ─────────────────────────────────────────────────────────
 
     fn def(&mut self, def: &StmtFunctionDef, name: &str) -> R {
+        if def.is_async {
+            return self.syntax(def, "an async function");
+        }
         for decorator in &def.decorator_list {
             let known = match &decorator.expression {
                 Expr::Call(c) => self.dotted(&c.func),
@@ -799,7 +799,9 @@ impl<'l, 'a> Body<'l, 'a> {
                     return None;
                 }
                 let module = &self.l.slice.modules[self.module];
-                if module.function(name).is_some() || module.constant(name).is_some() {
+                // A name the module binds in a way this compiler does not
+                // follow is still the module's, and no builtin.
+                if module.binds(name) && !module.imports.contains_key(name) {
                     return Some(format!("{}.{name}", module.name));
                 }
                 Some(
@@ -850,7 +852,9 @@ impl<'l, 'a> Body<'l, 'a> {
                 Ok(if is_constant {
                     format!("self::{name}(ctx)?")
                 } else {
-                    format!("rt::func({qualified:?}, self::{name})")
+                    format!(
+                        "ctx.global({qualified:?}, |_| Ok(rt::func({qualified:?}, self::{name})))?"
+                    )
                 })
             }
             None => self.fail(e, Reason::UnknownName, qualified),
@@ -977,7 +981,13 @@ impl<'l, 'a> Body<'l, 'a> {
             Stmt::AnnAssign(a) => match &a.value {
                 Some(value) => {
                     let value = self.expr(value)?;
-                    self.store(&a.target, &value)?
+                    if let Expr::Name(n) = &*a.target {
+                        return Ok(self.store_name(n.id.as_str(), &value));
+                    }
+                    // The value comes before the parts of its target.
+                    let v = self.temp("v");
+                    let store = self.store(&a.target, &v)?;
+                    format!("{{\nlet {v} = {value};\n{store}}}\n")
                 }
                 None => String::new(),
             },
@@ -1071,6 +1081,12 @@ impl<'l, 'a> Body<'l, 'a> {
                         None => self.syntax(stmt, "a bare raise outside an except"),
                     };
                 };
+                if r.cause
+                    .as_deref()
+                    .is_some_and(|c| !c.is_none_literal_expr())
+                {
+                    return self.syntax(stmt, "raise with a cause");
+                }
                 let (class, args) = match exc {
                     Expr::Call(c) => (&*c.func, self.args(&c.arguments, false)?),
                     class => (class, "rt::Args::new()".into()),
@@ -1825,6 +1841,19 @@ impl<'l, 'a> Body<'l, 'a> {
                     self.l.out.open.insert(open);
                 }
             }
+            if FEEDING_METHODS.contains(&name)
+                && let [Expr::Generator(g)] = &*c.arguments.args
+                && c.arguments.keywords.is_empty()
+            {
+                let (to, feed) = (self.temp("o"), self.temp("f"));
+                let body = self.comprehension(&[&g.elt], &g.generators, |parts| {
+                    format!("{feed}.push({})?;", parts[0])
+                })?;
+                return Ok(format!(
+                    "{{ let {to} = {receiver}; let {feed} = rt::methods::Feed::new(&{to}, {})?; {body} {NONE} }}",
+                    string(name)
+                ));
+            }
             let args = self.args(&c.arguments, CONSUMER_METHODS.contains(&name))?;
             return Ok(format!(
                 "rt::ops::call_method(ctx, &{receiver}, {}, {args})?",
@@ -1922,6 +1951,35 @@ impl<'l, 'a> Body<'l, 'a> {
             1,
         );
         Ok(format!("self::{ident}(ctx, {args})?"))
+    }
+}
+
+/// The Codegraph symbol of a unit. A definition that another overrides carries
+/// its module, and its position where one module has several, so that they stay
+/// apart.
+pub(crate) fn symbol(slice: &Slice, ns: &str, unit: &Unit) -> String {
+    match unit {
+        Unit::Method { model, name, nth } => {
+            let defs = &slice.methods[&(model.clone(), name.clone())];
+            if *nth + 1 == defs.len() {
+                return format!("{ns}::{model}::{name}");
+            }
+            let at = defs[*nth].module;
+            let module = &slice.modules[at].name;
+            let shared = defs[..defs.len() - 1]
+                .iter()
+                .filter(|d| d.module == at)
+                .count()
+                > 1;
+            if shared {
+                format!("{ns}::{module}::{model}::{name}::{nth}")
+            } else {
+                format!("{ns}::{module}::{model}::{name}")
+            }
+        }
+        Unit::Function { module, name } | Unit::Constant { module, name } => {
+            format!("{ns}::{}::{name}", slice.modules[*module].name)
+        }
     }
 }
 

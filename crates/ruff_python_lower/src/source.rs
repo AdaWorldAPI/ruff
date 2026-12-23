@@ -2,9 +2,12 @@
 //! of each model in override order.
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
+use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use ruff_python_ast::{Expr, ModModule, Stmt, StmtFunctionDef};
+use ruff_python_ast::visitor::{Visitor, walk_except_handler, walk_expr, walk_stmt};
+use ruff_python_ast::{ExceptHandler, Expr, ExprContext, ModModule, Stmt, StmtFunctionDef};
 use ruff_python_parser::parse_module;
 use ruff_source_file::LineIndex;
 use ruff_text_size::{Ranged, TextSize};
@@ -19,6 +22,8 @@ pub struct Module {
     ast: ModModule,
     /// Local name to qualified name.
     pub imports: BTreeMap<String, String>,
+    /// How often each module-level name is bound, wherever that happens.
+    bindings: BTreeMap<String, usize>,
 }
 
 impl Module {
@@ -31,7 +36,9 @@ impl Module {
             text,
             ast: parsed.into_syntax(),
             imports: BTreeMap::new(),
+            bindings: BTreeMap::new(),
         };
+        module.bindings = bindings(&module.ast.body);
         let mut imports = BTreeMap::new();
         for stmt in &module.ast.body {
             match stmt {
@@ -63,6 +70,9 @@ impl Module {
                 _ => {}
             }
         }
+        // A name something else binds too (a fallback for a failed import, say)
+        // has no meaning that is known here.
+        imports.retain(|name, _| module.bindings.get(name) == Some(&1));
         module.imports = imports;
         Ok(module)
     }
@@ -72,7 +82,10 @@ impl Module {
             return module.unwrap_or_default().to_owned();
         }
         let mut parts: Vec<&str> = self.name.split('.').collect();
-        parts.truncate(parts.len().saturating_sub(level as usize));
+        // A package's own `__init__.py` is where its relative imports start.
+        let package = Path::new(&self.path).file_name() == Some(OsStr::new("__init__.py"));
+        let up = (level as usize).saturating_sub(usize::from(package));
+        parts.truncate(parts.len().saturating_sub(up));
         parts.extend(module);
         parts.join(".")
     }
@@ -85,24 +98,128 @@ impl Module {
         format!("{}:{}", self.path, self.line(node.start()))
     }
 
+    /// Whether the module binds the name, in any way.
+    pub fn binds(&self, name: &str) -> bool {
+        self.bindings.contains_key(name) || self.bindings.contains_key("*")
+    }
+
     /// The function a module-level name ends up bound to: the last definition.
     pub fn function(&self, name: &str) -> Option<&StmtFunctionDef> {
-        self.ast.body.iter().rev().find_map(|stmt| match stmt {
+        let mut defs = self.ast.body.iter().filter_map(|stmt| match stmt {
             Stmt::FunctionDef(f) if f.name.as_str() == name => Some(f),
+            _ => None,
+        });
+        // Only when nothing else binds the name, such as `f = wrap(f)`.
+        let count = defs.clone().count();
+        defs.next_back()
+            .filter(|_| self.bindings.get(name) == Some(&count))
+    }
+
+    /// The value of a module-level constant, when its assignment is the only
+    /// thing that binds it.
+    pub fn constant(&self, name: &str) -> Option<&Expr> {
+        if self.bindings.get(name) != Some(&1) {
+            return None;
+        }
+        let is_name = |e: &Expr| matches!(e, Expr::Name(n) if n.id.as_str() == name);
+        self.ast.body.iter().find_map(|stmt| match stmt {
+            Stmt::Assign(a) => match a.targets.as_slice() {
+                [target] if is_name(target) => Some(&*a.value),
+                _ => None,
+            },
+            Stmt::AnnAssign(a) if is_name(&a.target) => a.value.as_deref(),
             _ => None,
         })
     }
+}
 
-    /// The value of a module-level constant, when it is assigned exactly once.
-    pub fn constant(&self, name: &str) -> Option<&Expr> {
-        let mut found = self.ast.body.iter().filter_map(|stmt| match stmt {
-            Stmt::Assign(a) => match a.targets.as_slice() {
-                [Expr::Name(n)] if n.id.as_str() == name => Some(&*a.value),
-                _ => None,
-            },
-            _ => None,
-        });
-        found.next().filter(|_| found.next().is_none())
+/// Counts what binds each name of a module. `from x import *` binds `*`.
+#[derive(Default)]
+struct Bindings {
+    count: BTreeMap<String, usize>,
+    /// Within a function, whose bindings are its own except for `global`.
+    nested: bool,
+}
+
+fn bindings(body: &[Stmt]) -> BTreeMap<String, usize> {
+    let mut found = Bindings::default();
+    for stmt in body {
+        found.visit_stmt(stmt);
+    }
+    found.count
+}
+
+impl Bindings {
+    fn bind(&mut self, name: &str) {
+        if !self.nested {
+            *self.count.entry(name.to_owned()).or_default() += 1;
+        }
+    }
+
+    fn within(&mut self, visit: impl FnOnce(&mut Self)) {
+        let outer = std::mem::replace(&mut self.nested, true);
+        visit(self);
+        self.nested = outer;
+    }
+}
+
+impl<'a> Visitor<'a> for Bindings {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        match stmt {
+            Stmt::FunctionDef(f) => {
+                self.bind(&f.name);
+                self.within(|v| f.body.iter().for_each(|s| v.visit_stmt(s)));
+            }
+            Stmt::ClassDef(c) => {
+                self.bind(&c.name);
+                self.within(|v| c.body.iter().for_each(|s| v.visit_stmt(s)));
+            }
+            Stmt::Global(g) => {
+                for name in &g.names {
+                    *self.count.entry(name.to_string()).or_default() += 1;
+                }
+            }
+            Stmt::Import(i) => {
+                for alias in &i.names {
+                    match &alias.asname {
+                        Some(name) => self.bind(name),
+                        // `import a.b` and `import a.c` bind the same `a`.
+                        None if !self.nested => {
+                            let root = alias.name.split('.').next().unwrap_or_default();
+                            self.count.entry(root.to_owned()).or_insert(1);
+                        }
+                        None => {}
+                    }
+                }
+            }
+            Stmt::ImportFrom(i) => {
+                for alias in &i.names {
+                    self.bind(alias.asname.as_ref().unwrap_or(&alias.name));
+                }
+            }
+            stmt => walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        match expr {
+            Expr::Name(n) if !matches!(n.ctx, ExprContext::Load) => self.bind(&n.id),
+            // Their variables are their own.
+            Expr::Lambda(_)
+            | Expr::ListComp(_)
+            | Expr::SetComp(_)
+            | Expr::DictComp(_)
+            | Expr::Generator(_) => self.within(|v| walk_expr(v, expr)),
+            expr => walk_expr(self, expr),
+        }
+    }
+
+    fn visit_except_handler(&mut self, handler: &'a ExceptHandler) {
+        let ExceptHandler::ExceptHandler(h) = handler;
+        if let Some(name) = &h.name {
+            self.bind(name);
+        }
+        walk_except_handler(self, handler);
     }
 }
 
@@ -158,15 +275,20 @@ impl Slice {
                 };
                 for (s, stmt) in class.body.iter().enumerate() {
                     if let Stmt::FunctionDef(f) = stmt {
-                        slice
+                        let defs = slice
                             .methods
                             .entry((model.clone(), f.name.to_string()))
-                            .or_default()
-                            .push(MethodId {
-                                module: at,
-                                class: c,
-                                stmt: s,
-                            });
+                            .or_default();
+                        // Within one class a later definition replaces the
+                        // earlier; `super()` never reaches that one.
+                        if defs.last().is_some_and(|d| (d.module, d.class) == (at, c)) {
+                            defs.pop();
+                        }
+                        defs.push(MethodId {
+                            module: at,
+                            class: c,
+                            stmt: s,
+                        });
                     }
                 }
             }

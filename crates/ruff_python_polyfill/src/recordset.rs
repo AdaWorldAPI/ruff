@@ -24,6 +24,9 @@ pub const NAMES: &[&str] = &[
     "with_env",
 ];
 
+/// What [`attr`] answers besides fields and methods.
+pub(crate) const ATTRIBUTES: &[&str] = &["_fields", "_ids", "_name", "_origin", "env", "id", "ids"];
+
 pub(crate) fn with_ids(r: &Records, ids: Vec<i64>) -> Value {
     Value::records(&r.model, ids, Rc::clone(&r.env))
 }
@@ -109,6 +112,9 @@ pub(crate) fn id(r: &Records) -> R {
 /// A field of a recordset: a relation of several records is the union of
 /// theirs, a scalar of none is the type's falsy value.
 pub(crate) fn field(ctx: &Ctx, r: &Records, name: &str) -> R {
+    if name == "id" {
+        return id(r);
+    }
     let Some(kind) = ctx.host.field_type(&r.model, name) else {
         return Err(Exc::new(
             "AttributeError",
@@ -337,11 +343,16 @@ pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -
             },
         ),
         "with_context" => {
-            let base = p.optional("ctx")?;
+            let base = p.positional_only().filter(|ctx| !ctx.is_none());
             let base = base.unwrap_or_else(|| Value::FrozenDict(Rc::clone(&r.env.context)));
             let mut context = crate::value::Dict::default();
             ops::update(&mut context, &base)?;
             ops::update(&mut context, &p.kwargs()?)?;
+            // A new context keeps the companies unless it names its own.
+            let companies = Value::str("allowed_company_ids");
+            if let (None, Some(kept)) = (context.get(&companies), r.env.context.get(&companies)) {
+                context.insert(companies, kept.clone())?;
+            }
             with_env(
                 r,
                 Env {
@@ -350,26 +361,28 @@ pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -
                 },
             )
         }
-        "with_company" => match p.required("company")? {
-            Value::Records(c) => match &*c.ids {
-                [id] => with_env(
+        "with_company" => {
+            let company = p.required("company")?;
+            let company = match &company {
+                falsy if !falsy.truthy() => None,
+                Value::Records(c) => Some(id(c)?),
+                other => Some(crate::builtins::call(
+                    ctx,
+                    "int",
+                    Args::new().pos(other.clone()),
+                )?),
+            };
+            match company {
+                Some(Value::Int(company)) => with_env(
                     r,
                     Env {
-                        company: Some(*id),
+                        company: Some(company),
                         ..(*r.env).clone()
                     },
                 ),
                 _ => Value::Records(Rc::clone(r)),
-            },
-            Value::Int(id) => with_env(
-                r,
-                Env {
-                    company: Some(id),
-                    ..(*r.env).clone()
-                },
-            ),
-            _ => Value::Records(Rc::clone(r)),
-        },
+            }
+        }
         "with_env" => match p.required("env")? {
             Value::Env(env) => with_env(r, (*env).clone()),
             _ => return Err(Exc::type_error("with_env() takes an environment")),

@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::Compiled;
 use crate::config::Config;
-use crate::lower::{Edge, Reason, Unit};
+use crate::lower::{Edge, Reason};
 
 /// The four texts of a run, by file name.
 pub fn files(config: &Config, compiled: &Compiled) -> BTreeMap<String, String> {
@@ -37,21 +37,7 @@ pub fn files(config: &Config, compiled: &Compiled) -> BTreeMap<String, String> {
 }
 
 fn symbol(config: &Config, compiled: &Compiled, unit: &crate::lower::Lowered) -> String {
-    let ns = &config.namespace;
-    let module = &compiled.slice.modules[unit.module].name;
-    match &unit.unit {
-        Unit::Method { model, name, nth } => {
-            let defs = compiled.slice.methods[&(model.clone(), name.clone())].len();
-            if nth + 1 == defs {
-                format!("{ns}::{model}::{name}")
-            } else {
-                format!("{ns}::{module}::{model}::{name}")
-            }
-        }
-        Unit::Function { name, .. } | Unit::Constant { name, .. } => {
-            format!("{ns}::{module}::{name}")
-        }
-    }
+    crate::lower::symbol(&compiled.slice, &config.namespace, &unit.unit)
 }
 
 /// Rows and residuals in the format `lance-graph-codegraph` reads. A call the

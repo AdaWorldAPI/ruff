@@ -11,6 +11,10 @@ from datetime import date, datetime, timedelta
 from dateutil.relativedelta import relativedelta
 
 LIMITS = {'low': 0.1, 'high': 9.5}
+LOG: list = []
+TWICE = 1
+if LIMITS:
+    TWICE = 2
 
 
 def numbers(n, seed=7):
@@ -198,6 +202,159 @@ def case_counters():
 def case_starred_target_too_short():
     a, *b, c = [1]
     return a
+
+
+def case_generators_that_read_what_they_feed():
+    items, seen, d = [], {0}, {}
+    items.extend(v for v in [1, 1, 2, 1, 3] if v not in items)
+    seen.update(v for v in range(6) if v - 1 in seen)
+    d.update((k, len(d)) for k in 'aba')
+    partial = []
+    try:
+        partial.extend(1 // v for v in (1, 0, 1))
+    except ZeroDivisionError:
+        partial.append('stopped')
+    return [items, sorted(seen), d, partial]
+
+
+def remember(v):
+    LOG.append(v)
+    return LOG
+
+
+def case_module_state_is_shared():
+    LOG.clear()
+    remember(1)
+    return [remember(2), remember is remember, remember == numbers, LOG is LOG]
+
+
+def case_order_of_evaluation():
+    log = []
+
+    def note(v):
+        log.append(v)
+        return v
+
+    d = {}
+    d[note('key')]: int = note('value')
+    d[note('k2')] = note('v2')
+    return [log, d]
+
+
+def case_sort_is_stable_both_ways():
+    rows = [(i * 7 % 5, i) for i in range(40)]
+    return [sorted(rows, key=lambda r: r[0]), sorted(rows, key=lambda r: r[0], reverse=True)]
+
+
+def case_sort_of_values_without_order():
+    return sorted([3, 'a', 1, 'b', 2] * 20)
+
+
+def case_views_and_sets_compare():
+    d = {'x': 1, 'y': [2]}
+    e = {'y': [2], 'x': 1}
+    return [d.keys() == e.keys(), d.items() == e.items(), d.keys() == {'x', 'y'}, {'x'} == d.keys(), {'x': 1}.items() == {('x', 1): 0}.keys(), d.values() == d.values(), d.keys() == ['x', 'y'], d.keys() != e.keys()]
+
+
+def case_identity():
+    t, s, f = (1, 2), frozenset('a'), lambda: 1
+    u = t
+    return [t is u, t is not u, s is s, f is f, f is not None, d_is(t), t is None]
+
+
+def d_is(v):
+    return v is v
+
+
+def case_integer_edges():
+    big = 2 ** 53 + 1
+    return [
+        big <= 2.0 ** 53, 2.0 ** 53 < big, big > 2.0 ** 53, sorted([big, 2.0 ** 53]), {9 * 10 ** 18: 'i'}.get(9.0e18), {-2 ** 62 - 2 ** 62: 'i'}.get(-2.0 ** 63),
+        'ab' * True, [1] * False, (1,) * 2, True * 'x', int('1_000'), int(' -7 '), float('1_0.5'),
+    ]
+
+
+def case_strings_that_are_no_numbers():
+    out = []
+    for text in ('1__0', '_1', '1_', '', 'x', '1.5'):
+        try:
+            out.append(int(text))
+        except ValueError:
+            out.append('no')
+        try:
+            out.append(float(text))
+        except ValueError:
+            out.append('no')
+    return out
+
+
+def case_repeat_in_place():
+    a = [1, 2]
+    b = a
+    a *= 2
+    t = u = (1,)
+    t *= 3
+    return [b, a is b, t, u]
+
+
+def case_percent_corners():
+    return ['%*d|' % (-5, 3), '%*d|' % (5, 3), '%d' % -0.5, '%d' % -7.9, '%.3d' % 5, '%.3d' % -5, '%06.3d' % 7, '%.2r' % 'abc', '%.*f' % (-2, 1.5), '%05r' % 'a', '%5s|' % 'ab']
+
+
+def case_set_text():
+    return [str({1}), str(set()), str(frozenset()), str(frozenset([1])), '%s' % {('a', 1)}]
+
+
+def case_finished_iterators():
+    items = [1, 2]
+    it = iter(items)
+    first = [v for v in it]
+    items.append(3)
+    d = {1: 1}
+    keys = iter(d)
+    second = [v for v in keys]
+    d[2] = 2
+    back = reversed(items)
+    last = [v for v in back]
+    items.append(4)
+    return [first, next(it, 'end'), second, next(keys, 'end'), last, next(back, 'end'), list(enumerate('ab', 5))]
+
+
+def case_set_methods():
+    s = {1}
+    s.update()
+    s.update([2], (3, 4))
+    f = frozenset([1, 2])
+    return [sorted(s), sorted(f.union([5], [6])), isinstance(f.union([5]), frozenset), f.issubset(s), f.copy() == f, s.union() is s]
+
+
+def case_keywords_named_like_parameters():
+    d = {}
+    d.update(other=1, key=2)
+    return [dict(iterable=5), d, defaultdict(None, iterable=1, default_factory=2)['iterable']]
+
+
+def case_keyword_twice():
+    def f(a, **kw):
+        return a, kw
+    return f(**{'a': 1}, a=2)
+
+
+def case_getattr():
+    day = date(2024, 5, 6)
+    return [getattr(day, 'year'), getattr(day, 'nope', 'none'), hasattr(day, 'month'), hasattr(1, 'nope')]
+
+
+def case_not_lowered_is_a_name_bound_twice():
+    return TWICE
+
+
+def case_not_lowered_is_a_raise_with_a_cause():
+    raise ValueError('x') from KeyError('y')
+
+
+def case_not_lowered_is_sorting_nan():
+    return sorted([1.0, float('nan'), 0.5])
 
 
 def case_truth():

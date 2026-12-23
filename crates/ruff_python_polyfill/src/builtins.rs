@@ -1,6 +1,7 @@
 //! Builtin and standard-library functions and types, by qualified name.
 
 use std::cmp::Ordering;
+use std::num::IntErrorKind;
 use std::rc::Rc;
 
 use crate::call::{Args, Ctx, Params, call as call_value};
@@ -147,21 +148,44 @@ pub(crate) fn sort(ctx: &Ctx, items: Vec<Value>, key: &Value, reverse: bool) -> 
         };
         keyed.push((k, item));
     }
-    let mut failed = None;
-    keyed.sort_by(|(a, _), (b, _)| {
+    // Equal keys keep their order, also in reverse.
+    let before = |a: &Value, b: &Value| -> R<bool> {
         let (a, b) = if reverse { (b, a) } else { (a, b) };
-        ops::compare(a, b).map_or_else(
-            |e| {
-                failed.get_or_insert(e);
-                Ordering::Equal
-            },
-            |o| o.unwrap_or(Ordering::Equal),
-        )
-    });
-    match failed {
-        Some(e) => Err(e),
-        None => Ok(keyed.into_iter().map(|(_, item)| item).collect()),
+        match ops::compare(a, b)? {
+            Some(order) => Ok(order == Ordering::Less),
+            // Where a NaN ends up is a matter of CPython's sort algorithm.
+            None => Err(Exc::not_lowered("sorting values without an order")),
+        }
+    };
+    Ok(merge_sort(keyed, &before)?
+        .into_iter()
+        .map(|(_, item)| item)
+        .collect())
+}
+
+/// A stable sort whose comparison may fail, which ends it.
+fn merge_sort(
+    mut items: Vec<(Value, Value)>,
+    before: &dyn Fn(&Value, &Value) -> R<bool>,
+) -> R<Vec<(Value, Value)>> {
+    if items.len() < 2 {
+        return Ok(items);
     }
+    let right = merge_sort(items.split_off(items.len() / 2), before)?;
+    let left = merge_sort(items, before)?;
+    let mut out = Vec::with_capacity(left.len() + right.len());
+    let (mut left, mut right) = (left.into_iter().peekable(), right.into_iter().peekable());
+    while let (Some(a), Some(b)) = (left.peek(), right.peek()) {
+        let next = if before(&b.0, &a.0)? {
+            right.next()
+        } else {
+            left.next()
+        };
+        out.extend(next);
+    }
+    out.extend(left);
+    out.extend(right);
+    Ok(out)
 }
 
 /// `sum(items, start)`. From Python 3.12 on, a run of floats is added with
@@ -249,6 +273,10 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
             | ("dict", Value::FrozenDict(_))
             | ("object", _) => true,
             ("dateutil.relativedelta.relativedelta", v) => matches!(v, Value::Delta(_)),
+            // It is kept as a plain dictionary, so the two cannot be told apart.
+            ("collections.OrderedDict", Value::Dict(_)) => {
+                return Err(Exc::not_lowered("isinstance(_, OrderedDict)"));
+            }
             ("odoo.frozendict", v) => v.type_name() == "frozendict",
             ("collections.defaultdict" | "collections.Counter", Value::Dict(d)) => {
                 let counter = matches!(
@@ -317,12 +345,49 @@ fn extreme(ctx: &Ctx, name: &'static str, args: Args) -> R {
         .ok_or_else(|| Exc::new("ValueError", format!("{name}() iterable argument is empty")))
 }
 
+/// The digits of a number in a string, without the underscores Python allows
+/// between two of them.
+fn number_text(s: &str) -> Option<String> {
+    let bytes = s.trim().as_bytes();
+    let digit = |at: Option<usize>| {
+        at.and_then(|at| bytes.get(at))
+            .is_some_and(u8::is_ascii_digit)
+    };
+    let placed = bytes
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| **b == b'_')
+        .all(|(i, _)| digit(i.checked_sub(1)) && digit(Some(i + 1)));
+    placed.then(|| s.trim().replace('_', ""))
+}
+
+fn parse_int(s: &str) -> R {
+    let parsed = number_text(s).map(|text| text.parse());
+    match parsed {
+        Some(Ok(i)) => Ok(Value::Int(i)),
+        Some(Err(e))
+            if matches!(
+                e.kind(),
+                IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
+            ) =>
+        {
+            Err(Exc::not_lowered("an integer beyond 64 bits"))
+        }
+        _ => Err(Exc::new(
+            "ValueError",
+            format!(
+                "invalid literal for int() with base 10: {}",
+                crate::format::repr(&Value::str(s))
+            ),
+        )),
+    }
+}
+
 fn parse_float(s: &str) -> R {
-    s.trim()
-        .replace('_', "")
-        .parse()
+    number_text(s)
+        .and_then(|text| text.parse().ok())
         .map(Value::Float)
-        .map_err(|_| {
+        .ok_or_else(|| {
             Exc::new(
                 "ValueError",
                 format!(
@@ -359,16 +424,16 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
         }
         "bool" => Value::Bool(p.optional("x")?.is_some_and(|v| v.truthy())),
         "dict" | "collections.OrderedDict" => {
-            let source = p.optional("iterable")?;
+            let source = p.positional_only();
             Value::dict(dict_from(source, &p.kwargs()?)?)
         }
         "odoo.frozendict" => {
-            let source = p.optional("iterable")?;
+            let source = p.positional_only();
             Value::FrozenDict(Rc::new(dict_from(source, &p.kwargs()?)?))
         }
         "collections.defaultdict" => {
-            let factory = p.optional("default_factory")?;
-            let source = p.optional("iterable")?;
+            let factory = p.positional_only();
+            let source = p.positional_only();
             let mut dict = dict_from(source, &p.kwargs()?)?;
             dict.factory = factory.filter(|f| !f.is_none());
             Value::dict(dict)
@@ -408,7 +473,7 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 Some(Value::Int(i)) => i,
                 Some(_) => return Err(Exc::type_error("enumerate() start must be an integer")),
             };
-            Iter::Enumerate(Box::new(inner), start).into_value()
+            Iter::Enumerate(Box::new(inner), Some(start)).into_value()
         }
         "float" => match p.optional("x")? {
             None => Value::Float(0.0),
@@ -436,21 +501,7 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
         "int" => match p.optional("x")? {
             None => Value::Int(0),
             Some(Value::Float(f)) => to_int(f.trunc())?,
-            Some(Value::Str(s)) => {
-                s.trim()
-                    .replace('_', "")
-                    .parse()
-                    .map(Value::Int)
-                    .map_err(|_| {
-                        Exc::new(
-                            "ValueError",
-                            format!(
-                                "invalid literal for int(): {}",
-                                crate::format::repr(&Value::Str(s))
-                            ),
-                        )
-                    })?
-            }
+            Some(Value::Str(s)) => parse_int(&s)?,
             Some(v @ (Value::Int(_) | Value::Bool(_))) => ops::binary(Op::Add, &v, &Value::Int(0))?,
             Some(v) => {
                 return Err(Exc::type_error(format!(
@@ -606,20 +657,36 @@ fn command(code: i64, id: Value, values: Value) -> Value {
     Value::tuple(vec![Value::Int(code), id, values])
 }
 
-/// `getattr` with a name only the run knows: a field of a record.
+/// `getattr` with a name only the run knows. A method is there, but which one
+/// it is would have to be known when the program is compiled.
 fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
     let Value::Str(name) = name else {
         return Err(Exc::type_error("attribute name must be string"));
     };
+    let find = |names: &[&'static str]| names.iter().copied().find(|n| *n == &**name);
+    let method = || Err(Exc::not_lowered(format!("getattr of the method {name}")));
     match value {
-        Value::Records(r) if &**name == "id" => Ok(crate::recordset::id(r)?),
         Value::Records(r) if ctx.host.field_type(&r.model, name).is_some() => {
             crate::recordset::field(ctx, r, name)
         }
-        Value::Records(r) if ctx.method(&r.model, name).is_some() => {
-            Err(Exc::not_lowered(format!("getattr of the method {name}")))
+        Value::Records(r) if ctx.method(&r.model, name).is_some() => method(),
+        Value::Records(r) => {
+            match find(crate::recordset::ATTRIBUTES).or_else(|| find(crate::recordset::NAMES)) {
+                Some(name) => crate::recordset::attr(ctx, r, name),
+                None => Err(ops::no_attribute(value, name)),
+            }
         }
-        other => Err(ops::no_attribute(other, name)),
+        Value::Env(_) | Value::Field(_) | Value::Fields(_) | Value::Func(_) | Value::Builtin(_) => {
+            Err(Exc::not_lowered(format!(
+                "getattr({}, '{name}')",
+                value.type_name()
+            )))
+        }
+        _ => match crate::date::attr(value, name) {
+            Some(part) => Ok(part),
+            None if find(crate::methods::NAMES).is_some() => method(),
+            None => Err(ops::no_attribute(value, name)),
+        },
     }
 }
 

@@ -1,3 +1,7 @@
+# /// script
+# requires-python = "==3.12.*"
+# dependencies = ["python-dateutil"]
+# ///
 """Run every case of semantics.py on CPython: `python3.12 record.py > semantics.expected.tsv`."""
 import semantics
 

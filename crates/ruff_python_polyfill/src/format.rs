@@ -105,7 +105,11 @@ pub fn repr(value: &Value) -> String {
         }
         Value::Set(_) | Value::FrozenSet(_) => {
             let body = value.with_set(|s| join(&mut s.map.keys().map(|k| repr(&k.0))));
-            format!("{}({{{body}}})", value.type_name())
+            match value {
+                _ if body.is_empty() => format!("{}()", value.type_name()),
+                Value::FrozenSet(_) => format!("frozenset({{{body}}})"),
+                _ => format!("{{{body}}}"),
+            }
         }
         Value::Records(r) => match &*r.ids {
             [id] => format!("{}({id},)", r.model),
@@ -231,11 +235,11 @@ pub fn percent(template: &str, args: &Value) -> R {
         };
         let zero = rest.starts_with('0');
         let take =
-            |rest: &mut &str, positional: &mut std::vec::IntoIter<Value>| -> R<Option<usize>> {
+            |rest: &mut &str, positional: &mut std::vec::IntoIter<Value>| -> R<Option<i64>> {
                 if let Some(after) = rest.strip_prefix('*') {
                     *rest = after;
                     return match next(positional)? {
-                        Value::Int(i) => Ok(usize::try_from(i).ok()),
+                        Value::Int(i) => Ok(Some(i)),
                         _ => Err(Exc::type_error("* wants int")),
                     };
                 }
@@ -244,11 +248,15 @@ pub fn percent(template: &str, args: &Value) -> R {
                 *rest = &rest[n..];
                 Ok(v)
             };
+        // A negative width, which only `*` can give, aligns to the left.
         let width = take(&mut rest, &mut positional)?.unwrap_or(0);
+        let left = width < 0;
+        let size = |n: i64| usize::try_from(n).map_err(|_| Exc::not_lowered("this width"));
+        let width = size(width.checked_abs().unwrap_or(i64::MAX))?;
         let precision = match rest.strip_prefix('.') {
             Some(after) => {
                 rest = after;
-                Some(take(&mut rest, &mut positional)?.unwrap_or(0))
+                Some(size(take(&mut rest, &mut positional)?.unwrap_or(0).max(0))?)
             }
             None => None,
         };
@@ -272,23 +280,36 @@ pub fn percent(template: &str, args: &Value) -> R {
                 .chars()
                 .take(precision.unwrap_or(usize::MAX))
                 .collect(),
-            'r' => repr(&value),
-            'd' | 'i' => match value {
-                Value::Int(i) => i.to_string(),
-                Value::Bool(b) => u8::from(b).to_string(),
-                Value::Float(f) if f.is_finite() => format!("{:.0}", f.trunc()),
-                other => {
-                    return Err(Exc::type_error(format!(
-                        "%d format: a number is required, not {}",
-                        other.type_name()
-                    )));
-                }
-            },
+            'r' => repr(&value)
+                .chars()
+                .take(precision.unwrap_or(usize::MAX))
+                .collect(),
+            'd' | 'i' => {
+                let digits = match value {
+                    Value::Int(i) => i.to_string(),
+                    Value::Bool(b) => u8::from(b).to_string(),
+                    // An integer has no negative zero.
+                    Value::Float(f) if f.is_finite() => format!("{:.0}", f.trunc() + 0.0),
+                    other => {
+                        return Err(Exc::type_error(format!(
+                            "%d format: a number is required, not {}",
+                            other.type_name()
+                        )));
+                    }
+                };
+                let (sign, digits) = digits
+                    .strip_prefix('-')
+                    .map_or(("", &*digits), |d| ("-", d));
+                format!("{sign}{digits:0>0$}", precision.unwrap_or(0))
+            }
             'f' | 'F' | 'e' => number(&value, kind.to_ascii_lowercase(), precision.unwrap_or(6))?,
             _ => return Err(Exc::not_lowered(format!("the % conversion '{kind}'"))),
         };
         let pad = width.saturating_sub(body.chars().count());
-        if zero && kind != 's' {
+        if left {
+            out.push_str(&body);
+            out.push_str(&" ".repeat(pad));
+        } else if zero && !matches!(kind, 's' | 'r') {
             let (sign, digits) = body.strip_prefix('-').map_or(("", &*body), |d| ("-", d));
             let _ = write!(out, "{sign}{}{digits}", "0".repeat(pad));
         } else {

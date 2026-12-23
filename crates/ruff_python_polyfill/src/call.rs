@@ -1,6 +1,7 @@
 //! Calls: arguments, parameter binding, closures and the method table.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::host::Host;
@@ -25,9 +26,31 @@ pub struct Ctx {
     /// The minor version of the Python 3 whose results are wanted. `sum` over
     /// floats is compensated from 3.12 on.
     pub python_minor: u8,
+    /// Module-level values, made once and then shared, as a module's are.
+    globals: Rc<RefCell<BTreeMap<&'static str, Value>>>,
 }
 
 impl Ctx {
+    pub fn new(host: Rc<dyn Host>, methods: &'static [Method], python_minor: u8) -> Self {
+        Self {
+            host,
+            methods,
+            python_minor,
+            globals: Rc::default(),
+        }
+    }
+
+    /// The module-level value `name`: `make` runs the first time it is read.
+    pub fn global(&self, name: &'static str, make: impl FnOnce(&Self) -> R) -> R {
+        let known = self.globals.borrow().get(name).cloned();
+        if let Some(value) = known {
+            return Ok(value);
+        }
+        let value = make(self)?;
+        self.globals.borrow_mut().insert(name, value.clone());
+        Ok(value)
+    }
+
     pub fn method(&self, model: &str, name: &str) -> Option<&'static Method> {
         self.methods
             .binary_search_by(|m| (m.model, m.name).cmp(&(model, name)))
@@ -94,12 +117,19 @@ pub struct Params {
     name: &'static str,
     pos: std::vec::IntoIter<Value>,
     kw: Vec<(Rc<str>, Value)>,
+    /// A keyword the call gives twice.
+    twice: Option<Rc<str>>,
 }
 
 impl Params {
     pub fn new(name: &'static str, args: Args) -> Self {
+        let twice = args.kw.iter().enumerate().find_map(|(i, (k, _))| {
+            let again = args.kw[..i].iter().any(|(other, _)| other == k);
+            again.then(|| Rc::clone(k))
+        });
         Self {
             name,
+            twice,
             pos: args.pos.into_iter(),
             kw: args.kw,
         }
@@ -110,8 +140,24 @@ impl Params {
         Some(self.kw.remove(at).1)
     }
 
+    fn given_once(&self) -> R<()> {
+        match &self.twice {
+            Some(name) => Err(Exc::type_error(format!(
+                "{}() got multiple values for keyword argument '{name}'",
+                self.name
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    /// The next positional argument, for a parameter that has no keyword.
+    pub fn positional_only(&mut self) -> Option<Value> {
+        self.pos.next()
+    }
+
     /// The next positional or keyword parameter, when the call gives it.
     pub fn optional(&mut self, name: &str) -> R<Option<Value>> {
+        self.given_once()?;
         match (self.pos.next(), self.keyword(name)) {
             (Some(_), Some(_)) => Err(Exc::type_error(format!(
                 "{}() got multiple values for argument '{name}'",
@@ -138,6 +184,7 @@ impl Params {
 
     /// `**kwargs`: the keyword arguments left.
     pub fn kwargs(&mut self) -> R {
+        self.given_once()?;
         let mut dict = Dict::default();
         for (name, value) in self.kw.drain(..) {
             dict.insert(Value::Str(name), value)?;
@@ -147,6 +194,7 @@ impl Params {
 
     /// Refuse arguments no parameter took.
     pub fn finish(mut self) -> R<()> {
+        self.given_once()?;
         if self.pos.next().is_some() {
             return Err(Exc::type_error(format!(
                 "{}() takes fewer positional arguments",
