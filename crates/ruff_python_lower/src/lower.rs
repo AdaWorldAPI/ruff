@@ -1,0 +1,1783 @@
+//! Python function bodies to Rust.
+//!
+//! Every expression becomes a Rust expression of type `rt::Value` that is
+//! evaluated in Python's order, with `?` carrying a raised exception. A
+//! construct outside the subset fails the whole function with its location, and
+//! the function becomes a stub that raises `NotLoweredError`; nothing is
+//! approximated.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fmt::Write as _;
+
+use ruff_python_ast::{
+    ArgOrKeyword, Arguments, CmpOp, Comprehension, ConversionFlag, Expr, ExprCall, ExprCompare,
+    FStringPartRef, InterpolatedStringElement, Number, Operator, Parameters, Pattern, Singleton,
+    Stmt, StmtFunctionDef, StmtMatch, UnaryOp,
+};
+use ruff_python_polyfill as polyfill;
+use ruff_text_size::{Ranged, TextRange};
+
+use crate::config::Config;
+use crate::names::Scope;
+use crate::source::{MethodId, Slice};
+
+/// Why a function was not lowered, or a call not resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reason {
+    /// Syntax outside the subset.
+    Syntax,
+    /// A name that is no local, no function of the slice and no primitive.
+    UnknownName,
+    /// A method of no slice model, no primitive and not in the boundary. The
+    /// call is lowered and asks the host, which refuses it by default.
+    UnknownMethod,
+    /// A generator function not declared in `[generators]`.
+    Generator,
+    /// `super()` with no further definition in the slice.
+    Super,
+    Decorator,
+}
+
+impl Reason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Syntax => "syntax_not_in_subset",
+            Self::UnknownName => "name_not_resolved",
+            Self::UnknownMethod => "method_not_resolved",
+            Self::Generator => "generator_not_declared_eager",
+            Self::Super => "super_leaves_the_slice",
+            Self::Decorator => "decorator_not_known",
+        }
+    }
+
+    /// What would melt it.
+    pub fn remedy(self) -> &'static str {
+        match self {
+            Self::Syntax => "extend ruff_python_lower",
+            Self::UnknownName => "add a slice module, an alias or a polyfill primitive",
+            Self::UnknownMethod => "add a slice module or a boundary call",
+            Self::Generator => "declare it in [generators] with the reason",
+            Self::Super => "add the module that defines the parent",
+            Self::Decorator => "extend ruff_python_lower",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Residual {
+    pub reason: Reason,
+    pub what: String,
+    pub at: String,
+}
+
+/// How sure an edge of the call graph is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Edge {
+    /// The callee is named by the source: a function, a `super()`, or a method
+    /// on a receiver whose model the source states.
+    Resolved,
+    /// The receiver's model is only known when it runs: the callee is the
+    /// method of any model that has it.
+    MayDispatch,
+    /// Answered by the host.
+    Host,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Call {
+    pub edge: Edge,
+    pub callee: String,
+    pub range: (u32, u32),
+}
+
+/// What is compiled: a method definition, a module function or a constant.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Unit {
+    Method {
+        model: String,
+        name: String,
+        /// 0 is the first definition; the last one overrides.
+        nth: usize,
+    },
+    Function {
+        module: usize,
+        name: String,
+    },
+    Constant {
+        module: usize,
+        name: String,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct Lowered {
+    pub unit: Unit,
+    /// `account.tax._flatten` or `odoo.tools.float_utils.float_round`.
+    pub qualified: String,
+    pub ident: String,
+    pub module: usize,
+    pub range: (u32, u32),
+    pub lines: (usize, usize),
+    /// The generated function, a stub when `failed` is set.
+    pub code: String,
+    pub failed: Option<Residual>,
+    pub calls: BTreeSet<Call>,
+}
+
+#[derive(Debug, Default)]
+pub struct Program {
+    pub units: Vec<Lowered>,
+    /// Calls that were lowered and cannot succeed without the host.
+    pub open: BTreeSet<Residual>,
+    pub primitives: BTreeSet<String>,
+    pub eager: BTreeSet<String>,
+    /// `(method, what a call on a receiver of any model names)`.
+    pub implements: BTreeSet<(String, String)>,
+}
+
+type R<T = String> = Result<T, Residual>;
+
+/// What a comprehension does with the code of its elements.
+type Emit = Box<dyn Fn(&[String]) -> String>;
+
+/// Builtins that read an iterable to its end, so that a generator expression
+/// may be collected first.
+const CONSUMERS: &[&str] = &[
+    "sum",
+    "min",
+    "max",
+    "sorted",
+    "list",
+    "set",
+    "tuple",
+    "dict",
+    "frozenset",
+    "odoo.frozendict",
+];
+
+/// Methods that do.
+const CONSUMER_METHODS: &[&str] = &["join", "extend", "update"];
+
+const EXCEPTIONS: &[&str] = &[
+    "ArithmeticError",
+    "AssertionError",
+    "AttributeError",
+    "Exception",
+    "IndexError",
+    "KeyError",
+    "LookupError",
+    "NotImplementedError",
+    "RuntimeError",
+    "TypeError",
+    "ValueError",
+    "ZeroDivisionError",
+];
+
+/// Decorators that do not change what a call does here: they state triggers or
+/// that `self` carries no records.
+const TRANSPARENT: &[&str] = &[
+    "odoo.api.model",
+    "odoo.api.depends",
+    "odoo.api.depends_context",
+    "odoo.api.constrains",
+    "odoo.api.onchange",
+    "odoo.api.readonly",
+    "odoo.api.private",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Plain,
+    Cell,
+}
+
+#[derive(Debug)]
+struct Frame {
+    locals: BTreeMap<String, Mode>,
+    /// A function body, as opposed to a comprehension within one.
+    function: bool,
+}
+
+struct Loop {
+    /// The flag a `break` sets, when the loop has an `else`.
+    broke: Option<String>,
+}
+
+pub struct Lowerer<'a> {
+    slice: &'a Slice,
+    config: &'a Config,
+    out: Program,
+    queue: VecDeque<Unit>,
+    seen: BTreeSet<Unit>,
+}
+
+fn ident(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect()
+}
+
+impl<'a> Lowerer<'a> {
+    pub fn new(slice: &'a Slice, config: &'a Config) -> Self {
+        Self {
+            slice,
+            config,
+            out: Program::default(),
+            queue: VecDeque::new(),
+            seen: BTreeSet::new(),
+        }
+    }
+
+    /// Compile the roots and everything they reach.
+    pub fn run(mut self) -> anyhow::Result<Program> {
+        for root in &self.config.slice.roots {
+            let Some((owner, name)) = root.rsplit_once('.') else {
+                anyhow::bail!("root {root} is not model.method or module.function");
+            };
+            if self
+                .slice
+                .methods
+                .contains_key(&(owner.to_owned(), name.to_owned()))
+            {
+                self.method(owner, name);
+            } else if let Some(module) = self.slice.module(owner)
+                && self.slice.modules[module].function(name).is_some()
+            {
+                self.enqueue(Unit::Function {
+                    module,
+                    name: name.to_owned(),
+                });
+            } else {
+                anyhow::bail!("root {root} is in no module of the slice");
+            }
+        }
+        while let Some(unit) = self.queue.pop_front() {
+            self.unit(unit);
+        }
+        self.out.units.sort_by(|a, b| a.unit.cmp(&b.unit));
+        Ok(self.out)
+    }
+
+    fn enqueue(&mut self, unit: Unit) {
+        if self.seen.insert(unit.clone()) {
+            self.queue.push_back(unit);
+        }
+    }
+
+    fn definitions(&self, model: &str, name: &str) -> &'a [MethodId] {
+        self.slice
+            .methods
+            .get(&(model.to_owned(), name.to_owned()))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// Reach the overriding definition of a method. Returns its symbol.
+    fn method(&mut self, model: &str, name: &str) -> String {
+        let nth = self.definitions(model, name).len() - 1;
+        self.enqueue(Unit::Method {
+            model: model.to_owned(),
+            name: name.to_owned(),
+            nth,
+        });
+        self.symbol(&Unit::Method {
+            model: model.to_owned(),
+            name: name.to_owned(),
+            nth,
+        })
+    }
+
+    /// The Codegraph symbol of a unit. A definition that another overrides
+    /// carries its module, so the two stay apart.
+    fn symbol(&self, unit: &Unit) -> String {
+        let ns = &self.config.namespace;
+        match unit {
+            Unit::Method { model, name, nth } => {
+                let defs = self.definitions(model, name);
+                if *nth + 1 == defs.len() {
+                    format!("{ns}::{model}::{name}")
+                } else {
+                    format!(
+                        "{ns}::{}::{model}::{name}",
+                        self.slice.modules[defs[*nth].module].name
+                    )
+                }
+            }
+            Unit::Function { module, name } | Unit::Constant { module, name } => {
+                format!("{ns}::{}::{name}", self.slice.modules[*module].name)
+            }
+        }
+    }
+
+    fn rust_ident(&self, unit: &Unit) -> String {
+        match unit {
+            Unit::Method { model, name, nth } => {
+                let base = format!("{}__{}", ident(model), ident(name));
+                if *nth + 1 == self.definitions(model, name).len() {
+                    base
+                } else {
+                    format!("{base}__{nth}")
+                }
+            }
+            Unit::Function { module, name } => {
+                format!(
+                    "{}__{}",
+                    ident(&self.slice.modules[*module].name),
+                    ident(name)
+                )
+            }
+            Unit::Constant { module, name } => {
+                format!(
+                    "{}__const_{}",
+                    ident(&self.slice.modules[*module].name),
+                    ident(name).to_lowercase()
+                )
+            }
+        }
+    }
+
+    fn unit(&mut self, unit: Unit) {
+        let name = self.rust_ident(&unit);
+        let (module, qualified, range, result) = match &unit {
+            Unit::Method {
+                model,
+                name: method,
+                nth,
+            } => {
+                let id = self.definitions(model, method)[*nth];
+                let Some(def) = self.slice.def(id) else {
+                    return;
+                };
+                let qualified = format!("{model}.{method}");
+                let mut body = Body::new(self, id.module, &qualified);
+                body.owner = Some((model.clone(), method.clone(), *nth));
+                let code = body.def(def, &name);
+                let calls = body.calls;
+                (id.module, qualified, def.range(), (code, calls))
+            }
+            Unit::Function {
+                module,
+                name: function,
+            } => {
+                let Some(def) = self.slice.modules[*module].function(function) else {
+                    return;
+                };
+                let qualified = format!("{}.{function}", self.slice.modules[*module].name);
+                let mut body = Body::new(self, *module, &qualified);
+                let code = body.def(def, &name);
+                let calls = body.calls;
+                (*module, qualified, def.range(), (code, calls))
+            }
+            Unit::Constant {
+                module,
+                name: constant,
+            } => {
+                let Some(value) = self.slice.modules[*module].constant(constant) else {
+                    return;
+                };
+                let qualified = format!("{}.{constant}", self.slice.modules[*module].name);
+                let mut body = Body::new(self, *module, &qualified);
+                body.frames.push(Frame {
+                    locals: BTreeMap::new(),
+                    function: true,
+                });
+                let code = body.expr(value).map(|v| {
+                    format!("pub fn {name}(ctx: &rt::Ctx) -> rt::R {{\n    Ok({v})\n}}\n")
+                });
+                let calls = body.calls;
+                (*module, qualified, value.range(), (code, calls))
+            }
+        };
+        let source = &self.slice.modules[module];
+        let lines = (source.line(range.start()), source.line(range.end()));
+        let place = format!("{}:{}-{}", source.path, lines.0, lines.1);
+        let (code, failed) = match result.0 {
+            Ok(code) => (format!("/// `{qualified}`, {place}\n{code}"), None),
+            Err(why) => {
+                let what = format!(
+                    "{qualified}: {} ({}) at {}",
+                    why.reason.as_str(),
+                    why.what,
+                    why.at
+                );
+                let parameters = if matches!(unit, Unit::Constant { .. }) {
+                    "_ctx: &rt::Ctx"
+                } else {
+                    "_ctx: &rt::Ctx, _args: rt::Args"
+                };
+                (
+                    format!(
+                        "/// `{qualified}`, {place}. Not lowered.\npub fn {name}({parameters}) -> rt::R {{\n    rt::call::not_lowered({what:?})\n}}\n"
+                    ),
+                    Some(why),
+                )
+            }
+        };
+        let lowered = Lowered {
+            qualified,
+            ident: name,
+            module,
+            range: (range.start().to_u32(), range.end().to_u32()),
+            lines,
+            code,
+            failed,
+            calls: result.1,
+            unit,
+        };
+        self.out.units.push(lowered);
+    }
+
+    /// Follow aliases and re-exports of a qualified name.
+    fn resolve(&mut self, qualified: &str) -> Option<Target> {
+        let mut name = qualified.to_owned();
+        // Aliases may chain (a re-export of a re-export), but not in a circle.
+        for _ in 0..8 {
+            if let Some(primitive) = polyfill::builtins::NAMES.iter().find(|n| **n == name) {
+                self.out.primitives.insert((*primitive).to_owned());
+                return Some(Target::Primitive(primitive));
+            }
+            if let Some((owner, last)) = name.rsplit_once('.')
+                && let Some(module) = self.slice.module(owner)
+            {
+                let source = &self.slice.modules[module];
+                if source.function(last).is_some() {
+                    return Some(Target::Unit(Unit::Function {
+                        module,
+                        name: last.to_owned(),
+                    }));
+                }
+                if source.constant(last).is_some() {
+                    return Some(Target::Unit(Unit::Constant {
+                        module,
+                        name: last.to_owned(),
+                    }));
+                }
+            }
+            name = self.alias(&name)?;
+        }
+        None
+    }
+}
+
+impl Lowerer<'_> {
+    /// One step along the aliases: of the name, or of the longest prefix that
+    /// has one. `builtins` is Python's own module for the unqualified names.
+    fn alias(&self, name: &str) -> Option<String> {
+        let mut head = name;
+        loop {
+            if let Some(to) = self.config.aliases.get(head) {
+                return Some(format!("{to}{}", &name[head.len()..]));
+            }
+            match head.rsplit_once('.') {
+                Some((shorter, _)) => head = shorter,
+                None => return name.strip_prefix("builtins.").map(ToOwned::to_owned),
+            }
+        }
+    }
+}
+
+enum Target {
+    Primitive(&'static str),
+    Unit(Unit),
+}
+
+/// One function being lowered.
+struct Body<'l, 'a> {
+    l: &'l mut Lowerer<'a>,
+    module: usize,
+    /// The dotted path of the function, extended by nested functions.
+    path: Vec<String>,
+    /// The method this is: model, name and which definition.
+    owner: Option<(String, String, usize)>,
+    /// The name of the receiver parameter, while nothing rebinds it.
+    receiver: Option<String>,
+    frames: Vec<Frame>,
+    loops: Vec<Loop>,
+    /// Set while a generator function is lowered.
+    generator: Vec<bool>,
+    calls: BTreeSet<Call>,
+    fresh: usize,
+}
+
+fn string(s: &str) -> String {
+    format!("{s:?}")
+}
+
+fn float(f: f64) -> String {
+    format!("rt::Value::Float({f:?}f64)")
+}
+
+const TRUE: &str = "rt::Value::Bool(true)";
+const FALSE: &str = "rt::Value::Bool(false)";
+const NONE: &str = "rt::Value::None";
+
+impl<'l, 'a> Body<'l, 'a> {
+    fn new(l: &'l mut Lowerer<'a>, module: usize, path: &str) -> Self {
+        Self {
+            l,
+            module,
+            path: vec![path.to_owned()],
+            owner: None,
+            receiver: None,
+            frames: Vec::new(),
+            loops: Vec::new(),
+            generator: Vec::new(),
+            calls: BTreeSet::new(),
+            fresh: 0,
+        }
+    }
+
+    fn temp(&mut self, prefix: &str) -> String {
+        self.fresh += 1;
+        format!("{prefix}{}", self.fresh)
+    }
+
+    fn fail<T>(&self, node: &impl Ranged, reason: Reason, what: impl Into<String>) -> R<T> {
+        Err(Residual {
+            reason,
+            what: what.into(),
+            at: self.l.slice.modules[self.module].loc(node),
+        })
+    }
+
+    fn syntax<T>(&self, node: &impl Ranged, what: &str) -> R<T> {
+        self.fail(node, Reason::Syntax, what)
+    }
+
+    fn call_edge(&mut self, edge: Edge, callee: String, range: TextRange) {
+        self.calls.insert(Call {
+            edge,
+            callee,
+            range: (range.start().to_u32(), range.end().to_u32()),
+        });
+    }
+
+    // ── functions ─────────────────────────────────────────────────────────
+
+    fn def(&mut self, def: &StmtFunctionDef, name: &str) -> R {
+        for decorator in &def.decorator_list {
+            let known = match &decorator.expression {
+                Expr::Call(c) => self.dotted(&c.func),
+                e => self.dotted(e),
+            };
+            if !known.as_deref().is_some_and(|d| TRANSPARENT.contains(&d)) {
+                return self.fail(
+                    decorator,
+                    Reason::Decorator,
+                    known.unwrap_or_else(|| "expression".into()),
+                );
+            }
+        }
+        let scope = Scope::function(&def.parameters, &def.body);
+        if self.owner.is_some() {
+            let first = def.parameters.iter_non_variadic_params().next();
+            self.receiver = first
+                .map(|p| p.name().to_string())
+                .filter(|_| !rebinds_first(&def.parameters, &def.body));
+        }
+        let body = self.function_body(&def.parameters, &def.body, &scope, def.name.as_str())?;
+        let frame = self.path[0].clone();
+        Ok(format!(
+            "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\n    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {{\n{body}    }};\n    run(ctx, args).map_err(|e| e.at({frame:?}))\n}}\n"
+        ))
+    }
+
+    /// The statements of a function: bind parameters, declare locals, run.
+    fn function_body(
+        &mut self,
+        parameters: &Parameters,
+        body: &[Stmt],
+        scope: &Scope,
+        name: &str,
+    ) -> R {
+        if scope.yields {
+            let path = self.path.join(".");
+            if !self.l.config.generators.eager.contains_key(&path) {
+                let Some(first) = body.first() else {
+                    return Ok(String::new());
+                };
+                return self.fail(first, Reason::Generator, path);
+            }
+            self.l.out.eager.insert(path);
+        }
+        let mut code = self.enter(parameters, scope, name)?;
+        self.generator.push(scope.yields);
+        if scope.yields {
+            code.push_str("let mut yielded: Vec<rt::Value> = Vec::new();\n");
+        }
+        let loops = std::mem::take(&mut self.loops);
+        let statements = self.block(body);
+        self.loops = loops;
+        self.generator.pop();
+        self.frames.pop();
+        code.push_str(&statements?);
+        code.push_str(if scope.yields {
+            "Ok(rt::generator(yielded))\n"
+        } else {
+            "Ok(rt::Value::None)\n"
+        });
+        Ok(code)
+    }
+
+    /// Push the frame of a function and bind its parameters and locals.
+    fn enter(&mut self, parameters: &Parameters, scope: &Scope, name: &str) -> R {
+        let mut code = String::new();
+        let _ = writeln!(code, "let mut p = rt::Params::new({}, args);", string(name));
+        // Defaults are evaluated where the function is defined; only literals
+        // are accepted, for which the place makes no difference.
+        let mut bind = |body: &Self,
+                        p: &ruff_python_ast::ParameterWithDefault,
+                        only: bool|
+         -> R<()> {
+            let n = p.name().as_str();
+            let default = p.default().map(|d| body.literal(d)).transpose()?;
+            let get = match (only, default) {
+                (false, None) => format!("p.required({n:?})?"),
+                (false, Some(d)) => format!("p.optional({n:?})?.unwrap_or({d})"),
+                (true, None) => format!(
+                    "p.keyword_only({n:?}).ok_or_else(|| rt::Exc::type_error(\"missing keyword-only argument: {n}\"))?"
+                ),
+                (true, Some(d)) => format!("p.keyword_only({n:?}).unwrap_or({d})"),
+            };
+            let _ = writeln!(code, "let mut l_{n} = {get};");
+            Ok(())
+        };
+        for p in parameters.posonlyargs.iter().chain(&parameters.args) {
+            bind(self, p, false)?;
+        }
+        let kwonly = parameters.kwonlyargs.clone();
+        if !kwonly.is_empty() {
+            for p in &kwonly {
+                bind(self, p, true)?;
+            }
+        }
+        if let Some(v) = &parameters.vararg {
+            let _ = writeln!(code, "let mut l_{} = p.varargs();", v.name);
+        }
+        if let Some(v) = &parameters.kwarg {
+            let _ = writeln!(code, "let mut l_{} = p.kwargs()?;", v.name);
+        }
+        code.push_str("p.finish()?;\n");
+        let mut locals = BTreeMap::new();
+        for p in parameters {
+            let n = p.name().to_string();
+            if scope.captured.contains(&n) {
+                let _ = writeln!(code, "let l_{n} = rt::Cell::new(l_{n});");
+                locals.insert(n, Mode::Cell);
+            } else {
+                locals.insert(n, Mode::Plain);
+            }
+        }
+        for n in &scope.bound {
+            if locals.contains_key(n) {
+                continue;
+            }
+            let mode = declare(&mut code, n, scope);
+            locals.insert(n.clone(), mode);
+        }
+        self.frames.push(Frame {
+            locals,
+            function: true,
+        });
+        Ok(code)
+    }
+
+    /// A closure value over the variables a nested function takes from here.
+    fn closure(&mut self, name: &str, scope: &Scope, body: R) -> R {
+        let body = body?;
+        let mut code = String::from("{\n");
+        for n in scope.free() {
+            if self.mode(&n).is_some() {
+                let _ = writeln!(code, "let l_{n} = l_{n}.clone();");
+            }
+        }
+        let _ = write!(
+            code,
+            "rt::func({}, move |ctx, args| {{\n{body}}})\n}}",
+            string(name)
+        );
+        Ok(code)
+    }
+
+    /// A literal whose value does not depend on when it is evaluated and that
+    /// nothing can change.
+    fn literal(&self, e: &Expr) -> R {
+        match e {
+            Expr::NoneLiteral(_)
+            | Expr::BooleanLiteral(_)
+            | Expr::NumberLiteral(_)
+            | Expr::StringLiteral(_) => self.constant(e),
+            Expr::UnaryOp(u)
+                if u.op == UnaryOp::USub && matches!(&*u.operand, Expr::NumberLiteral(_)) =>
+            {
+                Ok(format!("rt::ops::neg(&{})?", self.constant(&u.operand)?))
+            }
+            Expr::Tuple(t) if t.elts.is_empty() => Ok("rt::Value::tuple(Vec::new())".into()),
+            _ => self.syntax(e, "a parameter default that is not a literal"),
+        }
+    }
+
+    fn constant(&self, e: &Expr) -> R {
+        Ok(match e {
+            Expr::NoneLiteral(_) => NONE.into(),
+            Expr::BooleanLiteral(b) => if b.value { TRUE } else { FALSE }.into(),
+            Expr::StringLiteral(s) => format!("rt::Value::str({})", string(s.value.to_str())),
+            Expr::NumberLiteral(n) => match &n.value {
+                Number::Int(i) => match i.as_i64() {
+                    Some(i) => format!("rt::Value::Int({i})"),
+                    None => return self.syntax(e, "an integer beyond 64 bits"),
+                },
+                Number::Float(f) => float(*f),
+                Number::Complex { .. } => return self.syntax(e, "a complex number"),
+            },
+            _ => return self.syntax(e, "a literal"),
+        })
+    }
+
+    // ── names ─────────────────────────────────────────────────────────────
+
+    fn mode(&self, name: &str) -> Option<Mode> {
+        self.frames
+            .iter()
+            .rev()
+            .find_map(|f| f.locals.get(name).copied())
+    }
+
+    /// The qualified name an expression spells through imports, when its root
+    /// is no local.
+    fn dotted(&self, e: &Expr) -> Option<String> {
+        match e {
+            Expr::Name(n) => {
+                let name = n.id.as_str();
+                if self.mode(name).is_some() {
+                    return None;
+                }
+                let module = &self.l.slice.modules[self.module];
+                if module.function(name).is_some() || module.constant(name).is_some() {
+                    return Some(format!("{}.{name}", module.name));
+                }
+                Some(
+                    module
+                        .imports
+                        .get(name)
+                        .cloned()
+                        .unwrap_or_else(|| name.to_owned()),
+                )
+            }
+            // An attribute of a constant is an attribute of its value.
+            Expr::Attribute(a) => match &*a.value {
+                Expr::Name(n)
+                    if self.mode(n.id.as_str()).is_none()
+                        && self.l.slice.modules[self.module]
+                            .constant(n.id.as_str())
+                            .is_some() =>
+                {
+                    None
+                }
+                base => Some(format!("{}.{}", self.dotted(base)?, a.attr)),
+            },
+            _ => None,
+        }
+    }
+
+    fn load(&mut self, e: &Expr, name: &str) -> R {
+        match self.mode(name) {
+            Some(Mode::Cell) => Ok(format!("l_{name}.get({name:?})?")),
+            Some(Mode::Plain) => Ok(format!("rt::call::load(&l_{name}, {name:?})?")),
+            None => self.global(e),
+        }
+    }
+
+    /// A name that is no local, as a value.
+    fn global(&mut self, e: &Expr) -> R {
+        let Some(qualified) = self.dotted(e) else {
+            return self.syntax(e, "an expression as a name");
+        };
+        match self.l.resolve(&qualified) {
+            Some(Target::Primitive(p)) => Ok(format!("rt::Value::Builtin({p:?})")),
+            Some(Target::Unit(unit)) => {
+                let (name, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));
+                self.call_edge(Edge::Resolved, symbol, e.range());
+                let is_constant = matches!(unit, Unit::Constant { .. });
+                self.l.enqueue(unit);
+                Ok(if is_constant {
+                    format!("self::{name}(ctx)?")
+                } else {
+                    format!("rt::func({qualified:?}, self::{name})")
+                })
+            }
+            None => self.fail(e, Reason::UnknownName, qualified),
+        }
+    }
+
+    fn store(&mut self, target: &Expr, value: &str) -> R {
+        match target {
+            Expr::Name(n) => Ok(self.store_name(n.id.as_str(), value)),
+            Expr::Tuple(_) | Expr::List(_) => {
+                let elts = match target {
+                    Expr::Tuple(t) => &t.elts,
+                    Expr::List(l) => &l.elts,
+                    _ => return self.syntax(target, "this target"),
+                };
+                let parts = self.temp("u");
+                let mut code = format!(
+                    "let mut {parts} = rt::ops::unpack(&{value}, {})?;\n",
+                    elts.len()
+                );
+                for elt in elts {
+                    if elt.is_starred_expr() {
+                        return self.syntax(elt, "a starred target");
+                    }
+                    let item = self.temp("i");
+                    let _ = writeln!(
+                        code,
+                        "let {item} = {parts}.next().unwrap_or(rt::Value::None);"
+                    );
+                    code.push_str(&self.store(elt, &item)?);
+                }
+                Ok(code)
+            }
+            Expr::Subscript(s) => {
+                if s.slice.is_slice_expr() {
+                    return self.syntax(target, "assignment to a slice");
+                }
+                Ok(format!(
+                    "rt::ops::setitem(ctx, &{}, {}, {value})?;\n",
+                    self.expr(&s.value)?,
+                    self.expr(&s.slice)?
+                ))
+            }
+            Expr::Attribute(a) => Ok(format!(
+                "rt::ops::setattr(ctx, &{}, {}, {value})?;\n",
+                self.expr(&a.value)?,
+                string(a.attr.as_str())
+            )),
+            _ => self.syntax(target, "this target"),
+        }
+    }
+
+    fn store_name(&self, name: &str, value: &str) -> String {
+        match self.mode(name) {
+            Some(Mode::Cell) => format!("l_{name}.set({value});\n"),
+            _ => format!("l_{name} = {value};\n"),
+        }
+    }
+
+    // ── statements ────────────────────────────────────────────────────────
+
+    fn block(&mut self, body: &[Stmt]) -> R {
+        let mut code = String::new();
+        for stmt in body {
+            code.push_str(&self.stmt(stmt)?);
+        }
+        Ok(code)
+    }
+
+    fn stmt(&mut self, stmt: &Stmt) -> R {
+        Ok(match stmt {
+            Stmt::Pass(_) | Stmt::Nonlocal(_) => String::new(),
+            Stmt::Expr(e) => match &*e.value {
+                Expr::StringLiteral(_) => String::new(),
+                Expr::Yield(y) => {
+                    let v = y
+                        .value
+                        .as_deref()
+                        .map_or_else(|| Ok(NONE.into()), |v| self.expr(v))?;
+                    format!("yielded.push({v});\n")
+                }
+                value => format!("{};\n", self.expr(value)?),
+            },
+            Stmt::Return(r) => {
+                if self.generator.last() == Some(&true) {
+                    if r.value.is_some() {
+                        return self.syntax(stmt, "a value returned by a generator");
+                    }
+                    return Ok("return Ok(rt::generator(yielded));\n".into());
+                }
+                let v = r
+                    .value
+                    .as_deref()
+                    .map_or_else(|| Ok(NONE.into()), |v| self.expr(v))?;
+                format!("return Ok({v});\n")
+            }
+            Stmt::Assign(a) => {
+                let value = self.expr(&a.value)?;
+                if let [Expr::Name(n)] = a.targets.as_slice() {
+                    return Ok(self.store_name(n.id.as_str(), &value));
+                }
+                let v = self.temp("v");
+                let mut code = format!("{{\nlet {v} = {value};\n");
+                for target in &a.targets {
+                    code.push_str(&self.store(target, &format!("{v}.clone()"))?);
+                }
+                code + "}\n"
+            }
+            Stmt::AnnAssign(a) => match &a.value {
+                Some(value) => {
+                    let value = self.expr(value)?;
+                    self.store(&a.target, &value)?
+                }
+                None => String::new(),
+            },
+            Stmt::AugAssign(a) => self.aug_assign(&a.target, a.op, &a.value, stmt)?,
+            Stmt::Delete(d) => {
+                let mut code = String::new();
+                for target in &d.targets {
+                    match target {
+                        Expr::Subscript(s) => {
+                            let _ = writeln!(
+                                code,
+                                "rt::ops::delitem(&{}, &{})?;",
+                                self.expr(&s.value)?,
+                                self.expr(&s.slice)?
+                            );
+                        }
+                        Expr::Name(n) => {
+                            code.push_str(&self.store_name(n.id.as_str(), "rt::Value::Unbound"));
+                        }
+                        _ => return self.syntax(target, "del of an attribute"),
+                    }
+                }
+                code
+            }
+            Stmt::If(i) => {
+                let mut code = format!("if {} {{\n{}}}", self.cond(&i.test)?, self.block(&i.body)?);
+                for clause in &i.elif_else_clauses {
+                    match &clause.test {
+                        Some(test) => {
+                            let _ = writeln!(code, " else if {} {{", self.cond(test)?);
+                        }
+                        None => code.push_str(" else {\n"),
+                    }
+                    code.push_str(&self.block(&clause.body)?);
+                    code.push('}');
+                }
+                code + "\n"
+            }
+            Stmt::For(f) => {
+                if f.is_async {
+                    return self.syntax(stmt, "async for");
+                }
+                let it = self.temp("it");
+                let iter = self.expr(&f.iter)?;
+                let item = self.temp("v");
+                let target = self.store(&f.target, &item)?;
+                let (flag, body) = self.loop_body(&f.body, !f.orelse.is_empty())?;
+                let mut code = String::from("{\n");
+                let _ = writeln!(code, "let mut {it} = rt::iter(&{iter})?;");
+                if let Some(flag) = &flag {
+                    let _ = writeln!(code, "let mut {flag} = false;");
+                }
+                let _ = write!(
+                    code,
+                    "while let Some({item}) = {it}.next()? {{\n{target}{body}}}\n"
+                );
+                if let Some(flag) = &flag {
+                    let _ = write!(code, "if !{flag} {{\n{}}}\n", self.block(&f.orelse)?);
+                }
+                code + "}\n"
+            }
+            Stmt::While(w) => {
+                let cond = self.cond(&w.test)?;
+                let (flag, body) = self.loop_body(&w.body, !w.orelse.is_empty())?;
+                match flag {
+                    None => format!("while {cond} {{\n{body}}}\n"),
+                    Some(flag) => format!(
+                        "{{\nlet mut {flag} = false;\nwhile {cond} {{\n{body}}}\nif !{flag} {{\n{}}}\n}}\n",
+                        self.block(&w.orelse)?
+                    ),
+                }
+            }
+            Stmt::Break(_) => match self.loops.last().and_then(|l| l.broke.clone()) {
+                Some(flag) => format!("{flag} = true;\nbreak;\n"),
+                None => "break;\n".into(),
+            },
+            Stmt::Continue(_) => "continue;\n".into(),
+            Stmt::FunctionDef(f) => {
+                if !f.decorator_list.is_empty() || f.is_async {
+                    return self.syntax(stmt, "a decorated or async nested function");
+                }
+                let scope = Scope::function(&f.parameters, &f.body);
+                self.path.push(f.name.to_string());
+                let body = self.function_body(&f.parameters, &f.body, &scope, f.name.as_str());
+                self.path.pop();
+                let closure = self.closure(f.name.as_str(), &scope, body)?;
+                self.store_name(f.name.as_str(), &closure)
+            }
+            Stmt::Raise(r) => {
+                let Some(exc) = r.exc.as_deref() else {
+                    return self.syntax(stmt, "a bare raise");
+                };
+                let (class, args) = match exc {
+                    Expr::Call(c) => (&*c.func, self.args(&c.arguments, false)?),
+                    class => (class, "rt::Args::new()".into()),
+                };
+                let kind = self.dotted(class);
+                match kind {
+                    Some(kind) if EXCEPTIONS.contains(&&*kind) || kind.contains(".exceptions.") => {
+                        format!("return Err(rt::call::exception({kind:?}, &{args}));\n")
+                    }
+                    kind => {
+                        return self.fail(
+                            class,
+                            Reason::UnknownName,
+                            kind.unwrap_or_else(|| "exception".into()),
+                        );
+                    }
+                }
+            }
+            Stmt::Assert(a) => {
+                let cond = self.cond(&a.test)?;
+                let message = match &a.msg {
+                    Some(m) => self.expr(m)?,
+                    None => "rt::Value::str(\"\")".into(),
+                };
+                format!(
+                    "if !({cond}) {{\nreturn Err(rt::call::exception(\"AssertionError\", &rt::Args::new().pos({message})));\n}}\n"
+                )
+            }
+            Stmt::Match(m) => self.match_stmt(m)?,
+            other => return self.syntax(other, stmt_kind(other)),
+        })
+    }
+
+    fn loop_body(&mut self, body: &[Stmt], has_else: bool) -> R<(Option<String>, String)> {
+        let broke = has_else.then(|| self.temp("broke"));
+        self.loops.push(Loop {
+            broke: broke.clone(),
+        });
+        let code = self.block(body);
+        self.loops.pop();
+        Ok((broke, code?))
+    }
+
+    fn aug_assign(&mut self, target: &Expr, op: Operator, value: &Expr, stmt: &Stmt) -> R {
+        let op = self.operator(op, stmt)?;
+        match target {
+            Expr::Name(n) => {
+                let name = n.id.as_str();
+                let (now, value) = (self.load(target, name)?, self.expr(value)?);
+                Ok(self.store_name(name, &format!("rt::ops::inplace({op}, &{now}, &{value})?")))
+            }
+            Expr::Subscript(s) => {
+                let (object, key, new) = (self.temp("o"), self.temp("k"), self.temp("v"));
+                Ok(format!(
+                    "{{\nlet {object} = {};\nlet {key} = {};\nlet {new} = rt::ops::inplace({op}, &rt::ops::getitem(ctx, &{object}, &{key})?, &{})?;\nrt::ops::setitem(ctx, &{object}, {key}, {new})?;\n}}\n",
+                    self.expr(&s.value)?,
+                    self.expr(&s.slice)?,
+                    self.expr(value)?,
+                ))
+            }
+            Expr::Attribute(a) => {
+                let (object, new, attr) = (self.temp("o"), self.temp("v"), string(a.attr.as_str()));
+                Ok(format!(
+                    "{{\nlet {object} = {};\nlet {new} = rt::ops::inplace({op}, &rt::ops::attr(ctx, &{object}, {attr})?, &{})?;\nrt::ops::setattr(ctx, &{object}, {attr}, {new})?;\n}}\n",
+                    self.expr(&a.value)?,
+                    self.expr(value)?,
+                ))
+            }
+            _ => self.syntax(target, "this target"),
+        }
+    }
+
+    fn match_stmt(&mut self, m: &StmtMatch) -> R {
+        let subject = self.temp("m");
+        let mut code = format!("{{\nlet {subject} = {};\n", self.expr(&m.subject)?);
+        for (i, case) in m.cases.iter().enumerate() {
+            let mut test = self.pattern(&case.pattern, &subject)?;
+            if let Some(guard) = &case.guard {
+                test = format!("({test}) && ({})", self.cond(guard)?);
+            }
+            let _ = write!(
+                code,
+                "{}if {test} {{\n{}}}",
+                if i > 0 { " else " } else { "" },
+                self.block(&case.body)?
+            );
+        }
+        Ok(code + "\n}\n")
+    }
+
+    /// A pattern as a condition that also binds its names.
+    fn pattern(&mut self, pattern: &Pattern, subject: &str) -> R {
+        Ok(match pattern {
+            Pattern::MatchValue(v) => format!("{subject}.py_eq(&{})", self.expr(&v.value)?),
+            Pattern::MatchSingleton(s) => {
+                let value = match s.value {
+                    Singleton::None => NONE,
+                    Singleton::True => TRUE,
+                    Singleton::False => FALSE,
+                };
+                format!("rt::ops::is(&{subject}, &{value})")
+            }
+            Pattern::MatchOr(o) => {
+                let parts = o
+                    .patterns
+                    .iter()
+                    .map(|p| self.pattern(p, subject))
+                    .collect::<R<Vec<_>>>()?;
+                format!("({})", parts.join(" || "))
+            }
+            Pattern::MatchAs(a) => {
+                let inner = match &a.pattern {
+                    Some(p) => self.pattern(p, subject)?,
+                    None => "true".into(),
+                };
+                match &a.name {
+                    None => inner,
+                    Some(n) => format!(
+                        "({inner}) && {{ {} true }}",
+                        self.store_name(n.as_str(), &format!("{subject}.clone()"))
+                            .trim_end()
+                    ),
+                }
+            }
+            other => return self.syntax(other, "a structural pattern"),
+        })
+    }
+
+    // ── expressions ───────────────────────────────────────────────────────
+
+    fn operator(&self, op: Operator, at: &impl Ranged) -> R<&'static str> {
+        Ok(match op {
+            Operator::Add => "rt::ops::Op::Add",
+            Operator::Sub => "rt::ops::Op::Sub",
+            Operator::Mult => "rt::ops::Op::Mul",
+            Operator::Div => "rt::ops::Op::Div",
+            Operator::FloorDiv => "rt::ops::Op::FloorDiv",
+            Operator::Mod => "rt::ops::Op::Mod",
+            Operator::Pow => "rt::ops::Op::Pow",
+            Operator::BitOr => "rt::ops::Op::BitOr",
+            Operator::BitAnd => "rt::ops::Op::BitAnd",
+            Operator::BitXor => "rt::ops::Op::BitXor",
+            Operator::MatMult | Operator::LShift | Operator::RShift => {
+                return self.syntax(at, "this operator");
+            }
+        })
+    }
+
+    /// An expression as a Rust `bool`.
+    fn cond(&mut self, e: &Expr) -> R {
+        Ok(match e {
+            Expr::BooleanLiteral(b) => b.value.to_string(),
+            Expr::UnaryOp(u) if u.op == UnaryOp::Not => format!("!({})", self.cond(&u.operand)?),
+            Expr::BoolOp(b) => {
+                let op = if b.op == ruff_python_ast::BoolOp::And {
+                    " && "
+                } else {
+                    " || "
+                };
+                let parts = b
+                    .values
+                    .iter()
+                    .map(|v| Ok(format!("({})", self.cond(v)?)))
+                    .collect::<R<Vec<_>>>()?;
+                format!("({})", parts.join(op))
+            }
+            Expr::Compare(c) => self.compare(c)?,
+            e => format!("({}).truthy()", self.expr(e)?),
+        })
+    }
+
+    fn compare(&mut self, c: &ExprCompare) -> R {
+        let first = self.temp("c");
+        let mut code = format!("{{ let {first} = {}; ", self.expr(&c.operands[0])?);
+        let mut left = first;
+        for (i, op) in c.ops.iter().enumerate() {
+            let right = self.temp("c");
+            let _ = write!(code, "let {right} = {}; ", self.expr(&c.operands[i + 1])?);
+            let test = match op {
+                CmpOp::Eq => format!("{left}.py_eq(&{right})"),
+                CmpOp::NotEq => format!("!{left}.py_eq(&{right})"),
+                CmpOp::Lt => format!("rt::ops::lt(&{left}, &{right})?"),
+                CmpOp::LtE => format!("rt::ops::le(&{left}, &{right})?"),
+                CmpOp::Gt => format!("rt::ops::lt(&{right}, &{left})?"),
+                CmpOp::GtE => format!("rt::ops::le(&{right}, &{left})?"),
+                CmpOp::Is => format!("rt::ops::is(&{left}, &{right})"),
+                CmpOp::IsNot => format!("!rt::ops::is(&{left}, &{right})"),
+                CmpOp::In => format!("rt::ops::contains(ctx, &{right}, &{left})?"),
+                CmpOp::NotIn => format!("!rt::ops::contains(ctx, &{right}, &{left})?"),
+            };
+            code.push_str(&test);
+            if i + 1 < c.ops.len() {
+                code.push_str(" && { ");
+            }
+            left = right;
+        }
+        code.push_str(&" }".repeat(c.ops.len()));
+        Ok(code)
+    }
+
+    fn expr(&mut self, e: &Expr) -> R {
+        Ok(match e {
+            Expr::NoneLiteral(_)
+            | Expr::BooleanLiteral(_)
+            | Expr::NumberLiteral(_)
+            | Expr::StringLiteral(_) => self.constant(e)?,
+            Expr::Name(n) => self.load(e, n.id.as_str())?,
+            Expr::Attribute(a) => {
+                if self.dotted(e).is_some() {
+                    return self.global(e);
+                }
+                let value = self.expr(&a.value)?;
+                let name = a.attr.as_str();
+                // A method read as a value is reached like a call of it.
+                self.reach(&a.value, name, e.range());
+                format!("rt::ops::attr(ctx, &{value}, {})?", string(name))
+            }
+            Expr::Call(c) => self.call(c)?,
+            Expr::Subscript(s) => {
+                let value = self.expr(&s.value)?;
+                if let Expr::Slice(slice) = &*s.slice {
+                    if slice.step.is_some() {
+                        return self.syntax(e, "a slice with a step");
+                    }
+                    let mut bound = |b: &Option<Box<Expr>>| {
+                        b.as_deref()
+                            .map_or_else(|| Ok(NONE.into()), |b| self.expr(b))
+                    };
+                    let (lower, upper) = (bound(&slice.lower)?, bound(&slice.upper)?);
+                    return Ok(format!("rt::ops::slice(&{value}, &{lower}, &{upper})?"));
+                }
+                format!(
+                    "rt::ops::getitem(ctx, &{value}, &{})?",
+                    self.expr(&s.slice)?
+                )
+            }
+            Expr::BinOp(b) => {
+                let op = self.operator(b.op, e)?;
+                format!(
+                    "rt::ops::binary({op}, &{}, &{})?",
+                    self.expr(&b.left)?,
+                    self.expr(&b.right)?
+                )
+            }
+            Expr::UnaryOp(u) => match u.op {
+                UnaryOp::Not => format!("rt::Value::Bool({})", self.cond(e)?),
+                UnaryOp::USub => format!("rt::ops::neg(&{})?", self.expr(&u.operand)?),
+                UnaryOp::UAdd | UnaryOp::Invert => return self.syntax(e, "this unary operator"),
+            },
+            Expr::BoolOp(b) => {
+                let and = b.op == ruff_python_ast::BoolOp::And;
+                let mut code = String::new();
+                let (last, init) = b.values.split_last().map_or((e, &[][..]), |(l, i)| (l, i));
+                for value in init {
+                    let v = self.temp("b");
+                    let _ = write!(
+                        code,
+                        "{{ let {v} = {}; if {}{v}.truthy() {{ {v} }} else ",
+                        self.expr(value)?,
+                        if and { "!" } else { "" }
+                    );
+                }
+                let _ = write!(code, "{{ {} }}", self.expr(last)?);
+                code + &" }".repeat(init.len())
+            }
+            Expr::Compare(c) => format!("rt::Value::Bool({})", self.compare(c)?),
+            Expr::If(i) => format!(
+                "if {} {{ {} }} else {{ {} }}",
+                self.cond(&i.test)?,
+                self.expr(&i.body)?,
+                self.expr(&i.orelse)?
+            ),
+            Expr::Tuple(t) => format!("rt::Value::tuple({})", self.vec(&t.elts)?),
+            Expr::List(l) => format!("rt::Value::list({})", self.vec(&l.elts)?),
+            Expr::Set(s) => format!("rt::Value::set(rt::Set::collect({})?)", self.vec(&s.elts)?),
+            Expr::Dict(d) => {
+                let name = self.temp("d");
+                let mut code = format!("{{ let mut {name} = rt::Dict::default(); ");
+                for item in &d.items {
+                    let _ = match &item.key {
+                        Some(key) => write!(
+                            code,
+                            "{name}.insert({}, {})?; ",
+                            self.expr(key)?,
+                            self.expr(&item.value)?
+                        ),
+                        None => write!(
+                            code,
+                            "rt::ops::update(&mut {name}, &{})?; ",
+                            self.expr(&item.value)?
+                        ),
+                    };
+                }
+                format!("{code}rt::Value::dict({name}) }}")
+            }
+            Expr::ListComp(c) => self.collected(&c.elt, &c.generators, "rt::Value::list(", ")")?,
+            Expr::SetComp(c) => self.collected(
+                &c.elt,
+                &c.generators,
+                "rt::Value::set(rt::Set::collect(",
+                ")?)",
+            )?,
+            Expr::DictComp(c) => {
+                let Some(key) = c.key.as_deref() else {
+                    return self.syntax(e, "a comprehension of mappings");
+                };
+                let name = self.temp("d");
+                let body = self.comprehension(&[key, &c.value], &c.generators, |parts| {
+                    format!("{name}.insert({}, {})?;", parts[0], parts[1])
+                })?;
+                format!(
+                    "{{ let mut {name} = rt::Dict::default(); {body} rt::Value::dict({name}) }}"
+                )
+            }
+            Expr::Lambda(l) => {
+                let scope = Scope::lambda(l.parameters.as_deref(), &l.body);
+                let empty = Parameters::default();
+                let parameters = l.parameters.as_deref().unwrap_or(&empty);
+                let mut code = self.enter(parameters, &scope, "<lambda>")?;
+                let value = self.expr(&l.body);
+                self.frames.pop();
+                let _ = writeln!(code, "Ok({})", value?);
+                self.closure("<lambda>", &scope, Ok(code))?
+            }
+            Expr::FString(f) => {
+                let mut parts = Vec::new();
+                for part in &f.value {
+                    match part {
+                        FStringPartRef::Literal(l) => {
+                            parts.push(format!("{}.to_string()", string(l.as_str())));
+                        }
+                        FStringPartRef::FString(f) => {
+                            self.interpolated(f.elements.iter(), &mut parts)?;
+                        }
+                    }
+                }
+                format!("rt::Value::str([{}].concat())", parts.join(", "))
+            }
+            Expr::Generator(_) => {
+                return self.syntax(e, "a generator expression that may not be read to its end");
+            }
+            other => return self.syntax(other, expr_kind(other)),
+        })
+    }
+
+    fn interpolated<'e>(
+        &mut self,
+        elements: impl Iterator<Item = &'e InterpolatedStringElement>,
+        parts: &mut Vec<String>,
+    ) -> R<()> {
+        for element in elements {
+            match element {
+                InterpolatedStringElement::Literal(l) => {
+                    parts.push(format!("{}.to_string()", string(&l.value)));
+                }
+                InterpolatedStringElement::Interpolation(i) => {
+                    if i.debug_text.is_some() {
+                        return self.syntax(i, "an f-string with =");
+                    }
+                    let value = self.expr(&i.expression)?;
+                    let value = match i.conversion {
+                        ConversionFlag::None => value,
+                        ConversionFlag::Str => format!("rt::Value::str(rt::format::str(&{value}))"),
+                        ConversionFlag::Repr => {
+                            format!("rt::Value::str(rt::format::repr(&{value}))")
+                        }
+                        ConversionFlag::Ascii => return self.syntax(i, "the conversion !a"),
+                    };
+                    let mut spec = Vec::new();
+                    if let Some(s) = &i.format_spec {
+                        self.interpolated(s.elements.iter(), &mut spec)?;
+                    }
+                    parts.push(if spec.is_empty() {
+                        format!("rt::format::str(&{value})")
+                    } else {
+                        // Python evaluates the value before its specification.
+                        format!(
+                            "{{ let v = {value}; rt::format::format(&v, &[{}].concat())? }}",
+                            spec.join(", ")
+                        )
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Items of a display as a `Vec`.
+    fn vec(&mut self, elts: &[Expr]) -> R {
+        if !elts.iter().any(Expr::is_starred_expr) {
+            let items = elts.iter().map(|e| self.expr(e)).collect::<R<Vec<_>>>()?;
+            return Ok(format!("vec![{}]", items.join(", ")));
+        }
+        let name = self.temp("x");
+        let mut code = format!("{{ let mut {name}: Vec<rt::Value> = Vec::new(); ");
+        for e in elts {
+            let _ = match e {
+                Expr::Starred(s) => write!(
+                    code,
+                    "{name}.extend(rt::iter(&{})?.collect()?); ",
+                    self.expr(&s.value)?
+                ),
+                e => write!(code, "{name}.push({}); ", self.expr(e)?),
+            };
+        }
+        Ok(format!("{code}{name} }}"))
+    }
+
+    fn collected(
+        &mut self,
+        elt: &Expr,
+        generators: &[Comprehension],
+        open: &str,
+        close: &str,
+    ) -> R {
+        let name = self.temp("x");
+        let body = self.comprehension(&[elt], generators, |parts| {
+            format!("{name}.push({});", parts[0])
+        })?;
+        Ok(format!(
+            "{{ let mut {name}: Vec<rt::Value> = Vec::new(); {body} {open}{name}{close} }}"
+        ))
+    }
+
+    /// The nested loops of a comprehension around what `emit` makes of its
+    /// elements. Its variables are its own.
+    fn comprehension(
+        &mut self,
+        elements: &[&Expr],
+        generators: &[Comprehension],
+        emit: impl Fn(&[String]) -> String,
+    ) -> R {
+        let Some((first, _)) = generators.split_first() else {
+            return Ok(String::new());
+        };
+        // The first iterable belongs to the enclosing scope.
+        let outer = self.expr(&first.iter)?;
+        let scope = Scope::comprehension(elements, generators);
+        let it = self.temp("it");
+        let mut code = format!("let mut {it} = rt::iter(&{outer})?; ");
+        let mut locals = BTreeMap::new();
+        for n in &scope.bound {
+            let mode = declare(&mut code, n, &scope);
+            locals.insert(n.clone(), mode);
+        }
+        self.frames.push(Frame {
+            locals,
+            function: false,
+        });
+        let inner = self.comprehension_loops(elements, generators, &it, emit);
+        self.frames.pop();
+        Ok(code + &inner?)
+    }
+
+    fn comprehension_loops(
+        &mut self,
+        elements: &[&Expr],
+        generators: &[Comprehension],
+        first: &str,
+        emit: impl Fn(&[String]) -> String,
+    ) -> R {
+        let mut code = String::new();
+        let mut close = 0;
+        for (i, g) in generators.iter().enumerate() {
+            if g.is_async {
+                return self.syntax(g, "async for");
+            }
+            let it = if i == 0 {
+                first.to_owned()
+            } else {
+                let it = self.temp("it");
+                let _ = write!(code, "let mut {it} = rt::iter(&{})?; ", self.expr(&g.iter)?);
+                it
+            };
+            let item = self.temp("v");
+            let _ = write!(
+                code,
+                "while let Some({item}) = {it}.next()? {{ {}",
+                self.store(&g.target, &item)?
+            );
+            close += 1;
+            for test in &g.ifs {
+                let _ = write!(code, "if {} {{ ", self.cond(test)?);
+                close += 1;
+            }
+        }
+        let parts = elements
+            .iter()
+            .map(|e| self.expr(e))
+            .collect::<R<Vec<_>>>()?;
+        code.push_str(&emit(&parts));
+        code.push_str(&" }".repeat(close));
+        Ok(code)
+    }
+
+    // ── calls ─────────────────────────────────────────────────────────────
+
+    /// Arguments in source order. With `collect`, a generator expression is
+    /// read to its end first.
+    fn args(&mut self, arguments: &Arguments, collect: bool) -> R {
+        let mut code = String::from("rt::Args::new()");
+        for argument in arguments.iter_source_order() {
+            let _ = match argument {
+                ArgOrKeyword::Arg(Expr::Starred(s)) => {
+                    write!(code, ".star(&{})?", self.expr(&s.value)?)
+                }
+                ArgOrKeyword::Arg(Expr::Generator(g)) if collect => {
+                    write!(
+                        code,
+                        ".pos({})",
+                        self.collected(&g.elt, &g.generators, "rt::Value::list(", ")")?
+                    )
+                }
+                ArgOrKeyword::Arg(e) => write!(code, ".pos({})", self.expr(e)?),
+                ArgOrKeyword::Keyword(k) => match &k.arg {
+                    Some(name) => write!(
+                        code,
+                        ".kw({}, {})",
+                        string(name.as_str()),
+                        self.expr(&k.value)?
+                    ),
+                    None => write!(code, ".star_kw(&{})?", self.expr(&k.value)?),
+                },
+            };
+        }
+        Ok(code)
+    }
+
+    /// `any`, `all` and `next` of a generator expression stop at the item that
+    /// decides them, so the loop does too.
+    fn short_circuit(&mut self, name: &str, arguments: &Arguments) -> R<Option<String>> {
+        let Some(Expr::Generator(g)) = arguments.args.first() else {
+            return Ok(None);
+        };
+        if !arguments.keywords.is_empty() {
+            return Ok(None);
+        }
+        let label = self.temp("'g");
+        let (emit, end): (Emit, String) = match (name, arguments.args.get(1)) {
+            ("any", None) => {
+                let l = label.clone();
+                (
+                    Box::new(move |p| format!("if ({}).truthy() {{ break {l} {TRUE}; }}", p[0])),
+                    FALSE.into(),
+                )
+            }
+            ("all", None) => {
+                let l = label.clone();
+                (
+                    Box::new(move |p| format!("if !({}).truthy() {{ break {l} {FALSE}; }}", p[0])),
+                    TRUE.into(),
+                )
+            }
+            ("next", default) => {
+                let l = label.clone();
+                // Python evaluates the default before it asks for an item; only
+                // a literal is taken, for which the order does not show.
+                let end = match default {
+                    Some(d) => self.literal(d)?,
+                    None => "return Err(rt::Exc::new(\"StopIteration\", \"\"))".into(),
+                };
+                (Box::new(move |p| format!("break {l} {};", p[0])), end)
+            }
+            _ => return Ok(None),
+        };
+        let body = self.comprehension(&[&g.elt], &g.generators, emit)?;
+        Ok(Some(format!("{label}: {{ {body} {end} }}")))
+    }
+
+    fn call(&mut self, c: &ExprCall) -> R {
+        // `super().name(...)`
+        if let Expr::Attribute(a) = &*c.func
+            && let Expr::Call(inner) = &*a.value
+            && let Expr::Name(n) = &*inner.func
+            && n.id.as_str() == "super"
+            && self.mode("super").is_none()
+        {
+            return self.super_call(c, a.attr.as_str(), inner);
+        }
+        if let Some(qualified) = self.dotted(&c.func) {
+            let Some(target) = self.l.resolve(&qualified) else {
+                return self.fail(&*c.func, Reason::UnknownName, qualified);
+            };
+            return match target {
+                Target::Primitive(name) => {
+                    if let Some(code) = self.short_circuit(name, &c.arguments)? {
+                        return Ok(code);
+                    }
+                    let args = self.args(&c.arguments, CONSUMERS.contains(&name))?;
+                    Ok(format!("rt::builtins::call(ctx, {name:?}, {args})?"))
+                }
+                Target::Unit(unit @ Unit::Function { .. }) => {
+                    let (name, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));
+                    self.call_edge(Edge::Resolved, symbol, c.range());
+                    self.l.enqueue(unit);
+                    Ok(format!(
+                        "self::{name}(ctx, {})?",
+                        self.args(&c.arguments, false)?
+                    ))
+                }
+                Target::Unit(_) => {
+                    let f = self.expr(&c.func)?;
+                    Ok(format!(
+                        "rt::call::call(ctx, &{f}, {})?",
+                        self.args(&c.arguments, false)?
+                    ))
+                }
+            };
+        }
+        if let Expr::Attribute(a) = &*c.func {
+            let name = a.attr.as_str();
+            let receiver = self.expr(&a.value)?;
+            if !self.reach(&a.value, name, c.range()) && !known_method(name) {
+                self.call_edge(
+                    Edge::Host,
+                    format!("{}::host::{name}", self.l.config.namespace),
+                    c.range(),
+                );
+                if !self.l.config.boundary.calls.iter().any(|b| b == name) {
+                    let open = Residual {
+                        reason: Reason::UnknownMethod,
+                        what: name.to_owned(),
+                        at: self.l.slice.modules[self.module].loc(c),
+                    };
+                    self.l.out.open.insert(open);
+                }
+            }
+            let args = self.args(&c.arguments, CONSUMER_METHODS.contains(&name))?;
+            return Ok(format!(
+                "rt::ops::call_method(ctx, &{receiver}, {}, {args})?",
+                string(name)
+            ));
+        }
+        let f = self.expr(&c.func)?;
+        Ok(format!(
+            "rt::call::call(ctx, &{f}, {})?",
+            self.args(&c.arguments, false)?
+        ))
+    }
+
+    /// The model of a receiver, where the source states it.
+    fn receiver_model(&self, e: &Expr) -> Option<String> {
+        match e {
+            Expr::Name(n) => {
+                let own = self.receiver.as_deref() == Some(n.id.as_str())
+                    && self
+                        .frames
+                        .iter()
+                        .filter(|f| f.locals.contains_key(n.id.as_str()))
+                        .count()
+                        == 1;
+                own.then(|| self.owner.as_ref().map(|(model, ..)| model.clone()))?
+            }
+            Expr::Subscript(s) => match (&*s.value, &*s.slice) {
+                (Expr::Attribute(a), Expr::StringLiteral(model)) if a.attr.as_str() == "env" => {
+                    Some(model.value.to_str().to_owned())
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Compile what `receiver.name` may reach in the slice. `false` when that
+    /// is nothing.
+    fn reach(&mut self, receiver: &Expr, name: &str, range: TextRange) -> bool {
+        if let Some(model) = self.receiver_model(receiver)
+            && !self.l.definitions(&model, name).is_empty()
+        {
+            let symbol = self.l.method(&model, name);
+            self.call_edge(Edge::Resolved, symbol, range);
+            return true;
+        }
+        let models: Vec<String> = self
+            .l
+            .slice
+            .models_with(name)
+            .map(ToOwned::to_owned)
+            .collect();
+        if models.is_empty() {
+            return false;
+        }
+        let any = format!("{}::any::{name}", self.l.config.namespace);
+        for model in &models {
+            let symbol = self.l.method(model, name);
+            self.l.out.implements.insert((symbol, any.clone()));
+        }
+        self.call_edge(Edge::MayDispatch, any, range);
+        true
+    }
+
+    fn super_call(&mut self, c: &ExprCall, name: &str, inner: &ExprCall) -> R {
+        let function_frames = self.frames.iter().filter(|f| f.function).count();
+        let (Some((model, own, nth)), Some(receiver), true, 1) = (
+            self.owner.clone(),
+            self.receiver.clone(),
+            inner.arguments.is_empty(),
+            function_frames,
+        ) else {
+            return self.fail(c, Reason::Super, format!("super().{name}"));
+        };
+        if own != name || nth == 0 {
+            return self.fail(c, Reason::Super, format!("super().{name}"));
+        }
+        let unit = Unit::Method {
+            model,
+            name: own,
+            nth: nth - 1,
+        };
+        let (ident, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));
+        self.call_edge(Edge::Resolved, symbol, c.range());
+        self.l.enqueue(unit);
+        let this = self.load(&c.func, &receiver)?;
+        let args = self.args(&c.arguments, false)?;
+        let args = args.replacen(
+            "rt::Args::new()",
+            &format!("rt::Args::new().pos({this})"),
+            1,
+        );
+        Ok(format!("self::{ident}(ctx, {args})?"))
+    }
+}
+
+/// Declare a local that has no value yet.
+fn declare(code: &mut String, name: &str, scope: &Scope) -> Mode {
+    if scope.captured.contains(name) {
+        let _ = writeln!(code, "let l_{name} = rt::unbound();");
+        Mode::Cell
+    } else {
+        let _ = writeln!(code, "let mut l_{name} = rt::Value::Unbound;");
+        Mode::Plain
+    }
+}
+
+/// Whether a function rebinds its first parameter, after which it no longer
+/// has to be a record of the method's model.
+fn rebinds_first(parameters: &Parameters, body: &[Stmt]) -> bool {
+    let Some(first) = parameters.iter_non_variadic_params().next() else {
+        return true;
+    };
+    Scope::function(&Parameters::default(), body)
+        .bound
+        .contains(first.name().as_str())
+}
+
+fn known_method(name: &str) -> bool {
+    polyfill::methods::NAMES.contains(&name) || polyfill::recordset::NAMES.contains(&name)
+        // `env._()`, the translation function of an environment.
+        || name == "_"
+}
+
+fn stmt_kind(stmt: &Stmt) -> &'static str {
+    match stmt {
+        Stmt::Try(_) => "try",
+        Stmt::With(_) => "with",
+        Stmt::ClassDef(_) => "a nested class",
+        Stmt::Import(_) | Stmt::ImportFrom(_) => "an import in a function",
+        Stmt::Global(_) => "global",
+        _ => "this statement",
+    }
+}
+
+fn expr_kind(expr: &Expr) -> &'static str {
+    match expr {
+        Expr::Named(_) => "an assignment expression",
+        Expr::Yield(_) | Expr::YieldFrom(_) => "yield as an expression",
+        Expr::Await(_) => "await",
+        Expr::TString(_) => "a template string",
+        Expr::BytesLiteral(_) => "bytes",
+        Expr::Starred(_) => "a starred expression",
+        Expr::EllipsisLiteral(_) => "...",
+        _ => "this expression",
+    }
+}

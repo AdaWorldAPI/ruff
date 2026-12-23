@@ -1,0 +1,292 @@
+//! Methods of strings, lists, dictionaries and sets.
+
+use std::rc::Rc;
+
+use crate::call::{Args, Ctx, Params};
+use crate::iter::{Part, iter};
+use crate::ops;
+use crate::value::{Exc, Key, R, Set, Value};
+
+/// Every method name [`call`] answers for some type.
+pub const NAMES: &[&str] = &[
+    "add",
+    "append",
+    "clear",
+    "copy",
+    "count",
+    "discard",
+    "endswith",
+    "extend",
+    "get",
+    "index",
+    "insert",
+    "is_integer",
+    "issubset",
+    "items",
+    "join",
+    "keys",
+    "lower",
+    "lstrip",
+    "pop",
+    "remove",
+    "replace",
+    "reverse",
+    "rstrip",
+    "setdefault",
+    "sort",
+    "split",
+    "startswith",
+    "strip",
+    "union",
+    "update",
+    "upper",
+    "values",
+];
+
+fn text(value: &Value) -> R<Rc<str>> {
+    match value {
+        Value::Str(s) => Ok(Rc::clone(s)),
+        other => Err(Exc::type_error(format!(
+            "expected str, got {}",
+            other.type_name()
+        ))),
+    }
+}
+
+/// `value.name(...)` for a value that is not a record.
+pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
+    let mut p = Params::new(name, args);
+    let missing = || ops::no_attribute(value, name);
+    let out = match value {
+        Value::Dict(d) => match name {
+            "get" => {
+                let key = Key::new(p.required("key")?)?;
+                let default = p.optional("default")?.unwrap_or(Value::None);
+                d.borrow().map.get(&key).cloned().unwrap_or(default)
+            }
+            "items" => Value::View(Rc::clone(d), Part::Items),
+            "keys" => Value::View(Rc::clone(d), Part::Keys),
+            "values" => Value::View(Rc::clone(d), Part::Values),
+            "pop" => {
+                let key = p.required("key")?;
+                let default = p.optional("default")?;
+                let hashed = Key::new(key.clone())?;
+                let removed = d.borrow_mut().map.shift_remove(&hashed);
+                removed
+                    .or(default)
+                    .ok_or_else(|| Exc::new("KeyError", crate::format::repr(&key)))?
+            }
+            "setdefault" => {
+                let key = Key::new(p.required("key")?)?;
+                let default = p.optional("default")?.unwrap_or(Value::None);
+                d.borrow_mut().map.entry(key).or_insert(default).clone()
+            }
+            "update" => {
+                let source = p.optional("other")?;
+                let mut args = Args::new();
+                if let Some(source) = source {
+                    args = args.pos(source);
+                }
+                let new = crate::builtins::call(ctx, "dict", args.star_kw(&p.kwargs()?)?)?;
+                let new = new.with_dict(Clone::clone);
+                d.borrow_mut().map.extend(new.map);
+                Value::None
+            }
+            "copy" => Value::dict(d.borrow().clone()),
+            "clear" => {
+                d.borrow_mut().map.clear();
+                Value::None
+            }
+            _ => return Err(missing()),
+        },
+        Value::FrozenDict(d) => match name {
+            "get" => {
+                let key = Key::new(p.required("key")?)?;
+                let default = p.optional("default")?.unwrap_or(Value::None);
+                d.map.get(&key).cloned().unwrap_or(default)
+            }
+            // The dictionary cannot change, so a copy of it is a live view.
+            "items" | "keys" | "values" => {
+                let part = match name {
+                    "items" => Part::Items,
+                    "keys" => Part::Keys,
+                    _ => Part::Values,
+                };
+                Value::View(Rc::new(std::cell::RefCell::new((**d).clone())), part)
+            }
+            _ => return Err(missing()),
+        },
+        Value::List(l) => match name {
+            "append" => {
+                let item = p.required("object")?;
+                l.borrow_mut().push(item);
+                Value::None
+            }
+            "extend" => {
+                let items = iter(&p.required("iterable")?)?.collect()?;
+                l.borrow_mut().extend(items);
+                Value::None
+            }
+            "insert" => {
+                let (at, item) = (p.required("index")?, p.required("object")?);
+                let Value::Int(at) = at else {
+                    return Err(Exc::type_error("index must be an integer"));
+                };
+                let mut l = l.borrow_mut();
+                let at = if at < 0 {
+                    l.len()
+                        .saturating_sub(usize::try_from(at.unsigned_abs()).unwrap_or(usize::MAX))
+                } else {
+                    usize::try_from(at).unwrap_or(usize::MAX).min(l.len())
+                };
+                l.insert(at, item);
+                Value::None
+            }
+            "pop" => {
+                let at = p.optional("index")?.unwrap_or(Value::Int(-1));
+                let item = ops::getitem(ctx, value, &at)?;
+                ops::delitem(value, &at)?;
+                item
+            }
+            "remove" => {
+                let item = p.required("value")?;
+                let at = l.borrow().iter().position(|v| v.py_eq(&item));
+                let at =
+                    at.ok_or_else(|| Exc::new("ValueError", "list.remove(x): x not in list"))?;
+                l.borrow_mut().remove(at);
+                Value::None
+            }
+            "index" => {
+                let item = p.required("value")?;
+                let at = l.borrow().iter().position(|v| v.py_eq(&item));
+                let at = at.ok_or_else(|| Exc::new("ValueError", "value is not in list"))?;
+                Value::Int(i64::try_from(at).map_err(|_| Exc::new("OverflowError", "index"))?)
+            }
+            "count" => {
+                let item = p.required("value")?;
+                let n = l.borrow().iter().filter(|v| v.py_eq(&item)).count();
+                Value::Int(i64::try_from(n).map_err(|_| Exc::new("OverflowError", "count"))?)
+            }
+            "sort" => {
+                let key = p.keyword_only("key").unwrap_or(Value::None);
+                let reverse = p.keyword_only("reverse").is_some_and(|v| v.truthy());
+                let items = l.borrow().clone();
+                let sorted = crate::builtins::sort(ctx, items, &key, reverse)?;
+                *l.borrow_mut() = sorted;
+                Value::None
+            }
+            "reverse" => {
+                l.borrow_mut().reverse();
+                Value::None
+            }
+            "copy" => Value::list(l.borrow().clone()),
+            "clear" => {
+                l.borrow_mut().clear();
+                Value::None
+            }
+            _ => return Err(missing()),
+        },
+        Value::Set(s) => match name {
+            "add" => {
+                let key = Key::new(p.required("elem")?)?;
+                s.borrow_mut().map.insert(key, ());
+                Value::None
+            }
+            "discard" | "remove" => {
+                let elem = p.required("elem")?;
+                let found = s.borrow_mut().map.shift_remove(&Key::new(elem.clone())?);
+                if found.is_none() && name == "remove" {
+                    return Err(Exc::new("KeyError", crate::format::repr(&elem)));
+                }
+                Value::None
+            }
+            "update" => {
+                let items = iter(&p.required("iterable")?)?.collect()?;
+                s.borrow_mut().map.extend(Set::collect(items)?.map);
+                Value::None
+            }
+            "union" => {
+                let mut out = s.borrow().clone();
+                for more in iter(&p.varargs())?.collect()? {
+                    out.map.extend(Set::collect(iter(&more)?.collect()?)?.map);
+                }
+                Value::set(out)
+            }
+            "issubset" => {
+                let other = Set::collect(iter(&p.required("other")?)?.collect()?)?;
+                Value::Bool(s.borrow().map.keys().all(|k| other.map.contains_key(k)))
+            }
+            "copy" => Value::set(s.borrow().clone()),
+            "clear" => {
+                s.borrow_mut().map.clear();
+                Value::None
+            }
+            _ => return Err(missing()),
+        },
+        Value::Str(s) => match name {
+            "startswith" | "endswith" => {
+                let prefix = p.required("prefix")?;
+                let test = |v: &Value| {
+                    text(v).map(|t| {
+                        if name == "startswith" {
+                            s.starts_with(&*t)
+                        } else {
+                            s.ends_with(&*t)
+                        }
+                    })
+                };
+                Value::Bool(match &prefix {
+                    Value::Tuple(options) => options
+                        .iter()
+                        .map(test)
+                        .collect::<R<Vec<_>>>()?
+                        .contains(&true),
+                    one => test(one)?,
+                })
+            }
+            "join" => {
+                let parts = iter(&p.required("iterable")?)?
+                    .collect()?
+                    .iter()
+                    .map(text)
+                    .collect::<R<Vec<_>>>()?;
+                Value::str(parts.join(s))
+            }
+            "lower" => Value::str(s.to_lowercase()),
+            "upper" => Value::str(s.to_uppercase()),
+            "strip" | "lstrip" | "rstrip" => {
+                let chars = p.optional("chars")?.filter(|v| !v.is_none());
+                let set = chars.map(|c| text(&c)).transpose()?;
+                let drop = |c: char| set.as_ref().map_or(c.is_whitespace(), |s| s.contains(c));
+                Value::str(match name {
+                    "strip" => s.trim_matches(drop),
+                    "lstrip" => s.trim_start_matches(drop),
+                    _ => s.trim_end_matches(drop),
+                })
+            }
+            "replace" => {
+                let (from, to) = (text(&p.required("old")?)?, text(&p.required("new")?)?);
+                Value::str(s.replace(&*from, &to))
+            }
+            "split" => {
+                let sep = p.optional("sep")?.filter(|v| !v.is_none());
+                Value::list(match sep {
+                    None => s.split_whitespace().map(Value::str).collect(),
+                    Some(sep) => {
+                        let sep = text(&sep)?;
+                        if sep.is_empty() {
+                            return Err(Exc::new("ValueError", "empty separator"));
+                        }
+                        s.split(&*sep).map(Value::str).collect()
+                    }
+                })
+            }
+            _ => return Err(missing()),
+        },
+        Value::Float(f) if name == "is_integer" => Value::Bool(f.is_finite() && f.fract() == 0.0),
+        Value::Int(_) if name == "is_integer" => Value::Bool(true),
+        _ => return Err(missing()),
+    };
+    p.finish()?;
+    Ok(out)
+}

@@ -1,0 +1,31 @@
+[package]
+name = "ruff_python_lower"
+version = "0.1.0"
+publish = false
+edition = "2024"
+rust-version = { workspace = true }
+description = "Lowers Python function bodies to Rust over `ruff_python_polyfill`: a declared slice of a code base, configured by a TOML file, with a typed residual for everything it does not lower and a Codegraph store of the calls it resolved."
+license = "MIT"
+
+[lib]
+doctest = false
+
+[[bin]]
+name = "ruff_python_lower"
+path = "src/main.rs"
+
+[dependencies]
+ruff_codegraph = { path = "../ruff_codegraph" }
+ruff_python_ast = { workspace = true }
+ruff_python_parser = { workspace = true }
+ruff_python_polyfill = { path = "../ruff_python_polyfill" }
+ruff_source_file = { workspace = true }
+ruff_text_size = { workspace = true }
+
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+
+[lints]
+workspace = true

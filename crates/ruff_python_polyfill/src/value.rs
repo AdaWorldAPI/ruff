@@ -1,0 +1,367 @@
+use std::cell::RefCell;
+use std::fmt;
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
+
+use indexmap::IndexMap;
+
+use crate::call::Func;
+use crate::iter::Iter;
+
+/// A raised Python exception.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Exc {
+    /// The class name (`ValueError`), or the qualified name of an
+    /// application exception (`odoo.exceptions.UserError`).
+    pub kind: Rc<str>,
+    pub message: String,
+    /// The generated functions the exception left, innermost first.
+    pub trace: Vec<&'static str>,
+}
+
+impl Exc {
+    pub fn new(kind: &str, message: impl Into<String>) -> Self {
+        Self {
+            kind: kind.into(),
+            message: message.into(),
+            trace: Vec::new(),
+        }
+    }
+
+    pub fn type_error(message: impl Into<String>) -> Self {
+        Self::new("TypeError", message)
+    }
+
+    /// Reaching something the compiler or this runtime does not implement.
+    pub fn not_lowered(what: impl Into<String>) -> Self {
+        Self::new("NotLoweredError", what)
+    }
+
+    #[must_use]
+    pub fn at(mut self, frame: &'static str) -> Self {
+        self.trace.push(frame);
+        self
+    }
+}
+
+impl fmt::Display for Exc {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.kind, self.message)?;
+        for frame in &self.trace {
+            write!(f, "\n  in {frame}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for Exc {}
+
+pub type R<T = Value> = Result<T, Exc>;
+
+/// A Python value. Mutable containers are shared, so assignment aliases as in
+/// Python.
+#[derive(Clone)]
+pub enum Value {
+    /// A local that has no value yet; reading it is an `UnboundLocalError`.
+    Unbound,
+    None,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(Rc<str>),
+    Tuple(Rc<[Value]>),
+    List(Rc<RefCell<Vec<Value>>>),
+    Dict(Rc<RefCell<Dict>>),
+    FrozenDict(Rc<Dict>),
+    Set(Rc<RefCell<Set>>),
+    FrozenSet(Rc<Set>),
+    /// A live view of a dictionary (`d.items()`).
+    View(Rc<RefCell<Dict>>, crate::iter::Part),
+    Records(Rc<Records>),
+    Env(Rc<Env>),
+    /// `Model._fields`.
+    Fields(Rc<str>),
+    Func(Func),
+    /// A builtin function or type, by its qualified name.
+    Builtin(&'static str),
+    Iter(Rc<RefCell<Iter>>),
+}
+
+/// An Odoo environment.
+#[derive(Debug, Clone, Default)]
+pub struct Env {
+    pub su: bool,
+    pub context: Rc<Dict>,
+    /// The active company, when `with_company` set one.
+    pub company: Option<i64>,
+}
+
+/// A recordset: ids of a model in an environment.
+#[derive(Debug, Clone)]
+pub struct Records {
+    pub model: Rc<str>,
+    pub ids: Rc<[i64]>,
+    pub env: Rc<Env>,
+}
+
+/// A dictionary in insertion order.
+#[derive(Debug, Clone, Default)]
+pub struct Dict {
+    pub map: IndexMap<Key, Value>,
+    /// `defaultdict`'s factory.
+    pub factory: Option<Value>,
+}
+
+impl Dict {
+    pub fn get(&self, key: &Value) -> Option<&Value> {
+        self.map.get(&Key(key.clone()))
+    }
+
+    pub fn insert(&mut self, key: Value, value: Value) -> R<()> {
+        self.map.insert(Key::new(key)?, value);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Set {
+    pub map: IndexMap<Key, ()>,
+}
+
+impl Set {
+    pub fn collect(values: impl IntoIterator<Item = Value>) -> R<Self> {
+        let mut set = Self::default();
+        for value in values {
+            set.map.insert(Key::new(value)?, ());
+        }
+        Ok(set)
+    }
+
+    pub fn contains(&self, value: &Value) -> bool {
+        self.map.contains_key(&Key(value.clone()))
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = Value> + '_ {
+        self.map.keys().map(|k| k.0.clone())
+    }
+}
+
+/// A hashable value.
+#[derive(Debug, Clone)]
+pub struct Key(pub Value);
+
+impl Key {
+    pub fn new(value: Value) -> R<Self> {
+        check_hashable(&value)?;
+        Ok(Self(value))
+    }
+}
+
+fn check_hashable(value: &Value) -> R<()> {
+    match value {
+        Value::List(_) | Value::Dict(_) | Value::Set(_) | Value::View(..) => Err(Exc::type_error(
+            format!("unhashable type: '{}'", value.type_name()),
+        )),
+        Value::Tuple(items) => items.iter().try_for_each(check_hashable),
+        // `frozendict` hashes what it holds by content, lists included.
+        _ => Ok(()),
+    }
+}
+
+impl PartialEq for Key {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.py_eq(&other.0)
+    }
+}
+
+impl Eq for Key {}
+
+impl Hash for Key {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        hash_value(&self.0, state);
+    }
+}
+
+/// Values that are equal in Python hash alike: `1`, `1.0` and `True`; two
+/// recordsets of the same ids in any order; two frozen dictionaries of the
+/// same items in any order.
+fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
+    match value {
+        Value::Bool(b) => i64::from(*b).hash(state),
+        Value::Int(i) => i.hash(state),
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "checked: the value is integral and in range"
+        )]
+        Value::Float(f) if f.fract() == 0.0 && f.abs() < 9.0e18 => (*f as i64).hash(state),
+        Value::Float(f) => f.to_bits().hash(state),
+        Value::Str(s) => s.hash(state),
+        Value::Tuple(items) => items.iter().for_each(|v| hash_value(v, state)),
+        Value::Records(r) => {
+            r.model.hash(state);
+            let mut ids = r.ids.to_vec();
+            ids.sort_unstable();
+            ids.dedup();
+            ids.hash(state);
+        }
+        Value::FrozenDict(d) => d.map.len().hash(state),
+        Value::FrozenSet(s) => s.map.len().hash(state),
+        Value::Builtin(n) => n.hash(state),
+        _ => 0u8.hash(state),
+    }
+}
+
+impl Value {
+    pub fn str(s: impl Into<Rc<str>>) -> Self {
+        Self::Str(s.into())
+    }
+
+    pub fn list(items: Vec<Self>) -> Self {
+        Self::List(Rc::new(RefCell::new(items)))
+    }
+
+    pub fn tuple(items: Vec<Self>) -> Self {
+        Self::Tuple(items.into())
+    }
+
+    pub fn dict(dict: Dict) -> Self {
+        Self::Dict(Rc::new(RefCell::new(dict)))
+    }
+
+    pub fn set(set: Set) -> Self {
+        Self::Set(Rc::new(RefCell::new(set)))
+    }
+
+    pub fn records(model: &str, ids: Vec<i64>, env: Rc<Env>) -> Self {
+        Self::Records(Rc::new(Records {
+            model: model.into(),
+            ids: ids.into(),
+            env,
+        }))
+    }
+
+    pub fn is_none(&self) -> bool {
+        matches!(self, Self::None)
+    }
+
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Self::Unbound => "<unbound>",
+            Self::None => "NoneType",
+            Self::Bool(_) => "bool",
+            Self::Int(_) => "int",
+            Self::Float(_) => "float",
+            Self::Str(_) => "str",
+            Self::Tuple(_) => "tuple",
+            Self::List(_) => "list",
+            Self::Dict(_) => "dict",
+            Self::FrozenDict(_) => "frozendict",
+            Self::Set(_) => "set",
+            Self::FrozenSet(_) => "frozenset",
+            Self::View(..) => "dict_view",
+            Self::Records(_) => "Model",
+            Self::Env(_) => "Environment",
+            Self::Fields(_) => "fields",
+            Self::Func(_) => "function",
+            Self::Builtin(_) => "builtin_function_or_type",
+            Self::Iter(_) => "iterator",
+        }
+    }
+
+    pub fn truthy(&self) -> bool {
+        match self {
+            Self::Unbound | Self::None => false,
+            Self::Bool(b) => *b,
+            Self::Int(i) => *i != 0,
+            Self::Float(f) => *f != 0.0,
+            Self::Str(s) => !s.is_empty(),
+            Self::Tuple(t) => !t.is_empty(),
+            Self::List(l) => !l.borrow().is_empty(),
+            Self::Dict(d) | Self::View(d, _) => !d.borrow().map.is_empty(),
+            Self::FrozenDict(d) => !d.map.is_empty(),
+            Self::Set(s) => !s.borrow().map.is_empty(),
+            Self::FrozenSet(s) => !s.map.is_empty(),
+            Self::Records(r) => !r.ids.is_empty(),
+            Self::Env(_) | Self::Fields(_) | Self::Func(_) | Self::Builtin(_) | Self::Iter(_) => {
+                true
+            }
+        }
+    }
+
+    /// `==`. Values of unrelated types are unequal, never an error.
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        reason = "an exact comparison of an integer with a float"
+    )]
+    pub fn py_eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::None, Self::None) => true,
+            (Self::Bool(a), Self::Bool(b)) => a == b,
+            (Self::Int(a), Self::Int(b)) => a == b,
+            (Self::Float(a), Self::Float(b)) => a == b,
+            (Self::Bool(a), Self::Int(b)) | (Self::Int(b), Self::Bool(a)) => i64::from(*a) == *b,
+            (Self::Bool(a), Self::Float(b)) | (Self::Float(b), Self::Bool(a)) => {
+                f64::from(u8::from(*a)) == *b
+            }
+            (Self::Int(a), Self::Float(b)) | (Self::Float(b), Self::Int(a)) => {
+                *a as f64 == *b && (*a as f64) as i128 == i128::from(*a)
+            }
+            (Self::Str(a), Self::Str(b)) => a == b,
+            (Self::Tuple(a), Self::Tuple(b)) => eq_all(a, b),
+            (Self::List(a), Self::List(b)) => Rc::ptr_eq(a, b) || eq_all(&a.borrow(), &b.borrow()),
+            (Self::Dict(_) | Self::FrozenDict(_), Self::Dict(_) | Self::FrozenDict(_)) => {
+                self.with_dict(|a| other.with_dict(|b| dict_eq(a, b)))
+            }
+            (Self::Set(_) | Self::FrozenSet(_), Self::Set(_) | Self::FrozenSet(_)) => self
+                .with_set(|a| {
+                    other.with_set(|b| {
+                        a.map.len() == b.map.len() && a.map.keys().all(|k| b.map.contains_key(k))
+                    })
+                }),
+            (Self::Records(a), Self::Records(b)) => {
+                a.model == b.model
+                    && a.ids.iter().all(|i| b.ids.contains(i))
+                    && b.ids.iter().all(|i| a.ids.contains(i))
+            }
+            (Self::Builtin(a), Self::Builtin(b)) => a == b,
+            (Self::Func(a), Self::Func(b)) => Rc::ptr_eq(&a.f, &b.f),
+            _ => false,
+        }
+    }
+
+    /// Run `f` on the dictionary of a `dict` or `frozendict`; an empty one for
+    /// anything else.
+    pub(crate) fn with_dict<T>(&self, f: impl FnOnce(&Dict) -> T) -> T {
+        match self {
+            Self::Dict(d) => f(&d.borrow()),
+            Self::FrozenDict(d) => f(d),
+            _ => f(&Dict::default()),
+        }
+    }
+
+    pub(crate) fn with_set<T>(&self, f: impl FnOnce(&Set) -> T) -> T {
+        match self {
+            Self::Set(s) => f(&s.borrow()),
+            Self::FrozenSet(s) => f(s),
+            _ => f(&Set::default()),
+        }
+    }
+}
+
+fn eq_all(a: &[Value], b: &[Value]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.py_eq(y))
+}
+
+fn dict_eq(a: &Dict, b: &Dict) -> bool {
+    a.map.len() == b.map.len()
+        && a.map
+            .iter()
+            .all(|(k, v)| b.map.get(k).is_some_and(|w| v.py_eq(w)))
+}
+
+impl fmt::Debug for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&crate::format::repr(self))
+    }
+}

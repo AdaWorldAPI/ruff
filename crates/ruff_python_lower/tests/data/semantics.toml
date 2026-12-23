@@ -1,0 +1,10 @@
+namespace = "semantics"
+source_env = "UNUSED"
+source_revision = "none"
+output = "."
+harvest = "."
+
+[slice]
+modules = [{ name = "semantics", path = "semantics.py" }]
+# The test adds a root for every case.
+roots = []

@@ -1,0 +1,191 @@
+//! Iteration. A list and a dictionary are iterated live, as in Python: a list
+//! that grows during the loop yields the new items, and a dictionary that
+//! changes size raises.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::value::{Dict, Exc, R, Value};
+
+/// What a dictionary view shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Keys,
+    Values,
+    Items,
+}
+
+pub enum Iter {
+    List(Rc<RefCell<Vec<Value>>>, usize),
+    /// A reversed list, with the number of items still to come.
+    Reversed(Rc<RefCell<Vec<Value>>>, usize),
+    Dict {
+        dict: Rc<RefCell<Dict>>,
+        part: Part,
+        at: usize,
+        len: usize,
+    },
+    Fixed(std::vec::IntoIter<Value>),
+    Enumerate(Box<Iter>, i64),
+    Zip {
+        parts: Vec<Iter>,
+        strict: bool,
+    },
+    Shared(Rc<RefCell<Iter>>),
+}
+
+fn entry(dict: &Dict, part: Part, at: usize) -> Option<Value> {
+    let (key, value) = dict.map.get_index(at)?;
+    Some(match part {
+        Part::Keys => key.0.clone(),
+        Part::Values => value.clone(),
+        Part::Items => Value::tuple(vec![key.0.clone(), value.clone()]),
+    })
+}
+
+impl Iter {
+    #[expect(clippy::should_implement_trait, reason = "fallible")]
+    pub fn next(&mut self) -> R<Option<Value>> {
+        Ok(match self {
+            Self::List(list, at) => {
+                let item = list.borrow().get(*at).cloned();
+                *at += 1;
+                item
+            }
+            Self::Reversed(list, left) => {
+                let Some(at) = left.checked_sub(1) else {
+                    return Ok(None);
+                };
+                *left = at;
+                list.borrow().get(at).cloned()
+            }
+            Self::Dict {
+                dict,
+                part,
+                at,
+                len,
+            } => {
+                let dict = dict.borrow();
+                if dict.map.len() != *len {
+                    return Err(Exc::new(
+                        "RuntimeError",
+                        "dictionary changed size during iteration",
+                    ));
+                }
+                *at += 1;
+                entry(&dict, *part, *at - 1)
+            }
+            Self::Fixed(items) => items.next(),
+            Self::Enumerate(inner, n) => match inner.next()? {
+                Some(item) => {
+                    *n += 1;
+                    Some(Value::tuple(vec![Value::Int(*n - 1), item]))
+                }
+                None => None,
+            },
+            Self::Zip { parts, strict } => {
+                let mut row = Vec::with_capacity(parts.len());
+                for i in 0..parts.len() {
+                    match parts[i].next()? {
+                        Some(item) => row.push(item),
+                        None if !*strict => return Ok(None),
+                        None => {
+                            // Every other iterable must end here too.
+                            let uneven = i > 0
+                                || parts[i + 1..]
+                                    .iter_mut()
+                                    .map(Self::next)
+                                    .collect::<R<Vec<_>>>()?
+                                    .iter()
+                                    .any(Option::is_some);
+                            if uneven {
+                                return Err(Exc::new(
+                                    "ValueError",
+                                    "zip() arguments differ in length",
+                                ));
+                            }
+                            return Ok(None);
+                        }
+                    }
+                }
+                (!row.is_empty()).then(|| Value::tuple(row))
+            }
+            Self::Shared(inner) => return inner.borrow_mut().next(),
+        })
+    }
+
+    pub fn collect(mut self) -> R<Vec<Value>> {
+        let mut out = Vec::new();
+        while let Some(item) = self.next()? {
+            out.push(item);
+        }
+        Ok(out)
+    }
+
+    pub(crate) fn into_value(self) -> Value {
+        Value::Iter(Rc::new(RefCell::new(self)))
+    }
+}
+
+/// The result of a generator function whose items were computed up front.
+pub fn generator(items: Vec<Value>) -> Value {
+    Iter::Fixed(items.into_iter()).into_value()
+}
+
+/// `iter(value)`.
+pub fn iter(value: &Value) -> R<Iter> {
+    let dict = |dict: &Rc<RefCell<Dict>>, part| Iter::Dict {
+        dict: Rc::clone(dict),
+        part,
+        at: 0,
+        len: dict.borrow().map.len(),
+    };
+    Ok(match value {
+        Value::List(l) => Iter::List(Rc::clone(l), 0),
+        Value::Tuple(t) => Iter::Fixed(Vec::from(&**t).into_iter()),
+        Value::Dict(d) => dict(d, Part::Keys),
+        Value::View(d, part) => dict(d, *part),
+        Value::FrozenDict(d) => Iter::Fixed(
+            d.map
+                .keys()
+                .map(|k| k.0.clone())
+                .collect::<Vec<_>>()
+                .into_iter(),
+        ),
+        Value::Set(_) | Value::FrozenSet(_) => Iter::Fixed(
+            value
+                .with_set(|s| s.values().collect::<Vec<_>>())
+                .into_iter(),
+        ),
+        Value::Str(s) => Iter::Fixed(
+            s.chars()
+                .map(|c| Value::str(c.to_string()))
+                .collect::<Vec<_>>()
+                .into_iter(),
+        ),
+        Value::Records(r) => Iter::Fixed(crate::recordset::singles(r).into_iter()),
+        Value::Iter(i) => Iter::Shared(Rc::clone(i)),
+        other => {
+            return Err(Exc::type_error(format!(
+                "'{}' object is not iterable",
+                other.type_name()
+            )));
+        }
+    })
+}
+
+/// `reversed(value)`.
+pub(crate) fn reversed(value: &Value) -> R<Iter> {
+    match value {
+        Value::List(l) => Ok(Iter::Reversed(Rc::clone(l), l.borrow().len())),
+        Value::Tuple(_) | Value::Records(_) | Value::Str(_) | Value::Dict(_) | Value::View(..) => {
+            let mut items = iter(value)?.collect()?;
+            items.reverse();
+            Ok(Iter::Fixed(items.into_iter()))
+        }
+        other => Err(Exc::type_error(format!(
+            "'{}' object is not reversible",
+            other.type_name()
+        ))),
+    }
+}

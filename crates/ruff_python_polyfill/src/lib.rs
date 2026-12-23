@@ -1,0 +1,30 @@
+//! The runtime of Rust generated from Python by `ruff_python_lower`.
+//!
+//! Generated code is a function per Python function over [`Value`], with every
+//! Python operation spelled as a call into this crate, so that a program's
+//! arithmetic, truthiness, ordering, aliasing and evaluation order stay
+//! Python's. Records are ids of a model; reading a field goes to a [`Host`],
+//! which is the only door to data.
+//!
+//! What differs from `CPython`, on purpose:
+//!
+//! - Integers are 64-bit. An overflow is an `OverflowError`, never a wrap.
+//! - A set iterates in insertion order. `CPython` iterates in hash order, which
+//!   for strings changes from run to run, so no program may rely on it.
+//! - A method or function the compiler could not lower raises
+//!   `NotLoweredError` when it is reached. It never returns a value.
+
+pub mod builtins;
+pub mod call;
+pub mod format;
+pub mod host;
+mod iter;
+pub mod methods;
+pub mod ops;
+pub mod recordset;
+mod value;
+
+pub use call::{Args, Cell, Ctx, Func, Function, Method, Params, func, unbound};
+pub use host::{FieldType, Host, MemoryHost};
+pub use iter::{Iter, generator, iter};
+pub use value::{Dict, Env, Exc, Key, R, Records, Set, Value};
