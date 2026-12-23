@@ -1,4 +1,4 @@
-//! Methods of strings, lists, dictionaries, sets and dates.
+//! Methods of strings, lists, tuples, dictionaries, sets and dates.
 
 use std::rc::Rc;
 
@@ -188,6 +188,20 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             "clear" => {
                 l.borrow_mut().clear();
                 Value::None
+            }
+            _ => return Err(missing()),
+        },
+        Value::Tuple(t) => match name {
+            "index" => {
+                let item = p.required("value")?;
+                let at = t.iter().position(|v| v.py_eq(&item));
+                let at = at.ok_or_else(|| Exc::new("ValueError", "value is not in tuple"))?;
+                Value::Int(i64::try_from(at).map_err(|_| Exc::not_lowered("index()"))?)
+            }
+            "count" => {
+                let item = p.required("value")?;
+                let n = t.iter().filter(|v| v.py_eq(&item)).count();
+                Value::Int(i64::try_from(n).map_err(|_| Exc::not_lowered("count()"))?)
             }
             _ => return Err(missing()),
         },

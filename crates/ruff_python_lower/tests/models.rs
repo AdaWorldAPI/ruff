@@ -181,6 +181,14 @@ fn every_refusal_names_its_reason() {
 }
 
 #[test]
+fn the_boundary_cuts_where_the_slice_defines_a_method() {
+    let (code, rows, slag) = run(&config(&["shape.total"], "[boundary]\ncalls = ['area']"));
+    assert!(slag.is_empty(), "{slag:?}");
+    assert!(!code.contains("shape__area"));
+    assert!(rows.contains("UNRESOLVED_CALL demo::shape::total dynamic"));
+}
+
+#[test]
 fn an_application_exception_needs_a_declaration() {
     let (_, _, slag) = run(&config(&["circle.refused"], ""));
     assert!(slag[0].contains("app.errors.AccessError"), "{slag:?}");

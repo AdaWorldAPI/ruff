@@ -446,6 +446,10 @@ impl<'a> Lowerer<'a> {
                 self.out.primitives.insert((*primitive).to_owned());
                 return Some(Target::Primitive(primitive));
             }
+            if let Some(constant) = polyfill::builtins::CONSTANTS.iter().find(|n| **n == name) {
+                self.out.primitives.insert((*constant).to_owned());
+                return Some(Target::Constant(constant));
+            }
             if let Some((owner, last)) = name.rsplit_once('.')
                 && let Some(module) = self.slice.module(owner)
             {
@@ -499,6 +503,8 @@ impl Lowerer<'_> {
 
 enum Target {
     Primitive(&'static str),
+    /// A primitive that is a value.
+    Constant(&'static str),
     Unit(Unit),
 }
 
@@ -821,6 +827,7 @@ impl<'l, 'a> Body<'l, 'a> {
         };
         match self.l.resolve(&qualified) {
             Some(Target::Primitive(p)) => Ok(format!("rt::Value::Builtin({p:?})")),
+            Some(Target::Constant(c)) => Ok(format!("rt::builtins::constant({c:?})?")),
             Some(Target::Unit(unit)) => {
                 let (name, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));
                 self.call_edge(Edge::Resolved, symbol, e.range());
@@ -1421,6 +1428,14 @@ impl<'l, 'a> Body<'l, 'a> {
                 self.expr(&i.body)?,
                 self.expr(&i.orelse)?
             ),
+            Expr::Named(n) => {
+                let value = self.expr(&n.value)?;
+                let v = self.temp("w");
+                format!(
+                    "{{ let {v} = {value}; {}{v} }}",
+                    self.store(&n.target, &format!("{v}.clone()"))?
+                )
+            }
             Expr::Tuple(t) => format!("rt::Value::tuple({})", self.vec(&t.elts)?),
             Expr::List(l) => format!("rt::Value::list({})", self.vec(&l.elts)?),
             Expr::Set(s) => format!("rt::Value::set(rt::Set::collect({})?)", self.vec(&s.elts)?),
@@ -1749,7 +1764,7 @@ impl<'l, 'a> Body<'l, 'a> {
                         self.args(&c.arguments, false)?
                     ))
                 }
-                Target::Unit(_) => {
+                Target::Unit(_) | Target::Constant(_) => {
                     let f = self.expr(&c.func)?;
                     Ok(format!(
                         "rt::call::call(ctx, &{f}, {})?",
@@ -1815,6 +1830,10 @@ impl<'l, 'a> Body<'l, 'a> {
     /// Compile what `receiver.name` may reach in the slice. `false` when that
     /// is nothing.
     fn reach(&mut self, receiver: &Expr, name: &str, range: TextRange) -> bool {
+        // The boundary wins over a definition in the slice: it cuts there.
+        if self.l.config.boundary.calls.iter().any(|b| b == name) {
+            return false;
+        }
         if let Some(model) = self.receiver_model(receiver)
             && !self.l.definitions(&model, name).is_empty()
         {
@@ -1912,7 +1931,6 @@ fn stmt_kind(stmt: &Stmt) -> &'static str {
 
 fn expr_kind(expr: &Expr) -> &'static str {
     match expr {
-        Expr::Named(_) => "an assignment expression",
         Expr::Yield(_) | Expr::YieldFrom(_) => "yield as an expression",
         Expr::Await(_) => "await",
         Expr::TString(_) => "a template string",

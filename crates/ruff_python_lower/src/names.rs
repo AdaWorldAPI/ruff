@@ -14,6 +14,9 @@ pub(crate) struct Scope {
     /// Names nested functions take from outside themselves.
     pub captured: Names,
     nonlocal: Names,
+    /// What an assignment expression binds. In a comprehension that is a name
+    /// of the function around it.
+    named: Names,
     pub yields: bool,
 }
 
@@ -51,7 +54,6 @@ impl Scope {
         for e in elements {
             scope.visit_expr(e);
         }
-        scope.settle();
         scope
     }
 
@@ -62,6 +64,7 @@ impl Scope {
     }
 
     fn settle(&mut self) {
+        self.bound.append(&mut self.named);
         for name in &self.nonlocal {
             self.bound.remove(name);
             self.used.insert(name.clone());
@@ -82,6 +85,7 @@ impl Scope {
     }
 
     fn inline(&mut self, inner: &Self) {
+        self.named.extend(inner.named.iter().cloned());
         self.used
             .extend(inner.used.difference(&inner.bound).cloned());
         self.captured
@@ -127,6 +131,12 @@ impl<'a> Visitor<'a> for Scope {
                     _ => &mut self.bound,
                 };
                 names.insert(n.id.to_string());
+            }
+            Expr::Named(n) => {
+                if let Expr::Name(target) = &*n.target {
+                    self.named.insert(target.id.to_string());
+                }
+                self.visit_expr(&n.value);
             }
             Expr::Lambda(l) => {
                 let inner = Self::lambda(l.parameters.as_deref(), &l.body);

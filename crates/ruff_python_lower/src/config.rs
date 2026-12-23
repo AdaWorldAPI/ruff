@@ -56,7 +56,7 @@ pub struct Module {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Boundary {
-    /// Method names the host answers.
+    /// Method names the host answers, also where the slice defines them.
     #[serde(default)]
     pub calls: Vec<String>,
 }

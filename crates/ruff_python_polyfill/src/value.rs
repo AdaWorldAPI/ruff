@@ -87,6 +87,8 @@ pub enum Value {
     Env(Rc<Env>),
     /// `Model._fields`.
     Fields(Rc<str>),
+    /// `Model._fields[name]`: the model and the name.
+    Field(Rc<(Rc<str>, Rc<str>)>),
     Func(Func),
     /// A builtin function or type, by its qualified name.
     Builtin(&'static str),
@@ -215,6 +217,7 @@ fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
         Value::FrozenDict(d) => d.map.len().hash(state),
         Value::FrozenSet(s) => s.map.len().hash(state),
         Value::Builtin(n) => n.hash(state),
+        Value::Field(f) => f.hash(state),
         _ => 0u8.hash(state),
     }
 }
@@ -273,6 +276,7 @@ impl Value {
             Self::Records(_) => "Model",
             Self::Env(_) => "Environment",
             Self::Fields(_) => "fields",
+            Self::Field(_) => "Field",
             Self::Func(_) => "function",
             Self::Builtin(_) => "builtin_function_or_type",
             Self::Iter(_) => "iterator",
@@ -298,6 +302,7 @@ impl Value {
             Self::Date(_)
             | Self::Env(_)
             | Self::Fields(_)
+            | Self::Field(_)
             | Self::Func(_)
             | Self::Builtin(_)
             | Self::Iter(_) => true,
@@ -344,6 +349,7 @@ impl Value {
                     && b.ids.iter().all(|i| a.ids.contains(i))
             }
             (Self::Builtin(a), Self::Builtin(b)) => a == b,
+            (Self::Field(a), Self::Field(b)) => a == b,
             (Self::Func(a), Self::Func(b)) => Rc::ptr_eq(&a.f, &b.f),
             _ => false,
         }

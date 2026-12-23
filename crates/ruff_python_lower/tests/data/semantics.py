@@ -168,6 +168,16 @@ def case_short_circuits():
     return [results, seen]
 
 
+def case_assignment_expressions():
+    seen = [last := v for v in range(4) if (half := v / 2) > 0.4]
+    if (n := len(seen)) > 2 and (m := n + 1):
+        n += m
+    pick = lambda v: (w := v * 2) + w
+    adders = [lambda: last for _ in range(2)]
+    last = 'now'
+    return [seen, last, half, n, m, pick(3), adders[0](), date.max - date.min, (4, 5, 5).index(5), (4, 5, 5).count(5)]
+
+
 def case_truth():
     one = 1
     return [bool(v) for v in (0, 0.0, -0.0, '', '0', [], [0], {}, None, (), (None,), 1e-300)] + [not [], not 'a', one == True, one is None, None is None]
@@ -252,7 +262,7 @@ def case_too_many_values():
 
 
 def case_not_lowered_is_an_error():
-    return [x := 3]
+    return [1, 2, 3][::2]
 
 
 def case_dates():

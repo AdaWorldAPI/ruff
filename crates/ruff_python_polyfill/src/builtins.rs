@@ -84,6 +84,16 @@ pub const NAMES: &[&str] = &[
     "zip",
 ];
 
+/// Names that are a value, not a callable.
+pub const CONSTANTS: &[&str] = &["datetime.date.max", "datetime.date.min"];
+
+/// The value of one of [`CONSTANTS`].
+pub fn constant(name: &str) -> R {
+    crate::date::constant(name)
+        .map(Value::Date)
+        .ok_or_else(|| Exc::not_lowered(name))
+}
+
 fn items(value: &Value) -> R<Vec<Value>> {
     iter(value)?.collect()
 }

@@ -16,7 +16,7 @@ One TOML file, and nothing else, names the application:
   earlier one's) and the roots. What a root reaches is compiled too.
 - `[aliases]`: what a name that leaves the slice means, as a primitive of
   `ruff_python_polyfill` or as the slice module that defines it.
-- `[boundary]`: method names the host answers.
+- `[boundary]`: method names the host answers, also where the slice defines them.
 - `[generators.eager]`: generator functions that may run to their end before
   their consumer starts, each with the reason why that makes no difference.
 - `[exceptions]`: the application's exception classes and what each derives
@@ -45,7 +45,7 @@ raises `NotLoweredError`, so it can never pass for a result. Each residual names
 the reason, the place and what would melt it: a config row, a primitive, or an
 extension of this crate. Not in the subset today: `finally`,
 `except ... as`, `with`, `global`,
-classes and imports inside functions, assignment expressions, starred targets,
+classes and imports inside functions, starred targets,
 slices with a step, slice assignment, structural patterns, defaults that are not
 literals, and generator expressions whose consumer may stop early (except `any`,
 `all` and `next`, which stop where Python does).

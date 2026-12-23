@@ -14,6 +14,7 @@ pub const NAMES: &[&str] = &[
     "concat",
     "ensure_one",
     "filtered",
+    "grouped",
     "mapped",
     "sorted",
     "sudo",
@@ -147,6 +148,7 @@ pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
         "id" => return id(r),
         "ids" => return Ok(Value::list(r.ids.iter().map(|i| Value::Int(*i)).collect())),
         "env" => return Ok(Value::Env(Rc::clone(&r.env))),
+        "_ids" => return Ok(Value::tuple(r.ids.iter().map(|i| Value::Int(*i)).collect())),
         "_name" => return Ok(Value::Str(Rc::clone(&r.model))),
         // Ids here are of stored records, so a record is its own origin.
         "_origin" => return Ok(Value::Records(Rc::clone(r))),
@@ -281,6 +283,24 @@ pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -
                 }
             }
         },
+        "grouped" => {
+            let by = p.required("key")?;
+            let mut groups: indexmap::IndexMap<crate::value::Key, Vec<i64>> =
+                indexmap::IndexMap::new();
+            for (id, one) in r.ids.iter().zip(singles(r)) {
+                let key = match &by {
+                    Value::Str(_) => ops::getitem(ctx, &one, &by)?,
+                    by => call_value(ctx, by, Args::new().pos(one))?,
+                };
+                let key = crate::value::Key::new(key)?;
+                groups.entry(key).or_default().push(*id);
+            }
+            let mut out = crate::value::Dict::default();
+            for (key, ids) in groups {
+                out.map.insert(key, with_ids(r, ids));
+            }
+            Value::dict(out)
+        }
         "sorted" => {
             let key = p.optional("key")?.unwrap_or(Value::None);
             let reverse = p.optional("reverse")?.is_some_and(|v| v.truthy());

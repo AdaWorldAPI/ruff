@@ -111,7 +111,7 @@ fn what_is_not_lowered_is_reported() {
     assert_eq!(report.slag.len(), 1);
     assert_eq!(report.slag[0].reason, "syntax_not_in_subset");
     assert!(
-        report.slag[0].items[0].contains("an assignment expression"),
+        report.slag[0].items[0].contains("a slice with a step"),
         "{:?}",
         report.slag[0].items
     );

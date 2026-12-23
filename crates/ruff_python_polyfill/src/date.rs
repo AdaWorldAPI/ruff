@@ -30,6 +30,15 @@ fn days_in_month(year: i64, month: i64) -> i64 {
     }
 }
 
+pub(crate) fn constant(name: &str) -> Option<Date> {
+    let (year, month, day) = match name {
+        "datetime.date.max" => (9999, 12, 31),
+        "datetime.date.min" => (1, 1, 1),
+        _ => return None,
+    };
+    Some(Date { year, month, day })
+}
+
 fn days_before_year(year: i64) -> i64 {
     let y = year - 1;
     y * 365 + y / 4 - y / 100 + y / 400

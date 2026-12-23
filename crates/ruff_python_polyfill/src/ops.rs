@@ -504,6 +504,12 @@ pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
                 vec![r.ids[index(r.ids.len(), key)?]],
             )),
         },
+        Value::Fields(model) => match key {
+            Value::Str(name) if contains(ctx, value, key)? => {
+                Ok(Value::Field(Rc::new((Rc::clone(model), Rc::clone(name)))))
+            }
+            _ => Err(key_error(key)),
+        },
         Value::Env(env) => match key {
             Value::Str(model) => Ok(Value::records(model, Vec::new(), Rc::clone(env))),
             _ => Err(key_error(key)),
@@ -609,6 +615,7 @@ pub fn delitem(target: &Value, key: &Value) -> R<()> {
 pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
     match value {
         Value::Records(r) => crate::recordset::attr(ctx, r, name),
+        Value::Field(field) => ctx.host.field_attr(&field.0, &field.1, name),
         Value::Env(env) => match name {
             "context" => Ok(Value::FrozenDict(Rc::clone(&env.context))),
             "su" => Ok(Value::Bool(env.su)),
@@ -662,6 +669,7 @@ pub fn call_method(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> 
     match value {
         Value::Records(r) => crate::recordset::call(ctx, r, name, args),
         Value::Env(_) => call(ctx, &attr(ctx, value, name)?, args),
+        Value::Field(field) => ctx.host.field_call(ctx, &field.0, &field.1, name, args),
         other => crate::methods::call(ctx, other, name, args),
     }
 }

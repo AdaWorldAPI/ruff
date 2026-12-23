@@ -22,6 +22,18 @@ pub enum FieldType {
 pub trait Host {
     fn field_type(&self, model: &str, name: &str) -> Option<FieldType>;
 
+    /// `Model._fields[name].attr` (`type`, `comodel_name`, ...).
+    fn field_attr(&self, model: &str, name: &str, attr: &str) -> R {
+        Err(Exc::not_lowered(format!("{model}.{name}'s field.{attr}")))
+    }
+
+    /// `Model._fields[name].method(...)`.
+    fn field_call(&self, _ctx: &Ctx, model: &str, name: &str, method: &str, _args: Args) -> R {
+        Err(Exc::not_lowered(format!(
+            "{model}.{name}'s field.{method}()"
+        )))
+    }
+
     /// A field of one record.
     fn field(&self, ctx: &Ctx, record: &Records, name: &str) -> R;
 
