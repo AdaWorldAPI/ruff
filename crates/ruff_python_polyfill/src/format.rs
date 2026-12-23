@@ -1,0 +1,327 @@
+//! `str()`, `repr()`, format specifications and `%` formatting.
+
+use std::fmt::Write as _;
+
+use crate::value::{Exc, R, Value};
+
+/// `repr` of a float: the shortest digits that read back, in Python's layout.
+pub fn float_repr(f: f64) -> String {
+    if f.is_nan() {
+        return "nan".into();
+    }
+    if f.is_infinite() {
+        return if f > 0.0 { "inf" } else { "-inf" }.into();
+    }
+    let e = format!("{f:e}");
+    let (digits, exp) = e.split_once('e').unwrap_or((&e, "0"));
+    let exp: i32 = exp.parse().unwrap_or(0);
+    if (-4..16).contains(&exp) {
+        let plain = format!("{f}");
+        if plain.contains('.') {
+            plain
+        } else {
+            plain + ".0"
+        }
+    } else {
+        format!(
+            "{digits}e{}{:02}",
+            if exp < 0 { '-' } else { '+' },
+            exp.abs()
+        )
+    }
+}
+
+/// `str(value)`.
+pub fn str(value: &Value) -> String {
+    match value {
+        Value::Str(s) => s.to_string(),
+        Value::Date(d) => d.to_string(),
+        Value::Days(n) => crate::date::span_str(*n),
+        value => repr(value),
+    }
+}
+
+fn quoted(s: &str) -> String {
+    let quote = if s.contains('\'') && !s.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut out = String::from(quote);
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if c.is_control() => {
+                let _ = write!(out, "\\x{:02x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push(quote);
+    out
+}
+
+/// `repr(value)`.
+pub fn repr(value: &Value) -> String {
+    let join = |items: &mut dyn Iterator<Item = String>| items.collect::<Vec<_>>().join(", ");
+    match value {
+        Value::Unbound => "<unbound>".into(),
+        Value::None => "None".into(),
+        Value::Bool(b) => if *b { "True" } else { "False" }.into(),
+        Value::Int(i) => i.to_string(),
+        Value::Float(f) => float_repr(*f),
+        Value::Str(s) => quoted(s),
+        Value::Date(d) => d.repr(),
+        Value::Days(n) => crate::date::span_repr(*n),
+        Value::Delta(r) => r.repr(),
+        Value::Tuple(t) if t.len() == 1 => format!("({},)", repr(&t[0])),
+        Value::Tuple(t) => format!("({})", join(&mut t.iter().map(repr))),
+        Value::List(l) => format!("[{}]", join(&mut l.borrow().iter().map(repr))),
+        Value::Dict(_) | Value::FrozenDict(_) => {
+            let body = value.with_dict(|d| {
+                join(
+                    &mut d
+                        .map
+                        .iter()
+                        .map(|(k, v)| format!("{}: {}", repr(&k.0), repr(v))),
+                )
+            });
+            if let Value::Dict(d) = value
+                && let Some(Value::Builtin("collections.Counter")) = d.borrow().factory
+            {
+                format!("Counter({{{body}}})")
+            } else if matches!(value, Value::Dict(_)) {
+                format!("{{{body}}}")
+            } else {
+                format!("frozendict({{{body}}})")
+            }
+        }
+        Value::Set(_) | Value::FrozenSet(_) => {
+            let body = value.with_set(|s| join(&mut s.map.keys().map(|k| repr(&k.0))));
+            match value {
+                _ if body.is_empty() => format!("{}()", value.type_name()),
+                Value::FrozenSet(_) => format!("frozenset({{{body}}})"),
+                _ => format!("{{{body}}}"),
+            }
+        }
+        Value::Records(r) => match &*r.ids {
+            [id] => format!("{}({id},)", r.model),
+            ids => format!(
+                "{}({})",
+                r.model,
+                join(&mut ids.iter().map(ToString::to_string))
+            ),
+        },
+        Value::Func(f) => format!("<function {}>", f.name),
+        Value::Builtin(n) => format!("<built-in {n}>"),
+        other => format!("<{}>", other.type_name()),
+    }
+}
+
+/// `%e` layout: at least two exponent digits.
+fn exponent(f: f64, precision: usize) -> String {
+    let s = format!("{f:.precision$e}");
+    let (digits, exp) = s.split_once('e').unwrap_or((&s, "0"));
+    let exp: i32 = exp.parse().unwrap_or(0);
+    format!(
+        "{digits}e{}{:02}",
+        if exp < 0 { '-' } else { '+' },
+        exp.abs()
+    )
+}
+
+fn as_float(value: &Value) -> R<f64> {
+    match value {
+        Value::Float(f) => Ok(*f),
+        Value::Int(i) => Ok(crate::ops::float(*i)),
+        Value::Bool(b) => Ok(f64::from(u8::from(*b))),
+        other => Err(Exc::type_error(format!(
+            "must be real number, not {}",
+            other.type_name()
+        ))),
+    }
+}
+
+fn number(value: &Value, kind: char, precision: usize) -> R<String> {
+    let f = as_float(value)?;
+    if !f.is_finite() {
+        return Ok(float_repr(f));
+    }
+    Ok(match kind {
+        'e' => exponent(f, precision),
+        _ => format!("{f:.precision$}"),
+    })
+}
+
+/// `format(value, spec)`, for the specifications `[0][width][.precision][type]`
+/// with the types `s d f e %`.
+pub fn format(value: &Value, spec: &str) -> R<String> {
+    if spec.is_empty() {
+        return Ok(str(value));
+    }
+    let unsupported = || Exc::not_lowered(format!("the format specification '{spec}'"));
+    let mut rest = spec;
+    let zero = rest.starts_with('0');
+    let digits = |s: &str| s.chars().take_while(char::is_ascii_digit).count();
+    let n = digits(rest);
+    let width: usize = rest[..n].parse().unwrap_or(0);
+    rest = &rest[n..];
+    let mut precision = None;
+    if let Some(after) = rest.strip_prefix('.') {
+        let n = digits(after);
+        precision = Some(after[..n].parse::<usize>().map_err(|_| unsupported())?);
+        rest = &after[n..];
+    }
+    let (body, right) = match (rest, value) {
+        ("f" | "F", _) => (number(value, 'f', precision.unwrap_or(6))?, true),
+        ("e", _) => (number(value, 'e', precision.unwrap_or(6))?, true),
+        ("%", _) => (
+            number(
+                &Value::Float(as_float(value)? * 100.0),
+                'f',
+                precision.unwrap_or(6),
+            )? + "%",
+            true,
+        ),
+        ("d" | "", Value::Int(i)) if precision.is_none() => (i.to_string(), true),
+        ("s" | "", Value::Str(s)) => (
+            s.chars().take(precision.unwrap_or(usize::MAX)).collect(),
+            false,
+        ),
+        _ => return Err(unsupported()),
+    };
+    let pad = width.saturating_sub(body.chars().count());
+    Ok(if zero && right {
+        let (sign, digits) = body.strip_prefix('-').map_or(("", &*body), |d| ("-", d));
+        format!("{sign}{}{digits}", "0".repeat(pad))
+    } else if right {
+        " ".repeat(pad) + &body
+    } else {
+        body + &" ".repeat(pad)
+    })
+}
+
+/// `template % args`.
+pub fn percent(template: &str, args: &Value) -> R {
+    let mut positional = match args {
+        Value::Tuple(t) => t.to_vec(),
+        other => vec![other.clone()],
+    }
+    .into_iter();
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(at) = rest.find('%') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at + 1..];
+        let mut named = None;
+        if let Some(after) = rest.strip_prefix('(') {
+            let end = after
+                .find(')')
+                .ok_or_else(|| Exc::new("ValueError", "incomplete format key"))?;
+            named = Some(&after[..end]);
+            rest = &after[end + 1..];
+        }
+        let next = |positional: &mut std::vec::IntoIter<Value>| {
+            positional
+                .next()
+                .ok_or_else(|| Exc::type_error("not enough arguments for format string"))
+        };
+        let zero = rest.starts_with('0');
+        let take =
+            |rest: &mut &str, positional: &mut std::vec::IntoIter<Value>| -> R<Option<i64>> {
+                if let Some(after) = rest.strip_prefix('*') {
+                    *rest = after;
+                    return match next(positional)? {
+                        Value::Int(i) => Ok(Some(i)),
+                        _ => Err(Exc::type_error("* wants int")),
+                    };
+                }
+                let n = rest.chars().take_while(char::is_ascii_digit).count();
+                let v = rest[..n].parse().ok();
+                *rest = &rest[n..];
+                Ok(v)
+            };
+        // A negative width, which only `*` can give, aligns to the left.
+        let width = take(&mut rest, &mut positional)?.unwrap_or(0);
+        let left = width < 0;
+        let size = |n: i64| usize::try_from(n).map_err(|_| Exc::not_lowered("this width"));
+        let width = size(width.checked_abs().unwrap_or(i64::MAX))?;
+        let precision = match rest.strip_prefix('.') {
+            Some(after) => {
+                rest = after;
+                Some(size(take(&mut rest, &mut positional)?.unwrap_or(0).max(0))?)
+            }
+            None => None,
+        };
+        let kind = rest
+            .chars()
+            .next()
+            .ok_or_else(|| Exc::new("ValueError", "incomplete format"))?;
+        rest = &rest[kind.len_utf8()..];
+        if kind == '%' {
+            out.push('%');
+            continue;
+        }
+        let value = match named {
+            Some(name) => args
+                .with_dict(|d| d.get(&Value::str(name)).cloned())
+                .ok_or_else(|| Exc::new("KeyError", quoted(name)))?,
+            None => next(&mut positional)?,
+        };
+        let body = match kind {
+            's' => str(&value)
+                .chars()
+                .take(precision.unwrap_or(usize::MAX))
+                .collect(),
+            'r' => repr(&value)
+                .chars()
+                .take(precision.unwrap_or(usize::MAX))
+                .collect(),
+            'd' | 'i' => {
+                let digits = match value {
+                    Value::Int(i) => i.to_string(),
+                    Value::Bool(b) => u8::from(b).to_string(),
+                    // An integer has no negative zero.
+                    Value::Float(f) if f.is_finite() => format!("{:.0}", f.trunc() + 0.0),
+                    other => {
+                        return Err(Exc::type_error(format!(
+                            "%d format: a number is required, not {}",
+                            other.type_name()
+                        )));
+                    }
+                };
+                let (sign, digits) = digits
+                    .strip_prefix('-')
+                    .map_or(("", &*digits), |d| ("-", d));
+                format!("{sign}{digits:0>0$}", precision.unwrap_or(0))
+            }
+            'f' | 'F' | 'e' => number(&value, kind.to_ascii_lowercase(), precision.unwrap_or(6))?,
+            _ => return Err(Exc::not_lowered(format!("the % conversion '{kind}'"))),
+        };
+        let pad = width.saturating_sub(body.chars().count());
+        if left {
+            out.push_str(&body);
+            out.push_str(&" ".repeat(pad));
+        } else if zero && !matches!(kind, 's' | 'r') {
+            let (sign, digits) = body.strip_prefix('-').map_or(("", &*body), |d| ("-", d));
+            let _ = write!(out, "{sign}{}{digits}", "0".repeat(pad));
+        } else {
+            out.push_str(&" ".repeat(pad));
+            out.push_str(&body);
+        }
+    }
+    out.push_str(rest);
+    if !matches!(args, Value::Dict(_) | Value::FrozenDict(_)) && positional.next().is_some() {
+        return Err(Exc::type_error(
+            "not all arguments converted during string formatting",
+        ));
+    }
+    Ok(Value::str(out))
+}

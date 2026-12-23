@@ -1,0 +1,394 @@
+//! Odoo recordsets: the primitives of `BaseModel` that touch no database.
+
+use std::rc::Rc;
+
+use crate::call::{Args, Ctx, Params, call as call_value, func};
+use crate::host::FieldType;
+use crate::ops::{self, Op};
+use crate::value::{Env, Exc, R, Records, Value};
+
+/// Every method name [`call`] answers itself. Any other name goes to the
+/// compiled methods, then to the host.
+pub const NAMES: &[&str] = &[
+    "browse",
+    "concat",
+    "ensure_one",
+    "filtered",
+    "grouped",
+    "mapped",
+    "sorted",
+    "sudo",
+    "union",
+    "with_company",
+    "with_context",
+    "with_env",
+];
+
+/// What [`attr`] answers besides fields and methods.
+pub(crate) const ATTRIBUTES: &[&str] = &["_fields", "_ids", "_name", "_origin", "env", "id", "ids"];
+
+pub(crate) fn with_ids(r: &Records, ids: Vec<i64>) -> Value {
+    Value::records(&r.model, ids, Rc::clone(&r.env))
+}
+
+fn with_env(r: &Records, env: Env) -> Value {
+    Value::records(&r.model, r.ids.to_vec(), Rc::new(env))
+}
+
+pub(crate) fn singles(r: &Records) -> Vec<Value> {
+    r.ids.iter().map(|id| with_ids(r, vec![*id])).collect()
+}
+
+fn dedup(ids: impl IntoIterator<Item = i64>) -> Vec<i64> {
+    let mut seen = std::collections::HashSet::new();
+    ids.into_iter().filter(|id| seen.insert(*id)).collect()
+}
+
+fn same_model(a: &Records, b: &Records) -> R<()> {
+    if a.model == b.model {
+        Ok(())
+    } else {
+        Err(Exc::type_error(format!(
+            "inconsistent models in: {} and {}",
+            a.model, b.model
+        )))
+    }
+}
+
+pub(crate) fn binary(op: Op, a: &Records, b: &Records) -> R<Option<Value>> {
+    let ids = match op {
+        Op::BitOr => dedup(a.ids.iter().chain(b.ids.iter()).copied()),
+        Op::Add => a.ids.iter().chain(b.ids.iter()).copied().collect(),
+        Op::BitAnd => dedup(a.ids.iter().copied().filter(|i| b.ids.contains(i))),
+        Op::Sub => a
+            .ids
+            .iter()
+            .copied()
+            .filter(|i| !b.ids.contains(i))
+            .collect(),
+        _ => return Ok(None),
+    };
+    same_model(a, b)?;
+    Ok(Some(with_ids(a, ids)))
+}
+
+pub(crate) fn contains(ctx: &Ctx, r: &Records, item: &Value) -> R<bool> {
+    match item {
+        Value::Records(one) => {
+            same_model(r, one)?;
+            match &*one.ids {
+                [id] => Ok(r.ids.contains(id)),
+                _ => Err(Exc::type_error(
+                    "unsupported operand types in: a set of records in a recordset",
+                )),
+            }
+        }
+        Value::Str(name) => Ok(ctx.host.field_type(&r.model, name).is_some()),
+        _ => Err(Exc::type_error(
+            "unsupported operand types in: in <recordset>",
+        )),
+    }
+}
+
+fn expected_singleton(r: &Records) -> Exc {
+    Exc::new(
+        "ValueError",
+        format!(
+            "Expected singleton: {}",
+            crate::format::repr(&with_ids(r, r.ids.to_vec()))
+        ),
+    )
+}
+
+/// `records.id`: `False` for no record.
+pub(crate) fn id(r: &Records) -> R {
+    match &*r.ids {
+        [] => Ok(Value::Bool(false)),
+        [id] => Ok(Value::Int(*id)),
+        _ => Err(expected_singleton(r)),
+    }
+}
+
+/// A field of a recordset: a relation of several records is the union of
+/// theirs, a scalar of none is the type's falsy value.
+pub(crate) fn field(ctx: &Ctx, r: &Records, name: &str) -> R {
+    if name == "id" {
+        return id(r);
+    }
+    let Some(kind) = ctx.host.field_type(&r.model, name) else {
+        return Err(Exc::new(
+            "AttributeError",
+            format!("'{}' object has no attribute '{name}'", r.model),
+        ));
+    };
+    match (&kind, &*r.ids) {
+        (_, [_]) => ctx.host.field(ctx, r, name),
+        (FieldType::Relation(model), ids) => {
+            let mut out = Vec::new();
+            for id in ids {
+                let Value::Records(one) = with_ids(r, vec![*id]) else {
+                    continue;
+                };
+                match ctx.host.field(ctx, &one, name)? {
+                    Value::Records(more) => out.extend(more.ids.iter().copied()),
+                    other => {
+                        return Err(Exc::type_error(format!(
+                            "{}.{name} is a relation but read as {}",
+                            r.model,
+                            other.type_name()
+                        )));
+                    }
+                }
+            }
+            Ok(Value::records(model, dedup(out), Rc::clone(&r.env)))
+        }
+        (FieldType::Int, []) => Ok(Value::Int(0)),
+        (FieldType::Float, []) => Ok(Value::Float(0.0)),
+        (FieldType::Scalar, []) => Ok(Value::Bool(false)),
+        _ => Err(expected_singleton(r)),
+    }
+}
+
+pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
+    match name {
+        "id" => return id(r),
+        "ids" => return Ok(Value::list(r.ids.iter().map(|i| Value::Int(*i)).collect())),
+        "env" => return Ok(Value::Env(Rc::clone(&r.env))),
+        "_ids" => return Ok(Value::tuple(r.ids.iter().map(|i| Value::Int(*i)).collect())),
+        "_name" => return Ok(Value::Str(Rc::clone(&r.model))),
+        // Ids here are of stored records, so a record is its own origin.
+        "_origin" => return Ok(Value::Records(Rc::clone(r))),
+        "_fields" => return Ok(Value::Fields(Rc::clone(&r.model))),
+        _ => {}
+    }
+    if ctx.method(&r.model, name).is_some() || NAMES.contains(&name) {
+        let bound = Rc::clone(r);
+        return Ok(func(name, move |ctx, args| call(ctx, &bound, name, args)));
+    }
+    field(ctx, r, name)
+}
+
+/// The values of a dotted path, as `mapped` reads it.
+fn path(ctx: &Ctx, r: &Records, path: &str) -> R {
+    let mut at = Value::records(&r.model, r.ids.to_vec(), Rc::clone(&r.env));
+    for name in path.split('.') {
+        let Value::Records(records) = &at else {
+            return Err(Exc::type_error(format!(
+                "mapped('{path}') continues after a scalar"
+            )));
+        };
+        let relation = matches!(
+            ctx.host.field_type(&records.model, name),
+            Some(FieldType::Relation(_))
+        );
+        at = if relation {
+            field(ctx, records, name)?
+        } else {
+            let mut values = Vec::with_capacity(records.ids.len());
+            for one in singles(records) {
+                values.push(ops::getitem(ctx, &one, &Value::str(name))?);
+            }
+            Value::list(values)
+        };
+    }
+    Ok(at)
+}
+
+pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -> R {
+    if let Some(method) = ctx.method(&r.model, name) {
+        let mut all = Args::new().pos(Value::Records(Rc::clone(r)));
+        all.pos.extend(args.pos);
+        all.kw = args.kw;
+        return (method.f)(ctx, all);
+    }
+    if !NAMES.contains(&name) {
+        return ctx.host.call(ctx, r, name, args);
+    }
+    let mut p = Params::new(name, args);
+    let out = match name {
+        "browse" => {
+            let ids = match p.optional("ids")?.unwrap_or(Value::None) {
+                Value::None | Value::Bool(false) => Vec::new(),
+                Value::Int(0) => Vec::new(),
+                Value::Int(i) => vec![i],
+                many => crate::iter(&many)?
+                    .collect()?
+                    .iter()
+                    .map(|v| match v {
+                        Value::Int(i) => Ok(*i),
+                        _ => Err(Exc::type_error("browse() takes integers")),
+                    })
+                    .collect::<R<_>>()?,
+            };
+            with_ids(r, ids)
+        }
+        "ensure_one" => {
+            if r.ids.len() != 1 {
+                return Err(expected_singleton(r));
+            }
+            Value::Records(Rc::clone(r))
+        }
+        "union" | "concat" => {
+            let mut ids = r.ids.to_vec();
+            for more in crate::iter(&p.varargs())?.collect()? {
+                let Value::Records(more) = &more else {
+                    return Err(Exc::type_error("union() takes recordsets"));
+                };
+                same_model(r, more)?;
+                ids.extend(more.ids.iter().copied());
+            }
+            with_ids(r, if name == "union" { dedup(ids) } else { ids })
+        }
+        "filtered" => {
+            let by = p.required("func")?;
+            let mut ids = Vec::new();
+            for (id, one) in r.ids.iter().zip(singles(r)) {
+                let keep = match (&by, &one) {
+                    (Value::Str(name), Value::Records(one)) => {
+                        path(ctx, one, name).map(|v| match v {
+                            Value::List(l) => l.borrow().iter().any(Value::truthy),
+                            v => v.truthy(),
+                        })?
+                    }
+                    _ => call_value(ctx, &by, Args::new().pos(one))?.truthy(),
+                };
+                if keep {
+                    ids.push(*id);
+                }
+            }
+            with_ids(r, ids)
+        }
+        "mapped" => match p.required("func")? {
+            Value::Str(name) if name.is_empty() => Value::Records(Rc::clone(r)),
+            Value::Str(name) => path(ctx, r, &name)?,
+            by if r.ids.is_empty() => {
+                match call_value(ctx, &by, Args::new().pos(Value::Records(Rc::clone(r))))? {
+                    v @ Value::Records(_) => v,
+                    _ => Value::list(Vec::new()),
+                }
+            }
+            by => {
+                let mut values = Vec::with_capacity(r.ids.len());
+                for one in singles(r) {
+                    values.push(call_value(ctx, &by, Args::new().pos(one))?);
+                }
+                match &values[0] {
+                    Value::Records(first) => {
+                        let mut args = Args::new();
+                        args.pos = values[1..].to_vec();
+                        call(
+                            ctx,
+                            &Rc::new(Records {
+                                ids: dedup(first.ids.iter().copied()).into(),
+                                ..(**first).clone()
+                            }),
+                            "union",
+                            args,
+                        )?
+                    }
+                    _ => Value::list(values),
+                }
+            }
+        },
+        "grouped" => {
+            let by = p.required("key")?;
+            let mut groups: indexmap::IndexMap<crate::value::Key, Vec<i64>> =
+                indexmap::IndexMap::new();
+            for (id, one) in r.ids.iter().zip(singles(r)) {
+                let key = match &by {
+                    Value::Str(_) => ops::getitem(ctx, &one, &by)?,
+                    by => call_value(ctx, by, Args::new().pos(one))?,
+                };
+                let key = crate::value::Key::new(key)?;
+                groups.entry(key).or_default().push(*id);
+            }
+            let mut out = crate::value::Dict::default();
+            for (key, ids) in groups {
+                out.map.insert(key, with_ids(r, ids));
+            }
+            Value::dict(out)
+        }
+        "sorted" => {
+            let key = p.optional("key")?.unwrap_or(Value::None);
+            let reverse = p.optional("reverse")?.is_some_and(|v| v.truthy());
+            let key = match key {
+                Value::None => {
+                    return Err(Exc::not_lowered("sorted() by the model's _order"));
+                }
+                Value::Str(name) if ctx.host.field_type(&r.model, &name).is_some() => {
+                    func("sorted key", move |ctx, args| {
+                        ops::getitem(ctx, &args.pos[0], &Value::Str(Rc::clone(&name)))
+                    })
+                }
+                Value::Str(name) => {
+                    return Err(Exc::not_lowered(format!("sorted('{name}')")));
+                }
+                key => key,
+            };
+            let sorted = crate::builtins::sort(ctx, singles(r), &key, reverse)?;
+            let ids = sorted
+                .iter()
+                .filter_map(|v| match v {
+                    Value::Records(one) => one.ids.first().copied(),
+                    _ => None,
+                })
+                .collect();
+            with_ids(r, ids)
+        }
+        "sudo" => with_env(
+            r,
+            Env {
+                su: p.optional("flag")?.is_none_or(|v| v.truthy()),
+                ..(*r.env).clone()
+            },
+        ),
+        "with_context" => {
+            let base = p.positional_only().filter(|ctx| !ctx.is_none());
+            let base = base.unwrap_or_else(|| Value::FrozenDict(Rc::clone(&r.env.context)));
+            let mut context = crate::value::Dict::default();
+            ops::update(&mut context, &base)?;
+            ops::update(&mut context, &p.kwargs()?)?;
+            // A new context keeps the companies unless it names its own.
+            let companies = Value::str("allowed_company_ids");
+            if let (None, Some(kept)) = (context.get(&companies), r.env.context.get(&companies)) {
+                context.insert(companies, kept.clone())?;
+            }
+            with_env(
+                r,
+                Env {
+                    context: Rc::new(context),
+                    ..(*r.env).clone()
+                },
+            )
+        }
+        "with_company" => {
+            let company = p.required("company")?;
+            let company = match &company {
+                falsy if !falsy.truthy() => None,
+                Value::Records(c) => Some(id(c)?),
+                other => Some(crate::builtins::call(
+                    ctx,
+                    "int",
+                    Args::new().pos(other.clone()),
+                )?),
+            };
+            match company {
+                Some(Value::Int(company)) => with_env(
+                    r,
+                    Env {
+                        company: Some(company),
+                        ..(*r.env).clone()
+                    },
+                ),
+                _ => Value::Records(Rc::clone(r)),
+            }
+        }
+        "with_env" => match p.required("env")? {
+            Value::Env(env) => with_env(r, (*env).clone()),
+            _ => return Err(Exc::type_error("with_env() takes an environment")),
+        },
+        _ => return Err(Exc::not_lowered(name)),
+    };
+    p.finish()?;
+    Ok(out)
+}

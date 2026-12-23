@@ -1,0 +1,791 @@
+//! Operators, subscripts and attributes.
+
+use std::cmp::Ordering;
+use std::rc::Rc;
+
+use crate::call::{Args, Ctx, call};
+use crate::iter::Part;
+use crate::value::{Dict, Exc, Key, R, Records, Set, Value};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Op {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    FloorDiv,
+    Mod,
+    Pow,
+    BitOr,
+    BitAnd,
+    BitXor,
+}
+
+impl Op {
+    fn symbol(self) -> &'static str {
+        match self {
+            Self::Add => "+",
+            Self::Sub => "-",
+            Self::Mul => "*",
+            Self::Div => "/",
+            Self::FloorDiv => "//",
+            Self::Mod => "%",
+            Self::Pow => "**",
+            Self::BitOr => "|",
+            Self::BitAnd => "&",
+            Self::BitXor => "^",
+        }
+    }
+}
+
+enum Num {
+    Int(i64),
+    Float(f64),
+}
+
+fn num(value: &Value) -> Option<Num> {
+    Some(match value {
+        Value::Bool(b) => Num::Int(i64::from(*b)),
+        Value::Int(i) => Num::Int(*i),
+        Value::Float(f) => Num::Float(*f),
+        _ => return None,
+    })
+}
+
+/// An integer as a float. Python rounds a large integer to nearest even, and
+/// so does the cast.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "Python's int to float conversion"
+)]
+pub(crate) fn float(i: i64) -> f64 {
+    i as f64
+}
+
+/// Python has no such limit, so no `except` may take this for its own.
+fn overflow() -> Exc {
+    Exc::not_lowered("an integer beyond 64 bits")
+}
+
+fn zero_division(what: &str) -> Exc {
+    Exc::new("ZeroDivisionError", what)
+}
+
+fn int_op(op: Op, a: i64, b: i64) -> R {
+    let int = |v: Option<i64>| v.map(Value::Int).ok_or_else(overflow);
+    match op {
+        Op::Add => int(a.checked_add(b)),
+        Op::Sub => int(a.checked_sub(b)),
+        Op::Mul => int(a.checked_mul(b)),
+        Op::Div if b == 0 => Err(zero_division("division by zero")),
+        Op::Div => {
+            // Beyond 2**53 an operand would round before the division, which
+            // Python does not do.
+            if a.unsigned_abs() > 1 << 53 || b.unsigned_abs() > 1 << 53 {
+                return Err(overflow());
+            }
+            Ok(Value::Float(float(a) / float(b)))
+        }
+        Op::FloorDiv | Op::Mod if b == 0 => {
+            Err(zero_division("integer division or modulo by zero"))
+        }
+        Op::FloorDiv => {
+            let q = a.checked_div(b).ok_or_else(overflow)?;
+            int(Some(if a % b != 0 && (a < 0) != (b < 0) {
+                q - 1
+            } else {
+                q
+            }))
+        }
+        Op::Mod => {
+            let r = a.checked_rem(b).unwrap_or(0);
+            int(Some(if r != 0 && (r < 0) != (b < 0) {
+                r + b
+            } else {
+                r
+            }))
+        }
+        Op::Pow => match u32::try_from(b) {
+            Ok(b) => int(a.checked_pow(b)),
+            Err(_) if b < 0 => float_op(op, float(a), float(b)),
+            Err(_) => Err(overflow()),
+        },
+        Op::BitOr => Ok(Value::Int(a | b)),
+        Op::BitAnd => Ok(Value::Int(a & b)),
+        Op::BitXor => Ok(Value::Int(a ^ b)),
+    }
+}
+
+fn float_op(op: Op, a: f64, b: f64) -> R {
+    Ok(Value::Float(match op {
+        Op::Add => a + b,
+        Op::Sub => a - b,
+        Op::Mul => a * b,
+        Op::Div if b == 0.0 => return Err(zero_division("float division by zero")),
+        Op::Div => a / b,
+        Op::FloorDiv | Op::Mod if b == 0.0 => return Err(zero_division("float modulo")),
+        Op::FloorDiv | Op::Mod => {
+            // CPython's float_divmod.
+            let mut rem = a % b;
+            let mut div = (a - rem) / b;
+            if rem == 0.0 {
+                rem = 0.0_f64.copysign(b);
+            } else if (b < 0.0) != (rem < 0.0) {
+                rem += b;
+                div -= 1.0;
+            }
+            if op == Op::Mod {
+                rem
+            } else if div == 0.0 {
+                0.0_f64.copysign(a / b)
+            } else {
+                let floor = div.floor();
+                if div - floor > 0.5 {
+                    floor + 1.0
+                } else {
+                    floor
+                }
+            }
+        }
+        Op::Pow if a == 0.0 && b < 0.0 => {
+            return Err(zero_division("0.0 cannot be raised to a negative power"));
+        }
+        Op::Pow if a < 0.0 && b.is_finite() && b.fract() != 0.0 => {
+            return Err(Exc::not_lowered("a complex result of **"));
+        }
+        Op::Pow => {
+            let r = a.powf(b);
+            if r.is_infinite() && a.is_finite() && b.is_finite() {
+                return Err(Exc::new("OverflowError", "Numerical result out of range"));
+            }
+            r
+        }
+        Op::BitOr | Op::BitAnd | Op::BitXor => {
+            return Err(unsupported(op, &Value::Float(a), &Value::Float(b)));
+        }
+    }))
+}
+
+fn unsupported(op: Op, a: &Value, b: &Value) -> Exc {
+    Exc::type_error(format!(
+        "unsupported operand type(s) for {}: '{}' and '{}'",
+        op.symbol(),
+        a.type_name(),
+        b.type_name()
+    ))
+}
+
+fn set_op(op: Op, a: &Set, b: &Set) -> Option<Set> {
+    let mut out = Set::default();
+    let mut take = |from: &Set, keep: &dyn Fn(&Key) -> bool| {
+        for key in from.map.keys().filter(|k| keep(k)) {
+            out.map.insert(key.clone(), ());
+        }
+    };
+    match op {
+        Op::BitOr => {
+            take(a, &|_| true);
+            take(b, &|_| true);
+        }
+        Op::BitAnd => take(a, &|k| b.map.contains_key(k)),
+        Op::Sub => take(a, &|k| !b.map.contains_key(k)),
+        Op::BitXor => {
+            take(a, &|k| !b.map.contains_key(k));
+            take(b, &|k| !a.map.contains_key(k));
+        }
+        _ => return None,
+    }
+    Some(out)
+}
+
+/// A set, or a view of keys or items as one.
+fn as_set(value: &Value) -> R<Option<Set>> {
+    match value {
+        Value::Set(s) => Ok(Some(s.borrow().clone())),
+        Value::FrozenSet(s) => Ok(Some((**s).clone())),
+        Value::View(_, Part::Keys | Part::Items) => {
+            Set::collect(crate::iter(value)?.collect()?).map(Some)
+        }
+        _ => Ok(None),
+    }
+}
+
+fn is_counter(factory: &Value) -> bool {
+    matches!(factory, Value::Builtin("collections.Counter"))
+}
+
+/// `a - b` of two counters: the counts that stay positive.
+fn counter_sub(a: &Dict, b: &Dict) -> R<Option<Dict>> {
+    if !(a.factory.as_ref().is_some_and(is_counter) && b.factory.as_ref().is_some_and(is_counter)) {
+        return Ok(None);
+    }
+    let mut out = Dict {
+        factory: a.factory.clone(),
+        ..Dict::default()
+    };
+    let zero = Value::Int(0);
+    for (key, count) in &a.map {
+        let left = binary(Op::Sub, count, b.map.get(key).unwrap_or(&zero))?;
+        if lt(&zero, &left)? {
+            out.map.insert(key.clone(), left);
+        }
+    }
+    for (key, count) in &b.map {
+        if !a.map.contains_key(key) && lt(count, &zero)? {
+            out.map.insert(key.clone(), neg(count)?);
+        }
+    }
+    Ok(Some(out))
+}
+
+fn repeat(items: &[Value], n: usize) -> Vec<Value> {
+    items
+        .iter()
+        .cycle()
+        .take(items.len() * n)
+        .cloned()
+        .collect()
+}
+
+/// `a op b`.
+#[expect(clippy::many_single_char_names, reason = "operand pairs")]
+pub fn binary(op: Op, a: &Value, b: &Value) -> R {
+    match (num(a), num(b)) {
+        (Some(Num::Int(x)), Some(Num::Int(y))) => {
+            if let (Value::Bool(p), Value::Bool(q)) = (a, b) {
+                match op {
+                    Op::BitOr => return Ok(Value::Bool(p | q)),
+                    Op::BitAnd => return Ok(Value::Bool(p & q)),
+                    Op::BitXor => return Ok(Value::Bool(p ^ q)),
+                    _ => {}
+                }
+            }
+            return int_op(op, x, y);
+        }
+        (Some(x), Some(y)) => {
+            let f = |n| match n {
+                Num::Int(i) => float(i),
+                Num::Float(f) => f,
+            };
+            return float_op(op, f(x), f(y));
+        }
+        _ => {}
+    }
+    if let Some(out) = crate::date::binary(op, a, b)? {
+        return Ok(out);
+    }
+    match (op, a, b) {
+        (Op::Add, Value::Str(x), Value::Str(y)) => return Ok(Value::str(format!("{x}{y}"))),
+        (Op::Add, Value::List(x), Value::List(y)) => {
+            let mut out = x.borrow().clone();
+            out.extend(y.borrow().iter().cloned());
+            return Ok(Value::list(out));
+        }
+        (Op::Add, Value::Tuple(x), Value::Tuple(y)) => {
+            return Ok(Value::tuple(x.iter().chain(y.iter()).cloned().collect()));
+        }
+        (Op::Mul, n @ (Value::Int(_) | Value::Bool(_)), seq)
+        | (Op::Mul, seq, n @ (Value::Int(_) | Value::Bool(_))) => {
+            let n = match num(n) {
+                Some(Num::Int(n)) => usize::try_from(n).unwrap_or(0),
+                _ => 0,
+            };
+            match seq {
+                Value::Str(s) => return Ok(Value::str(s.repeat(n))),
+                Value::List(l) => return Ok(Value::list(repeat(&l.borrow(), n))),
+                Value::Tuple(t) => return Ok(Value::tuple(repeat(t, n))),
+                _ => {}
+            }
+        }
+        (Op::Sub, Value::Dict(x), Value::Dict(y)) => {
+            if let Some(out) = counter_sub(&x.borrow(), &y.borrow())? {
+                return Ok(Value::dict(out));
+            }
+        }
+        (Op::Mod, Value::Str(s), args) => return crate::format::percent(s, args),
+        (
+            Op::BitOr,
+            Value::Dict(_) | Value::FrozenDict(_),
+            Value::Dict(_) | Value::FrozenDict(_),
+        ) => {
+            let mut out = a.with_dict(Clone::clone);
+            b.with_dict(|d| {
+                for (k, v) in &d.map {
+                    out.map.insert(k.clone(), v.clone());
+                }
+            });
+            return Ok(match a {
+                Value::FrozenDict(_) => Value::FrozenDict(Rc::new(out)),
+                _ => Value::dict(out),
+            });
+        }
+        (_, Value::Records(x), Value::Records(y)) => {
+            if let Some(out) = crate::recordset::binary(op, x, y)? {
+                return Ok(out);
+            }
+        }
+        _ => {}
+    }
+    if let (Some(x), Some(y)) = (as_set(a)?, as_set(b)?)
+        && let Some(out) = set_op(op, &x, &y)
+    {
+        return Ok(match a {
+            Value::FrozenSet(_) => Value::FrozenSet(Rc::new(out)),
+            _ => Value::set(out),
+        });
+    }
+    Err(unsupported(op, a, b))
+}
+
+/// `a op= b`: lists, dictionaries and sets change in place.
+pub fn inplace(op: Op, a: &Value, b: &Value) -> R {
+    match (op, a) {
+        (Op::Add, Value::List(l)) => {
+            let items = crate::iter(b)?.collect()?;
+            l.borrow_mut().extend(items);
+            Ok(a.clone())
+        }
+        (Op::Mul, Value::List(l)) => {
+            let Value::List(repeated) = binary(op, a, b)? else {
+                return Err(unsupported(op, a, b));
+            };
+            let items = repeated.borrow().clone();
+            *l.borrow_mut() = items;
+            Ok(a.clone())
+        }
+        (Op::BitOr, Value::Dict(d)) => {
+            let other = b.with_dict(Clone::clone);
+            if !matches!(b, Value::Dict(_) | Value::FrozenDict(_)) {
+                return Err(unsupported(op, a, b));
+            }
+            d.borrow_mut().map.extend(other.map);
+            Ok(a.clone())
+        }
+        (_, Value::Set(s)) => {
+            let other = as_set(b)?.ok_or_else(|| unsupported(op, a, b))?;
+            let out = set_op(op, &s.borrow(), &other).ok_or_else(|| unsupported(op, a, b))?;
+            *s.borrow_mut() = out;
+            Ok(a.clone())
+        }
+        _ => binary(op, a, b),
+    }
+}
+
+pub fn neg(value: &Value) -> R {
+    match num(value) {
+        Some(Num::Int(i)) => i.checked_neg().map(Value::Int).ok_or_else(overflow),
+        Some(Num::Float(f)) => Ok(Value::Float(-f)),
+        None => crate::date::neg(value).ok_or_else(|| {
+            Exc::type_error(format!(
+                "bad operand type for unary -: '{}'",
+                value.type_name()
+            ))
+        }),
+    }
+}
+
+/// The exact order of an integer and a float. Rounding the integer keeps the
+/// order unless the two tie; then the float is integral and the integers decide.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a float that ties with an i64 fits in an i128"
+)]
+fn int_float(x: i64, y: f64) -> Option<Ordering> {
+    match float(x).partial_cmp(&y) {
+        Some(Ordering::Equal) => Some(i128::from(x).cmp(&(y as i128))),
+        order => order,
+    }
+}
+
+/// The order of two values, for `<` and its kin. `None` when neither is less
+/// and they are not equal (a NaN).
+pub fn compare(a: &Value, b: &Value) -> R<Option<Ordering>> {
+    match (num(a), num(b)) {
+        (Some(Num::Int(x)), Some(Num::Int(y))) => return Ok(Some(x.cmp(&y))),
+        (Some(Num::Float(x)), Some(Num::Float(y))) => return Ok(x.partial_cmp(&y)),
+        (Some(Num::Int(x)), Some(Num::Float(y))) => return Ok(int_float(x, y)),
+        (Some(Num::Float(x)), Some(Num::Int(y))) => {
+            return Ok(int_float(y, x).map(Ordering::reverse));
+        }
+        _ => {}
+    }
+    let sequence = |x: &[Value], y: &[Value]| {
+        for (p, q) in x.iter().zip(y) {
+            if !p.py_eq(q) {
+                return compare(p, q);
+            }
+        }
+        Ok(Some(x.len().cmp(&y.len())))
+    };
+    match (a, b) {
+        (Value::Str(x), Value::Str(y)) => Ok(Some(x.cmp(y))),
+        (Value::Date(x), Value::Date(y)) => Ok(Some(x.cmp(y))),
+        (Value::Days(x), Value::Days(y)) => Ok(Some(x.cmp(y))),
+        (Value::Tuple(x), Value::Tuple(y)) => sequence(x, y),
+        (Value::List(x), Value::List(y)) => sequence(&x.borrow(), &y.borrow()),
+        (Value::Set(_) | Value::FrozenSet(_), Value::Set(_) | Value::FrozenSet(_)) => Ok(a
+            .with_set(|x| {
+                b.with_set(|y| {
+                    let sub = x.map.keys().all(|k| y.map.contains_key(k));
+                    let sup = y.map.keys().all(|k| x.map.contains_key(k));
+                    match (sub, sup) {
+                        (true, true) => Some(Ordering::Equal),
+                        (true, false) => Some(Ordering::Less),
+                        (false, true) => Some(Ordering::Greater),
+                        (false, false) => None,
+                    }
+                })
+            })),
+        _ => Err(Exc::type_error(format!(
+            "'<' not supported between instances of '{}' and '{}'",
+            a.type_name(),
+            b.type_name()
+        ))),
+    }
+}
+
+pub fn lt(a: &Value, b: &Value) -> R<bool> {
+    Ok(compare(a, b)? == Some(Ordering::Less))
+}
+
+pub fn le(a: &Value, b: &Value) -> R<bool> {
+    Ok(matches!(
+        compare(a, b)?,
+        Some(Ordering::Less | Ordering::Equal)
+    ))
+}
+
+/// `a is b`, for the operands the compiler lets through: singletons and
+/// objects.
+pub fn is(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::None, Value::None) => true,
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        (Value::List(x), Value::List(y)) => Rc::ptr_eq(x, y),
+        (Value::Dict(x), Value::Dict(y)) => Rc::ptr_eq(x, y),
+        (Value::Set(x), Value::Set(y)) => Rc::ptr_eq(x, y),
+        (Value::Records(x), Value::Records(y)) => Rc::ptr_eq(x, y),
+        (Value::Tuple(x), Value::Tuple(y)) => Rc::ptr_eq(x, y),
+        (Value::Str(x), Value::Str(y)) => Rc::ptr_eq(x, y),
+        (Value::FrozenDict(x), Value::FrozenDict(y)) => Rc::ptr_eq(x, y),
+        (Value::FrozenSet(x), Value::FrozenSet(y)) => Rc::ptr_eq(x, y),
+        (Value::Iter(x), Value::Iter(y)) => Rc::ptr_eq(x, y),
+        (Value::Func(x), Value::Func(y)) => Rc::ptr_eq(&x.f, &y.f),
+        (Value::Env(_), Value::Env(_)) => a.py_eq(b),
+        (Value::Builtin(x), Value::Builtin(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// `item in container`.
+pub fn contains(ctx: &Ctx, container: &Value, item: &Value) -> R<bool> {
+    let hashed = || Key::new(item.clone());
+    match container {
+        Value::Dict(d) | Value::View(d, Part::Keys) => Ok(d.borrow().map.contains_key(&hashed()?)),
+        Value::FrozenDict(d) => Ok(d.map.contains_key(&hashed()?)),
+        Value::Set(_) | Value::FrozenSet(_) => {
+            let key = hashed()?;
+            Ok(container.with_set(|s| s.map.contains_key(&key)))
+        }
+        Value::Str(s) => match item {
+            Value::Str(part) => Ok(s.contains(&**part)),
+            _ => Err(Exc::type_error(
+                "'in <string>' requires string as left operand",
+            )),
+        },
+        Value::Records(r) => crate::recordset::contains(ctx, r, item),
+        Value::Fields(model) => match item {
+            Value::Str(name) => Ok(&**name == "id" || ctx.host.field_type(model, name).is_some()),
+            _ => Ok(false),
+        },
+        other => {
+            let mut items = crate::iter(other)?;
+            while let Some(v) = items.next()? {
+                if v.py_eq(item) {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+    }
+}
+
+fn index(len: usize, at: &Value) -> R<usize> {
+    let Some(Num::Int(i)) = num(at) else {
+        return Err(Exc::type_error("indices must be integers or slices"));
+    };
+    let i = if i < 0 {
+        i64::try_from(len).map_err(|_| overflow())? + i
+    } else {
+        i
+    };
+    usize::try_from(i)
+        .ok()
+        .filter(|i| *i < len)
+        .ok_or_else(|| Exc::new("IndexError", "index out of range"))
+}
+
+fn key_error(key: &Value) -> Exc {
+    Exc::new("KeyError", crate::format::repr(key))
+}
+
+/// `value[key]`.
+pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
+    match value {
+        Value::Dict(d) => {
+            let hashed = Key::new(key.clone())?;
+            let (found, factory) = {
+                let d = d.borrow();
+                (d.map.get(&hashed).cloned(), d.factory.clone())
+            };
+            match (found, factory) {
+                (Some(v), _) => Ok(v),
+                (None, Some(factory)) if is_counter(&factory) => Ok(Value::Int(0)),
+                (None, Some(factory)) => {
+                    let made = call(ctx, &factory, Args::new())?;
+                    d.borrow_mut().map.insert(hashed, made.clone());
+                    Ok(made)
+                }
+                (None, None) => Err(key_error(key)),
+            }
+        }
+        Value::FrozenDict(d) => d
+            .map
+            .get(&Key::new(key.clone())?)
+            .cloned()
+            .ok_or_else(|| key_error(key)),
+        Value::List(l) => {
+            let l = l.borrow();
+            Ok(l[index(l.len(), key)?].clone())
+        }
+        Value::Tuple(t) => Ok(t[index(t.len(), key)?].clone()),
+        Value::Str(s) => {
+            let chars: Vec<char> = s.chars().collect();
+            Ok(Value::str(chars[index(chars.len(), key)?].to_string()))
+        }
+        Value::Records(r) => match key {
+            Value::Str(field) => crate::recordset::field(ctx, r, field),
+            _ => Ok(crate::recordset::with_ids(
+                r,
+                vec![r.ids[index(r.ids.len(), key)?]],
+            )),
+        },
+        Value::Fields(model) => match key {
+            Value::Str(name) if contains(ctx, value, key)? => {
+                Ok(Value::Field(Rc::new((Rc::clone(model), Rc::clone(name)))))
+            }
+            _ => Err(key_error(key)),
+        },
+        Value::Env(env) => match key {
+            Value::Str(model) => Ok(Value::records(model, Vec::new(), Rc::clone(env))),
+            _ => Err(key_error(key)),
+        },
+        other => Err(Exc::type_error(format!(
+            "'{}' object is not subscriptable",
+            other.type_name()
+        ))),
+    }
+}
+
+/// `value[lower:upper]`.
+pub fn slice(value: &Value, lower: &Value, upper: &Value) -> R {
+    let bounds = |len: usize| -> R<(usize, usize)> {
+        let clamp = |v: &Value, default: usize| match v {
+            Value::None => Ok(default),
+            v => match num(v) {
+                Some(Num::Int(i)) if i < 0 => {
+                    let back = usize::try_from(i.unsigned_abs()).unwrap_or(usize::MAX);
+                    Ok(len.saturating_sub(back))
+                }
+                Some(Num::Int(i)) => Ok(usize::try_from(i).unwrap_or(usize::MAX).min(len)),
+                _ => Err(Exc::type_error("slice indices must be integers or None")),
+            },
+        };
+        let from = clamp(lower, 0)?;
+        Ok((from, clamp(upper, len)?.max(from)))
+    };
+    match value {
+        Value::List(l) => {
+            let l = l.borrow();
+            let (a, b) = bounds(l.len())?;
+            Ok(Value::list(l[a..b].to_vec()))
+        }
+        Value::Tuple(t) => {
+            let (a, b) = bounds(t.len())?;
+            Ok(Value::tuple(t[a..b].to_vec()))
+        }
+        Value::Str(s) => {
+            let chars: Vec<char> = s.chars().collect();
+            let (a, b) = bounds(chars.len())?;
+            Ok(Value::str(chars[a..b].iter().collect::<String>()))
+        }
+        Value::Records(r) => {
+            let (a, b) = bounds(r.ids.len())?;
+            Ok(crate::recordset::with_ids(r, r.ids[a..b].to_vec()))
+        }
+        other => Err(Exc::type_error(format!(
+            "'{}' object is not subscriptable",
+            other.type_name()
+        ))),
+    }
+}
+
+/// `target[key] = value`.
+pub fn setitem(ctx: &Ctx, target: &Value, key: Value, value: Value) -> R<()> {
+    match target {
+        Value::Dict(d) => {
+            let key = Key::new(key)?;
+            d.borrow_mut().map.insert(key, value);
+            Ok(())
+        }
+        Value::List(l) => {
+            let at = index(l.borrow().len(), &key)?;
+            l.borrow_mut()[at] = value;
+            Ok(())
+        }
+        Value::Records(r) => match &key {
+            Value::Str(field) => setattr(ctx, &Value::Records(Rc::clone(r)), field, value),
+            _ => Err(Exc::type_error("recordsets are assigned by field name")),
+        },
+        other => Err(Exc::type_error(format!(
+            "'{}' object does not support item assignment",
+            other.type_name()
+        ))),
+    }
+}
+
+/// `del target[key]`.
+pub fn delitem(target: &Value, key: &Value) -> R<()> {
+    match target {
+        Value::Dict(d) => {
+            let hashed = Key::new(key.clone())?;
+            d.borrow_mut()
+                .map
+                .shift_remove(&hashed)
+                .map(|_| ())
+                .ok_or_else(|| key_error(key))
+        }
+        Value::List(l) => {
+            let at = index(l.borrow().len(), key)?;
+            l.borrow_mut().remove(at);
+            Ok(())
+        }
+        other => Err(Exc::type_error(format!(
+            "'{}' object doesn't support item deletion",
+            other.type_name()
+        ))),
+    }
+}
+
+/// `value.name`.
+pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
+    match value {
+        Value::Records(r) => crate::recordset::attr(ctx, r, name),
+        Value::Field(field) => ctx.host.field_attr(&field.0, &field.1, name),
+        Value::Env(env) => match name {
+            "context" => Ok(Value::FrozenDict(Rc::clone(&env.context))),
+            "su" => Ok(Value::Bool(env.su)),
+            "_" => Ok(Value::Builtin("odoo.translate")),
+            _ => ctx.host.env_attr(env, name),
+        },
+        Value::Date(_) | Value::Days(_) | Value::Delta(_)
+            if let Some(part) = crate::date::attr(value, name) =>
+        {
+            Ok(part)
+        }
+        other if crate::methods::NAMES.contains(&name) => {
+            let bound = other.clone();
+            Ok(crate::call::func(name, move |ctx, args| {
+                crate::methods::call(ctx, &bound, name, args)
+            }))
+        }
+        other => Err(no_attribute(other, name)),
+    }
+}
+
+pub(crate) fn no_attribute(value: &Value, name: &str) -> Exc {
+    Exc::new(
+        "AttributeError",
+        format!("'{}' object has no attribute '{name}'", value.type_name()),
+    )
+}
+
+/// `target.name = value`.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "generated code hands the value over"
+)]
+pub fn setattr(ctx: &Ctx, target: &Value, name: &str, value: Value) -> R<()> {
+    let Value::Records(r) = target else {
+        return Err(no_attribute(target, name));
+    };
+    for id in r.ids.iter() {
+        let one = Records {
+            model: Rc::clone(&r.model),
+            ids: vec![*id].into(),
+            env: Rc::clone(&r.env),
+        };
+        ctx.host.set_field(ctx, &one, name, value.clone())?;
+    }
+    Ok(())
+}
+
+/// `value.name(...)`.
+pub fn call_method(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
+    match value {
+        Value::Records(r) => crate::recordset::call(ctx, r, name, args),
+        Value::Env(_) => call(ctx, &attr(ctx, value, name)?, args),
+        Value::Field(field) => ctx.host.field_call(ctx, &field.0, &field.1, name, args),
+        other => crate::methods::call(ctx, other, name, args),
+    }
+}
+
+/// The items a tuple target takes: exactly `n`.
+pub fn unpack(value: &Value, n: usize) -> R<std::vec::IntoIter<Value>> {
+    let items = crate::iter(value)?.collect()?;
+    if items.len() == n {
+        Ok(items.into_iter())
+    } else {
+        Err(Exc::new(
+            "ValueError",
+            format!("expected {n} values to unpack, got {}", items.len()),
+        ))
+    }
+}
+
+/// The items a tuple target with a starred part takes: `before` of them, the
+/// list of what is in between, and `after` of them.
+pub fn unpack_starred(value: &Value, before: usize, after: usize) -> R<std::vec::IntoIter<Value>> {
+    let mut items = crate::iter(value)?.collect()?;
+    if items.len() < before + after {
+        return Err(Exc::new(
+            "ValueError",
+            format!(
+                "not enough values to unpack (expected at least {}, got {})",
+                before + after,
+                items.len()
+            ),
+        ));
+    }
+    let tail = items.split_off(items.len() - after);
+    let middle = items.split_off(before);
+    items.push(Value::list(middle));
+    items.extend(tail);
+    Ok(items.into_iter())
+}
+
+/// `{**value}` into `dict`.
+pub fn update(dict: &mut Dict, value: &Value) -> R<()> {
+    if !matches!(value, Value::Dict(_) | Value::FrozenDict(_)) {
+        return Err(Exc::type_error(format!(
+            "'{}' object is not a mapping",
+            value.type_name()
+        )));
+    }
+    value.with_dict(|d| {
+        for (k, v) in &d.map {
+            dict.map.insert(k.clone(), v.clone());
+        }
+    });
+    Ok(())
+}

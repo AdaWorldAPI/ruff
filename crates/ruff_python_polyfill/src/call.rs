@@ -1,0 +1,300 @@
+//! Calls: arguments, parameter binding, closures and the method table.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use crate::host::Host;
+use crate::value::{Dict, Exc, R, Value};
+
+/// A method the compiler lowered, or the stub of one it could not.
+pub struct Method {
+    pub model: &'static str,
+    pub name: &'static str,
+    pub f: fn(&Ctx, Args) -> R,
+}
+
+/// A module function the compiler lowered, by qualified name.
+pub type Function = (&'static str, fn(&Ctx, Args) -> R);
+
+/// What every generated function runs in.
+#[derive(Clone)]
+pub struct Ctx {
+    pub host: Rc<dyn Host>,
+    /// Sorted by `(model, name)`.
+    pub methods: &'static [Method],
+    /// The minor version of the Python 3 whose results are wanted. `sum` over
+    /// floats is compensated from 3.12 on.
+    pub python_minor: u8,
+    /// Module-level values, made once and then shared, as a module's are.
+    globals: Rc<RefCell<BTreeMap<&'static str, Value>>>,
+}
+
+impl Ctx {
+    pub fn new(host: Rc<dyn Host>, methods: &'static [Method], python_minor: u8) -> Self {
+        Self {
+            host,
+            methods,
+            python_minor,
+            globals: Rc::default(),
+        }
+    }
+
+    /// The module-level value `name`: `make` runs the first time it is read.
+    pub fn global(&self, name: &'static str, make: impl FnOnce(&Self) -> R) -> R {
+        let known = self.globals.borrow().get(name).cloned();
+        if let Some(value) = known {
+            return Ok(value);
+        }
+        let value = make(self)?;
+        self.globals.borrow_mut().insert(name, value.clone());
+        Ok(value)
+    }
+
+    pub fn method(&self, model: &str, name: &str) -> Option<&'static Method> {
+        self.methods
+            .binary_search_by(|m| (m.model, m.name).cmp(&(model, name)))
+            .ok()
+            .map(|i| &self.methods[i])
+    }
+}
+
+/// The arguments of one call.
+#[derive(Debug, Clone, Default)]
+pub struct Args {
+    pub pos: Vec<Value>,
+    pub kw: Vec<(Rc<str>, Value)>,
+}
+
+impl Args {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn pos(mut self, value: Value) -> Self {
+        self.pos.push(value);
+        self
+    }
+
+    #[must_use]
+    pub fn kw(mut self, name: &str, value: Value) -> Self {
+        self.kw.push((name.into(), value));
+        self
+    }
+
+    /// `*value`.
+    pub fn star(mut self, value: &Value) -> R<Self> {
+        self.pos.extend(crate::iter(value)?.collect()?);
+        Ok(self)
+    }
+
+    /// `**value`.
+    pub fn star_kw(mut self, value: &Value) -> R<Self> {
+        if !matches!(value, Value::Dict(_) | Value::FrozenDict(_)) {
+            return Err(Exc::type_error("argument after ** must be a mapping"));
+        }
+        value.with_dict(|d| {
+            for (key, value) in &d.map {
+                let Value::Str(name) = &key.0 else {
+                    return Err(Exc::type_error("keywords must be strings"));
+                };
+                if self.kw.iter().any(|(k, _)| k == name) {
+                    return Err(Exc::type_error(format!(
+                        "got multiple values for keyword argument '{name}'"
+                    )));
+                }
+                self.kw.push((Rc::clone(name), value.clone()));
+            }
+            Ok(())
+        })?;
+        Ok(self)
+    }
+}
+
+/// Binds the arguments of a call to parameters, in declaration order.
+pub struct Params {
+    name: &'static str,
+    pos: std::vec::IntoIter<Value>,
+    kw: Vec<(Rc<str>, Value)>,
+    /// A keyword the call gives twice.
+    twice: Option<Rc<str>>,
+}
+
+impl Params {
+    pub fn new(name: &'static str, args: Args) -> Self {
+        let twice = args.kw.iter().enumerate().find_map(|(i, (k, _))| {
+            let again = args.kw[..i].iter().any(|(other, _)| other == k);
+            again.then(|| Rc::clone(k))
+        });
+        Self {
+            name,
+            twice,
+            pos: args.pos.into_iter(),
+            kw: args.kw,
+        }
+    }
+
+    fn keyword(&mut self, name: &str) -> Option<Value> {
+        let at = self.kw.iter().position(|(k, _)| &**k == name)?;
+        Some(self.kw.remove(at).1)
+    }
+
+    fn given_once(&self) -> R<()> {
+        match &self.twice {
+            Some(name) => Err(Exc::type_error(format!(
+                "{}() got multiple values for keyword argument '{name}'",
+                self.name
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    /// The next positional argument, for a parameter that has no keyword.
+    pub fn positional_only(&mut self) -> Option<Value> {
+        self.pos.next()
+    }
+
+    /// The next positional or keyword parameter, when the call gives it.
+    pub fn optional(&mut self, name: &str) -> R<Option<Value>> {
+        self.given_once()?;
+        match (self.pos.next(), self.keyword(name)) {
+            (Some(_), Some(_)) => Err(Exc::type_error(format!(
+                "{}() got multiple values for argument '{name}'",
+                self.name
+            ))),
+            (value, keyword) => Ok(value.or(keyword)),
+        }
+    }
+
+    pub fn required(&mut self, name: &str) -> R {
+        self.optional(name)?
+            .ok_or_else(|| Exc::type_error(format!("{}() missing argument: '{name}'", self.name)))
+    }
+
+    /// A keyword-only parameter, when the call gives it.
+    pub fn keyword_only(&mut self, name: &str) -> Option<Value> {
+        self.keyword(name)
+    }
+
+    /// `*args`: the positional arguments left.
+    pub fn varargs(&mut self) -> Value {
+        Value::tuple(self.pos.by_ref().collect())
+    }
+
+    /// `**kwargs`: the keyword arguments left.
+    pub fn kwargs(&mut self) -> R {
+        self.given_once()?;
+        let mut dict = Dict::default();
+        for (name, value) in self.kw.drain(..) {
+            dict.insert(Value::Str(name), value)?;
+        }
+        Ok(Value::dict(dict))
+    }
+
+    /// Refuse arguments no parameter took.
+    pub fn finish(mut self) -> R<()> {
+        self.given_once()?;
+        if self.pos.next().is_some() {
+            return Err(Exc::type_error(format!(
+                "{}() takes fewer positional arguments",
+                self.name
+            )));
+        }
+        if let Some((name, _)) = self.kw.first() {
+            return Err(Exc::type_error(format!(
+                "{}() got an unexpected keyword argument '{name}'",
+                self.name
+            )));
+        }
+        Ok(())
+    }
+}
+
+type Body = dyn Fn(&Ctx, Args) -> R;
+
+/// A function value: a nested `def`, a lambda or a bound method.
+#[derive(Clone)]
+pub struct Func {
+    pub name: Rc<str>,
+    pub f: Rc<Body>,
+}
+
+pub fn func(name: &str, f: impl Fn(&Ctx, Args) -> R + 'static) -> Value {
+    Value::Func(Func {
+        name: name.into(),
+        f: Rc::new(f),
+    })
+}
+
+/// A local variable that a nested function shares.
+#[derive(Clone)]
+pub struct Cell(Rc<RefCell<Value>>);
+
+impl Cell {
+    pub fn new(value: Value) -> Self {
+        Self(Rc::new(RefCell::new(value)))
+    }
+
+    pub fn get(&self, name: &str) -> R {
+        load(&self.0.borrow(), name)
+    }
+
+    pub fn set(&self, value: Value) {
+        *self.0.borrow_mut() = value;
+    }
+}
+
+pub fn unbound() -> Cell {
+    Cell::new(Value::Unbound)
+}
+
+/// Read a local.
+pub fn load(value: &Value, name: &str) -> R {
+    match value {
+        Value::Unbound => Err(Exc::new(
+            "UnboundLocalError",
+            format!(
+                "cannot access local variable '{name}' where it is not associated with a value"
+            ),
+        )),
+        value => Ok(value.clone()),
+    }
+}
+
+/// `f(...)` for any callable value.
+pub fn call(ctx: &Ctx, f: &Value, args: Args) -> R {
+    match f {
+        Value::Func(f) => (f.f)(ctx, args),
+        Value::Builtin(name) => crate::builtins::call(ctx, name, args),
+        other => Err(Exc::type_error(format!(
+            "'{}' object is not callable",
+            other.type_name()
+        ))),
+    }
+}
+
+/// How the statements of a `try` were left.
+#[derive(Debug)]
+pub enum Flow {
+    /// At their end.
+    Next,
+    Break,
+    Continue,
+    Return(Value),
+}
+
+/// `raise kind(...)`: the message is the first argument.
+pub fn exception(kind: &str, args: &Args) -> Exc {
+    Exc::new(
+        kind,
+        args.pos
+            .first()
+            .map_or_else(String::new, crate::format::str),
+    )
+}
+
+/// The body of a function the compiler could not lower.
+pub fn not_lowered(what: &str) -> R {
+    Err(Exc::not_lowered(what))
+}

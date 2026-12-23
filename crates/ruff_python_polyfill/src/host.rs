@@ -1,0 +1,125 @@
+//! Where data comes from.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+use crate::call::{Args, Ctx};
+use crate::date::Date;
+use crate::value::{Env, Exc, R, Records, Value};
+
+/// What the runtime must know of a field before it reads one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldType {
+    /// A relation to the named model, to one record or many.
+    Relation(String),
+    Int,
+    Float,
+    /// Anything whose empty value is `False`.
+    Scalar,
+}
+
+/// The data and the parts of the framework a program needs from outside.
+pub trait Host {
+    fn field_type(&self, model: &str, name: &str) -> Option<FieldType>;
+
+    /// `Model._fields[name].attr` (`type`, `comodel_name`, ...).
+    fn field_attr(&self, model: &str, name: &str, attr: &str) -> R {
+        Err(Exc::not_lowered(format!("{model}.{name}'s field.{attr}")))
+    }
+
+    /// `Model._fields[name].method(...)`.
+    fn field_call(&self, _ctx: &Ctx, model: &str, name: &str, method: &str, _args: Args) -> R {
+        Err(Exc::not_lowered(format!(
+            "{model}.{name}'s field.{method}()"
+        )))
+    }
+
+    /// A field of one record.
+    fn field(&self, ctx: &Ctx, record: &Records, name: &str) -> R;
+
+    /// Write a field of one record.
+    fn set_field(&self, _ctx: &Ctx, record: &Records, name: &str, _value: Value) -> R<()> {
+        Err(Exc::not_lowered(format!("writing {}.{name}", record.model)))
+    }
+
+    /// `env.name` (`company`, `user`, ...).
+    fn env_attr(&self, _env: &Env, name: &str) -> R {
+        Err(Exc::not_lowered(format!("env.{name}")))
+    }
+
+    /// The current day: of the clock, or for an environment as its user's time
+    /// zone has it.
+    fn today(&self, _env: Option<&Env>) -> R<Date> {
+        Err(Exc::not_lowered("the current day"))
+    }
+
+    /// A method neither compiled nor a recordset primitive.
+    fn call(&self, _ctx: &Ctx, records: &Records, name: &str, _args: Args) -> R {
+        Err(Exc::not_lowered(format!("{}.{name}()", records.model)))
+    }
+}
+
+/// Records held in memory.
+#[derive(Debug, Default)]
+pub struct MemoryHost {
+    pub types: BTreeMap<(String, String), FieldType>,
+    pub rows: RefCell<BTreeMap<(String, i64), BTreeMap<String, Value>>>,
+    pub env: BTreeMap<String, Value>,
+    pub today: Option<Date>,
+}
+
+impl MemoryHost {
+    pub fn define(&mut self, model: &str, field: &str, kind: FieldType) {
+        self.types.insert((model.into(), field.into()), kind);
+    }
+
+    pub fn put(&self, model: &str, id: i64, field: &str, value: Value) {
+        self.rows
+            .borrow_mut()
+            .entry((model.into(), id))
+            .or_default()
+            .insert(field.into(), value);
+    }
+}
+
+impl Host for MemoryHost {
+    fn field_type(&self, model: &str, name: &str) -> Option<FieldType> {
+        self.types.get(&(model.into(), name.into())).cloned()
+    }
+
+    fn field(&self, _ctx: &Ctx, record: &Records, name: &str) -> R {
+        let id = record.ids.first().copied().unwrap_or(0);
+        self.rows
+            .borrow()
+            .get(&(record.model.to_string(), id))
+            .and_then(|row| row.get(name))
+            .cloned()
+            .map(|v| match v {
+                // A relation is read in the environment of its record.
+                Value::Records(r) => {
+                    Value::records(&r.model, r.ids.to_vec(), std::rc::Rc::clone(&record.env))
+                }
+                v => v,
+            })
+            .ok_or_else(|| Exc::not_lowered(format!("{}({id}).{name} is not loaded", record.model)))
+    }
+
+    fn set_field(&self, _ctx: &Ctx, record: &Records, name: &str, value: Value) -> R<()> {
+        for id in record.ids.iter() {
+            self.put(&record.model, *id, name, value.clone());
+        }
+        Ok(())
+    }
+
+    fn env_attr(&self, _env: &Env, name: &str) -> R {
+        self.env
+            .get(name)
+            .cloned()
+            .ok_or_else(|| Exc::not_lowered(format!("env.{name}")))
+    }
+
+    fn today(&self, _env: Option<&Env>) -> R<Date> {
+        self.today
+            .ok_or_else(|| Exc::not_lowered("the current day"))
+    }
+}

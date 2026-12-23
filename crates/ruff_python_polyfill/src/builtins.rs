@@ -1,0 +1,711 @@
+//! Builtin and standard-library functions and types, by qualified name.
+
+use std::cmp::Ordering;
+use std::num::IntErrorKind;
+use std::rc::Rc;
+
+use crate::call::{Args, Ctx, Params, call as call_value};
+use crate::iter::{Iter, iter};
+use crate::ops::{self, Op};
+use crate::value::{Dict, Exc, R, Set, Value};
+
+/// Every name [`call`] answers. A compiler resolves a name to one of these or
+/// reports it; there is no fallback.
+pub const NAMES: &[&str] = &[
+    "abs",
+    "all",
+    "any",
+    "bool",
+    "calendar.isleap",
+    "calendar.monthrange",
+    "calendar.weekday",
+    "collections.Counter",
+    "collections.OrderedDict",
+    "collections.defaultdict",
+    "datetime.date",
+    "datetime.date.fromisoformat",
+    "datetime.date.today",
+    // Of a time of day only the names: `isinstance(_, datetime)` is answered,
+    // and calling one is an error.
+    "datetime.datetime",
+    "datetime.datetime.combine",
+    "datetime.datetime.now",
+    "datetime.datetime.strptime",
+    "datetime.time.max",
+    "datetime.time.min",
+    "datetime.timedelta",
+    "dateutil.relativedelta.relativedelta",
+    "dict",
+    "dict.fromkeys",
+    "enumerate",
+    "float",
+    "frozenset",
+    "getattr",
+    "hasattr",
+    "int",
+    "isinstance",
+    "iter",
+    "len",
+    "list",
+    "math.ceil",
+    "math.copysign",
+    "math.floor",
+    "math.isclose",
+    "math.log10",
+    "math.log2",
+    "math.sqrt",
+    "math.trunc",
+    "max",
+    "min",
+    "next",
+    "object",
+    "odoo.Command.clear",
+    "odoo.Command.create",
+    "odoo.Command.delete",
+    "odoo.Command.link",
+    "odoo.Command.set",
+    "odoo.Command.unlink",
+    "odoo.Command.update",
+    "odoo.Model",
+    "odoo.fields.Date.context_today",
+    "odoo.fields.Date.from_string",
+    "odoo.fields.Date.to_date",
+    "odoo.fields.Date.to_string",
+    "odoo.fields.Date.today",
+    "odoo.frozendict",
+    "odoo.translate",
+    "range",
+    "repr",
+    "reversed",
+    "round",
+    "set",
+    "sorted",
+    "str",
+    "sum",
+    "tuple",
+    "zip",
+];
+
+/// Names that are a value, not a callable.
+pub const CONSTANTS: &[&str] = &["datetime.date.max", "datetime.date.min"];
+
+/// The value of one of [`CONSTANTS`].
+pub fn constant(name: &str) -> R {
+    crate::date::constant(name)
+        .map(Value::Date)
+        .ok_or_else(|| Exc::not_lowered(name))
+}
+
+fn items(value: &Value) -> R<Vec<Value>> {
+    iter(value)?.collect()
+}
+
+fn float_arg(value: &Value) -> R<f64> {
+    match value {
+        Value::Float(f) => Ok(*f),
+        Value::Int(i) => Ok(ops::float(*i)),
+        Value::Bool(b) => Ok(f64::from(u8::from(*b))),
+        other => Err(Exc::type_error(format!(
+            "must be real number, not {}",
+            other.type_name()
+        ))),
+    }
+}
+
+/// A float that is integral, as an integer.
+fn to_int(f: f64) -> R {
+    if f.is_nan() {
+        return Err(Exc::new(
+            "ValueError",
+            "cannot convert float NaN to integer",
+        ));
+    }
+    // 2**63 is exactly representable; anything below it in magnitude fits.
+    if f.abs() < 9_223_372_036_854_775_808.0 {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "in range, and the fraction is meant to go"
+        )]
+        return Ok(Value::Int(f as i64));
+    }
+    if f.is_infinite() {
+        return Err(Exc::new(
+            "OverflowError",
+            "cannot convert float infinity to integer",
+        ));
+    }
+    Err(Exc::not_lowered("an integer beyond 64 bits"))
+}
+
+/// Stable sort by `key`, in Python's `<`.
+pub(crate) fn sort(ctx: &Ctx, items: Vec<Value>, key: &Value, reverse: bool) -> R<Vec<Value>> {
+    let mut keyed = Vec::with_capacity(items.len());
+    for item in items {
+        let k = if key.is_none() {
+            item.clone()
+        } else {
+            call_value(ctx, key, Args::new().pos(item.clone()))?
+        };
+        keyed.push((k, item));
+    }
+    // Equal keys keep their order, also in reverse.
+    let before = |a: &Value, b: &Value| -> R<bool> {
+        let (a, b) = if reverse { (b, a) } else { (a, b) };
+        match ops::compare(a, b)? {
+            Some(order) => Ok(order == Ordering::Less),
+            // Where a NaN ends up is a matter of CPython's sort algorithm.
+            None => Err(Exc::not_lowered("sorting values without an order")),
+        }
+    };
+    Ok(merge_sort(keyed, &before)?
+        .into_iter()
+        .map(|(_, item)| item)
+        .collect())
+}
+
+/// A stable sort whose comparison may fail, which ends it.
+fn merge_sort(
+    mut items: Vec<(Value, Value)>,
+    before: &dyn Fn(&Value, &Value) -> R<bool>,
+) -> R<Vec<(Value, Value)>> {
+    if items.len() < 2 {
+        return Ok(items);
+    }
+    let right = merge_sort(items.split_off(items.len() / 2), before)?;
+    let left = merge_sort(items, before)?;
+    let mut out = Vec::with_capacity(left.len() + right.len());
+    let (mut left, mut right) = (left.into_iter().peekable(), right.into_iter().peekable());
+    while let (Some(a), Some(b)) = (left.peek(), right.peek()) {
+        let next = if before(&b.0, &a.0)? {
+            right.next()
+        } else {
+            left.next()
+        };
+        out.extend(next);
+    }
+    out.extend(left);
+    out.extend(right);
+    Ok(out)
+}
+
+/// `sum(items, start)`. From Python 3.12 on, a run of floats is added with
+/// Neumaier's compensation.
+fn sum(ctx: &Ctx, values: &Value, start: Value) -> R {
+    let mut it = iter(values)?;
+    let mut total = start;
+    loop {
+        let Value::Float(mut acc) = total else {
+            let Some(item) = it.next()? else {
+                return Ok(total);
+            };
+            total = ops::binary(Op::Add, &total, &item)?;
+            continue;
+        };
+        let mut c = 0.0_f64;
+        loop {
+            let settled = |acc: f64| {
+                if c != 0.0 && c.is_finite() {
+                    acc + c
+                } else {
+                    acc
+                }
+            };
+            match it.next()? {
+                Some(Value::Float(x)) if ctx.python_minor >= 12 => {
+                    let t = acc + x;
+                    if acc.abs() >= x.abs() {
+                        c += (acc - t) + x;
+                    } else {
+                        c += (x - t) + acc;
+                    }
+                    acc = t;
+                }
+                Some(Value::Float(x)) => acc += x,
+                Some(Value::Int(i)) => acc += ops::float(i),
+                Some(other) => {
+                    total = ops::binary(Op::Add, &Value::Float(settled(acc)), &other)?;
+                    break;
+                }
+                None => return Ok(Value::Float(settled(acc))),
+            }
+        }
+    }
+}
+
+fn round(value: &Value, digits: &Value) -> R {
+    match (value, digits) {
+        (Value::Int(_) | Value::Bool(_), Value::None) => {
+            ops::binary(Op::Add, value, &Value::Int(0))
+        }
+        (Value::Int(i), Value::Int(n)) if *n >= 0 => Ok(Value::Int(*i)),
+        (Value::Float(f), Value::None) => to_int(f.round_ties_even()),
+        (Value::Float(f), Value::Int(n)) if *n >= 0 => {
+            if !f.is_finite() {
+                return Ok(value.clone());
+            }
+            let n = usize::try_from(*n).unwrap_or(usize::MAX).min(400);
+            format!("{f:.n$}")
+                .parse()
+                .map(Value::Float)
+                .map_err(|_| Exc::new("ValueError", "round"))
+        }
+        _ => Err(Exc::not_lowered(format!(
+            "round({}, {})",
+            value.type_name(),
+            crate::format::repr(digits)
+        ))),
+    }
+}
+
+fn is_instance(value: &Value, class: &Value) -> R<bool> {
+    match class {
+        Value::Tuple(classes) => {
+            for class in classes.iter() {
+                if is_instance(value, class)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Value::Builtin(name) => Ok(match (*name, value) {
+            ("odoo.Model", Value::Records(_))
+            | ("int", Value::Bool(_))
+            | ("dict", Value::FrozenDict(_))
+            | ("object", _) => true,
+            ("dateutil.relativedelta.relativedelta", v) => matches!(v, Value::Delta(_)),
+            // It is kept as a plain dictionary, so the two cannot be told apart.
+            ("collections.OrderedDict", Value::Dict(_)) => {
+                return Err(Exc::not_lowered("isinstance(_, OrderedDict)"));
+            }
+            ("odoo.frozendict", v) => v.type_name() == "frozendict",
+            ("collections.defaultdict" | "collections.Counter", Value::Dict(d)) => {
+                let counter = matches!(
+                    d.borrow().factory,
+                    Some(Value::Builtin("collections.Counter"))
+                );
+                d.borrow().factory.is_some() && counter == (*name == "collections.Counter")
+            }
+            (name, v) => name == v.type_name(),
+        }),
+        other => Err(Exc::not_lowered(format!(
+            "isinstance(_, {})",
+            other.type_name()
+        ))),
+    }
+}
+
+fn dict_from(source: Option<Value>, kwargs: &Value) -> R<Dict> {
+    let mut dict = Dict::default();
+    match source {
+        None => {}
+        Some(v @ (Value::Dict(_) | Value::FrozenDict(_))) => ops::update(&mut dict, &v)?,
+        Some(pairs) => {
+            for pair in items(&pairs)? {
+                let mut pair = ops::unpack(&pair, 2)?;
+                if let (Some(k), Some(v)) = (pair.next(), pair.next()) {
+                    dict.insert(k, v)?;
+                }
+            }
+        }
+    }
+    ops::update(&mut dict, kwargs)?;
+    Ok(dict)
+}
+
+fn extreme(ctx: &Ctx, name: &'static str, args: Args) -> R {
+    let mut p = Params::new(name, args);
+    let key = p.keyword_only("key").unwrap_or(Value::None);
+    let default = p.keyword_only("default");
+    let Value::Tuple(pos) = p.varargs() else {
+        return Err(Exc::type_error(name));
+    };
+    p.finish()?;
+    let values = match &*pos {
+        [one] => items(one)?,
+        many => many.to_vec(),
+    };
+    let mut best: Option<(Value, Value)> = None;
+    for value in values {
+        let k = if key.is_none() {
+            value.clone()
+        } else {
+            call_value(ctx, &key, Args::new().pos(value.clone()))?
+        };
+        let better = match &best {
+            None => true,
+            Some((b, _)) if name == "max" => ops::lt(b, &k)?,
+            Some((b, _)) => ops::lt(&k, b)?,
+        };
+        if better {
+            best = Some((k, value));
+        }
+    }
+    best.map(|(_, v)| v)
+        .or(default)
+        .ok_or_else(|| Exc::new("ValueError", format!("{name}() iterable argument is empty")))
+}
+
+/// The digits of a number in a string, without the underscores Python allows
+/// between two of them.
+fn number_text(s: &str) -> Option<String> {
+    let bytes = s.trim().as_bytes();
+    let digit = |at: Option<usize>| {
+        at.and_then(|at| bytes.get(at))
+            .is_some_and(u8::is_ascii_digit)
+    };
+    let placed = bytes
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| **b == b'_')
+        .all(|(i, _)| digit(i.checked_sub(1)) && digit(Some(i + 1)));
+    placed.then(|| s.trim().replace('_', ""))
+}
+
+fn parse_int(s: &str) -> R {
+    let parsed = number_text(s).map(|text| text.parse());
+    match parsed {
+        Some(Ok(i)) => Ok(Value::Int(i)),
+        Some(Err(e))
+            if matches!(
+                e.kind(),
+                IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
+            ) =>
+        {
+            Err(Exc::not_lowered("an integer beyond 64 bits"))
+        }
+        _ => Err(Exc::new(
+            "ValueError",
+            format!(
+                "invalid literal for int() with base 10: {}",
+                crate::format::repr(&Value::str(s))
+            ),
+        )),
+    }
+}
+
+fn parse_float(s: &str) -> R {
+    number_text(s)
+        .and_then(|text| text.parse().ok())
+        .map(Value::Float)
+        .ok_or_else(|| {
+            Exc::new(
+                "ValueError",
+                format!(
+                    "could not convert string to float: {}",
+                    crate::format::repr(&Value::str(s))
+                ),
+            )
+        })
+}
+
+/// `name(...)`.
+pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
+    if matches!(name, "max" | "min") {
+        return extreme(ctx, name, args);
+    }
+    let mut p = Params::new(name, args);
+    let out = match name {
+        "abs" => match p.required("x")? {
+            Value::Float(f) => Value::Float(f.abs()),
+            v if ops::lt(&v, &Value::Int(0))? => ops::neg(&v)?,
+            v => ops::binary(Op::Add, &v, &Value::Int(0))?,
+        },
+        "all" | "any" => {
+            let mut it = iter(&p.required("iterable")?)?;
+            let wanted = name == "any";
+            let mut found = !wanted;
+            while let Some(v) = it.next()? {
+                if v.truthy() == wanted {
+                    found = wanted;
+                    break;
+                }
+            }
+            Value::Bool(found)
+        }
+        "bool" => Value::Bool(p.optional("x")?.is_some_and(|v| v.truthy())),
+        "dict" | "collections.OrderedDict" => {
+            let source = p.positional_only();
+            Value::dict(dict_from(source, &p.kwargs()?)?)
+        }
+        "odoo.frozendict" => {
+            let source = p.positional_only();
+            Value::FrozenDict(Rc::new(dict_from(source, &p.kwargs()?)?))
+        }
+        "collections.defaultdict" => {
+            let factory = p.positional_only();
+            let source = p.positional_only();
+            let mut dict = dict_from(source, &p.kwargs()?)?;
+            dict.factory = factory.filter(|f| !f.is_none());
+            Value::dict(dict)
+        }
+        "collections.Counter" => {
+            let mut counts = Dict {
+                factory: Some(Value::Builtin("collections.Counter")),
+                ..Dict::default()
+            };
+            match p.optional("iterable")? {
+                None => {}
+                Some(Value::Dict(_) | Value::FrozenDict(_)) => {
+                    return Err(Exc::not_lowered("Counter() of a mapping"));
+                }
+                Some(values) => {
+                    for value in items(&values)? {
+                        let count = counts.get(&value).cloned().unwrap_or(Value::Int(0));
+                        counts.insert(value, ops::binary(Op::Add, &count, &Value::Int(1))?)?;
+                    }
+                }
+            }
+            Value::dict(counts)
+        }
+        "dict.fromkeys" => {
+            let keys = p.required("iterable")?;
+            let value = p.optional("value")?.unwrap_or(Value::None);
+            let mut dict = Dict::default();
+            for key in items(&keys)? {
+                dict.insert(key, value.clone())?;
+            }
+            Value::dict(dict)
+        }
+        "enumerate" => {
+            let inner = iter(&p.required("iterable")?)?;
+            let start = match p.optional("start")? {
+                None => 0,
+                Some(Value::Int(i)) => i,
+                Some(_) => return Err(Exc::type_error("enumerate() start must be an integer")),
+            };
+            Iter::Enumerate(Box::new(inner), Some(start)).into_value()
+        }
+        "float" => match p.optional("x")? {
+            None => Value::Float(0.0),
+            Some(Value::Str(s)) => parse_float(&s)?,
+            Some(v) => Value::Float(float_arg(&v)?),
+        },
+        "getattr" => {
+            let (value, attr) = (p.required("object")?, p.required("name")?);
+            let default = p.optional("default")?;
+            match (get_named(ctx, &value, &attr), default) {
+                (Err(e), Some(default)) if &*e.kind == "AttributeError" => default,
+                (result, _) => result?,
+            }
+        }
+        "hasattr" => {
+            let (value, attr) = (p.required("object")?, p.required("name")?);
+            match get_named(ctx, &value, &attr) {
+                Err(e) if &*e.kind == "AttributeError" => Value::Bool(false),
+                result => {
+                    result?;
+                    Value::Bool(true)
+                }
+            }
+        }
+        "int" => match p.optional("x")? {
+            None => Value::Int(0),
+            Some(Value::Float(f)) => to_int(f.trunc())?,
+            Some(Value::Str(s)) => parse_int(&s)?,
+            Some(v @ (Value::Int(_) | Value::Bool(_))) => ops::binary(Op::Add, &v, &Value::Int(0))?,
+            Some(v) => {
+                return Err(Exc::type_error(format!(
+                    "int() argument must be a number, not '{}'",
+                    v.type_name()
+                )));
+            }
+        },
+        "isinstance" => {
+            let (value, class) = (p.required("obj")?, p.required("class")?);
+            Value::Bool(is_instance(&value, &class)?)
+        }
+        "iter" => iter(&p.required("iterable")?)?.into_value(),
+        "len" => Value::Int(len(&p.required("obj")?)?),
+        "list" => Value::list(
+            p.optional("iterable")?
+                .map_or_else(|| Ok(Vec::new()), |v| items(&v))?,
+        ),
+        "tuple" => Value::tuple(
+            p.optional("iterable")?
+                .map_or_else(|| Ok(Vec::new()), |v| items(&v))?,
+        ),
+        "set" => Value::set(Set::collect(
+            p.optional("iterable")?
+                .map_or_else(|| Ok(Vec::new()), |v| items(&v))?,
+        )?),
+        "frozenset" => Value::FrozenSet(Rc::new(Set::collect(
+            p.optional("iterable")?
+                .map_or_else(|| Ok(Vec::new()), |v| items(&v))?,
+        )?)),
+        "math.floor" | "math.ceil" | "math.trunc" => match p.required("x")? {
+            Value::Float(f) => to_int(match name {
+                "math.floor" => f.floor(),
+                "math.ceil" => f.ceil(),
+                _ => f.trunc(),
+            })?,
+            v => ops::binary(Op::Add, &v, &Value::Int(0))?,
+        },
+        "math.log2" | "math.log10" | "math.sqrt" => {
+            let x = float_arg(&p.required("x")?)?;
+            if x < 0.0 || (x == 0.0 && name != "math.sqrt") {
+                return Err(Exc::new("ValueError", "math domain error"));
+            }
+            Value::Float(match name {
+                "math.log2" => x.log2(),
+                "math.log10" => x.log10(),
+                _ => x.sqrt(),
+            })
+        }
+        "math.copysign" => {
+            let (x, y) = (float_arg(&p.required("x")?)?, float_arg(&p.required("y")?)?);
+            Value::Float(x.copysign(y))
+        }
+        "math.isclose" => {
+            let (a, b) = (float_arg(&p.required("a")?)?, float_arg(&p.required("b")?)?);
+            let rel = p
+                .keyword_only("rel_tol")
+                .map_or(Ok(1e-9), |v| float_arg(&v))?;
+            let abs = p
+                .keyword_only("abs_tol")
+                .map_or(Ok(0.0), |v| float_arg(&v))?;
+            #[expect(
+                clippy::float_cmp,
+                reason = "math.isclose begins with an exact comparison"
+            )]
+            let same = a == b;
+            let diff = (b - a).abs();
+            Value::Bool(
+                same || (diff.is_finite()
+                    && (diff <= (rel * b).abs() || diff <= (rel * a).abs() || diff <= abs)),
+            )
+        }
+        "next" => {
+            let it = p.required("iterator")?;
+            let default = p.optional("default")?;
+            let Value::Iter(it) = &it else {
+                return Err(Exc::type_error(format!(
+                    "'{}' object is not an iterator",
+                    it.type_name()
+                )));
+            };
+            let item = it.borrow_mut().next()?;
+            item.or(default)
+                .ok_or_else(|| Exc::new("StopIteration", ""))?
+        }
+        "odoo.Command.create" => command(0, Value::Int(0), p.required("values")?),
+        "odoo.Command.update" => command(1, p.required("id")?, p.required("values")?),
+        "odoo.Command.delete" => command(2, p.required("id")?, Value::Int(0)),
+        "odoo.Command.unlink" => command(3, p.required("id")?, Value::Int(0)),
+        "odoo.Command.link" => command(4, p.required("id")?, Value::Int(0)),
+        "odoo.Command.clear" => command(5, Value::Int(0), Value::Int(0)),
+        "odoo.Command.set" => command(6, Value::Int(0), p.required("ids")?),
+        "odoo.translate" => {
+            let Value::Str(source) = p.required("source")? else {
+                return Err(Exc::type_error("the source term must be a string"));
+            };
+            let (pos, kw) = (p.varargs(), p.kwargs()?);
+            if kw.truthy() {
+                crate::format::percent(&source, &kw)?
+            } else if pos.truthy() {
+                crate::format::percent(&source, &pos)?
+            } else {
+                Value::Str(source)
+            }
+        }
+        "range" => {
+            let a = p.required("start")?;
+            let (b, step) = (p.optional("stop")?, p.optional("step")?);
+            let (Value::Int(a), None | Some(Value::Int(_)), None | Some(Value::Int(1))) =
+                (&a, &b, &step)
+            else {
+                return Err(Exc::not_lowered("range() with a step or a non-integer"));
+            };
+            let (from, to) = match b {
+                Some(Value::Int(b)) => (*a, b),
+                _ => (0, *a),
+            };
+            Value::list((from..to).map(Value::Int).collect())
+        }
+        "repr" => Value::str(crate::format::repr(&p.required("obj")?)),
+        "reversed" => crate::iter::reversed(&p.required("sequence")?)?.into_value(),
+        "round" => {
+            let value = p.required("number")?;
+            round(&value, &p.optional("ndigits")?.unwrap_or(Value::None))?
+        }
+        "sorted" => {
+            let values = items(&p.required("iterable")?)?;
+            let key = p.keyword_only("key").unwrap_or(Value::None);
+            let reverse = p.keyword_only("reverse").is_some_and(|v| v.truthy());
+            Value::list(sort(ctx, values, &key, reverse)?)
+        }
+        "str" => Value::str(
+            p.optional("object")?
+                .map_or_else(String::new, |v| crate::format::str(&v)),
+        ),
+        "sum" => {
+            let values = p.required("iterable")?;
+            sum(ctx, &values, p.optional("start")?.unwrap_or(Value::Int(0)))?
+        }
+        "zip" => {
+            let strict = p.keyword_only("strict").is_some_and(|v| v.truthy());
+            let parts = items(&p.varargs())?.iter().map(iter).collect::<R<_>>()?;
+            Iter::Zip { parts, strict }.into_value()
+        }
+        _ => crate::date::call(ctx, name, &mut p)?
+            .ok_or_else(|| Exc::not_lowered(format!("{name}()")))?,
+    };
+    p.finish()?;
+    Ok(out)
+}
+
+fn command(code: i64, id: Value, values: Value) -> Value {
+    Value::tuple(vec![Value::Int(code), id, values])
+}
+
+/// `getattr` with a name only the run knows. A method is there, but which one
+/// it is would have to be known when the program is compiled.
+fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
+    let Value::Str(name) = name else {
+        return Err(Exc::type_error("attribute name must be string"));
+    };
+    let find = |names: &[&'static str]| names.iter().copied().find(|n| *n == &**name);
+    let method = || Err(Exc::not_lowered(format!("getattr of the method {name}")));
+    match value {
+        Value::Records(r) if ctx.host.field_type(&r.model, name).is_some() => {
+            crate::recordset::field(ctx, r, name)
+        }
+        Value::Records(r) if ctx.method(&r.model, name).is_some() => method(),
+        Value::Records(r) => {
+            match find(crate::recordset::ATTRIBUTES).or_else(|| find(crate::recordset::NAMES)) {
+                Some(name) => crate::recordset::attr(ctx, r, name),
+                None => Err(ops::no_attribute(value, name)),
+            }
+        }
+        Value::Env(_) | Value::Field(_) | Value::Fields(_) | Value::Func(_) | Value::Builtin(_) => {
+            Err(Exc::not_lowered(format!(
+                "getattr({}, '{name}')",
+                value.type_name()
+            )))
+        }
+        _ => match crate::date::attr(value, name) {
+            Some(part) => Ok(part),
+            None if find(crate::methods::NAMES).is_some() => method(),
+            None => Err(ops::no_attribute(value, name)),
+        },
+    }
+}
+
+/// `len(value)`.
+pub fn len(value: &Value) -> R<i64> {
+    let n = match value {
+        Value::Str(s) => s.chars().count(),
+        Value::Tuple(t) => t.len(),
+        Value::List(l) => l.borrow().len(),
+        Value::Dict(d) | Value::View(d, _) => d.borrow().map.len(),
+        Value::FrozenDict(d) => d.map.len(),
+        Value::Set(_) | Value::FrozenSet(_) => value.with_set(|s| s.map.len()),
+        Value::Records(r) => r.ids.len(),
+        other => {
+            return Err(Exc::type_error(format!(
+                "object of type '{}' has no len()",
+                other.type_name()
+            )));
+        }
+    };
+    i64::try_from(n).map_err(|_| Exc::not_lowered("len()"))
+}

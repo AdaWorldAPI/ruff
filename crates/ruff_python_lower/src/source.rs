@@ -1,0 +1,321 @@
+//! The slice as parsed: modules, their imports and functions, and the methods
+//! of each model in override order.
+
+use std::collections::BTreeMap;
+use std::ffi::OsStr;
+use std::path::Path;
+
+use anyhow::{Context as _, Result, bail};
+use ruff_python_ast::visitor::{Visitor, walk_except_handler, walk_expr, walk_stmt};
+use ruff_python_ast::{ExceptHandler, Expr, ExprContext, ModModule, Stmt, StmtFunctionDef};
+use ruff_python_parser::parse_module;
+use ruff_source_file::LineIndex;
+use ruff_text_size::{Ranged, TextSize};
+
+use crate::config::Config;
+
+pub struct Module {
+    pub name: String,
+    pub path: String,
+    pub text: String,
+    lines: LineIndex,
+    ast: ModModule,
+    /// Local name to qualified name.
+    pub imports: BTreeMap<String, String>,
+    /// How often each module-level name is bound, wherever that happens.
+    bindings: BTreeMap<String, usize>,
+}
+
+impl Module {
+    pub fn new(name: &str, path: &str, text: String) -> Result<Self> {
+        let parsed = parse_module(&text).with_context(|| format!("{path} does not parse"))?;
+        let mut module = Self {
+            name: name.to_owned(),
+            path: path.to_owned(),
+            lines: LineIndex::from_source_text(&text),
+            text,
+            ast: parsed.into_syntax(),
+            imports: BTreeMap::new(),
+            bindings: BTreeMap::new(),
+        };
+        module.bindings = bindings(&module.ast.body);
+        let mut imports = BTreeMap::new();
+        for stmt in &module.ast.body {
+            match stmt {
+                Stmt::Import(import) => {
+                    for alias in &import.names {
+                        // `import a.b` binds `a`; `import a.b as c` binds `a.b`.
+                        let (local, qualified) = match &alias.asname {
+                            Some(asname) => (asname.as_str(), alias.name.as_str()),
+                            None => {
+                                let root = alias.name.split('.').next().unwrap_or_default();
+                                (root, root)
+                            }
+                        };
+                        imports.insert(local.to_owned(), qualified.to_owned());
+                    }
+                }
+                Stmt::ImportFrom(from) => {
+                    let base = module.import_base(
+                        from.level,
+                        from.module
+                            .as_ref()
+                            .map(ruff_python_ast::Identifier::as_str),
+                    );
+                    for alias in &from.names {
+                        let local = alias.asname.as_ref().unwrap_or(&alias.name);
+                        imports.insert(local.to_string(), format!("{base}.{}", alias.name));
+                    }
+                }
+                _ => {}
+            }
+        }
+        // A name something else binds too (a fallback for a failed import, say)
+        // has no meaning that is known here.
+        imports.retain(|name, _| module.bindings.get(name) == Some(&1));
+        module.imports = imports;
+        Ok(module)
+    }
+
+    fn import_base(&self, level: u32, module: Option<&str>) -> String {
+        if level == 0 {
+            return module.unwrap_or_default().to_owned();
+        }
+        let mut parts: Vec<&str> = self.name.split('.').collect();
+        // A package's own `__init__.py` is where its relative imports start.
+        let package = Path::new(&self.path).file_name() == Some(OsStr::new("__init__.py"));
+        let up = (level as usize).saturating_sub(usize::from(package));
+        parts.truncate(parts.len().saturating_sub(up));
+        parts.extend(module);
+        parts.join(".")
+    }
+
+    pub fn line(&self, at: TextSize) -> usize {
+        self.lines.line_index(at).get()
+    }
+
+    pub fn loc(&self, node: &impl Ranged) -> String {
+        format!("{}:{}", self.path, self.line(node.start()))
+    }
+
+    /// Whether the module binds the name, in any way.
+    pub fn binds(&self, name: &str) -> bool {
+        self.bindings.contains_key(name) || self.bindings.contains_key("*")
+    }
+
+    /// The function a module-level name ends up bound to: the last definition.
+    pub fn function(&self, name: &str) -> Option<&StmtFunctionDef> {
+        let mut defs = self.ast.body.iter().filter_map(|stmt| match stmt {
+            Stmt::FunctionDef(f) if f.name.as_str() == name => Some(f),
+            _ => None,
+        });
+        // Only when nothing else binds the name, such as `f = wrap(f)`.
+        let count = defs.clone().count();
+        defs.next_back()
+            .filter(|_| self.bindings.get(name) == Some(&count))
+    }
+
+    /// The value of a module-level constant, when its assignment is the only
+    /// thing that binds it.
+    pub fn constant(&self, name: &str) -> Option<&Expr> {
+        if self.bindings.get(name) != Some(&1) {
+            return None;
+        }
+        let is_name = |e: &Expr| matches!(e, Expr::Name(n) if n.id.as_str() == name);
+        self.ast.body.iter().find_map(|stmt| match stmt {
+            Stmt::Assign(a) => match a.targets.as_slice() {
+                [target] if is_name(target) => Some(&*a.value),
+                _ => None,
+            },
+            Stmt::AnnAssign(a) if is_name(&a.target) => a.value.as_deref(),
+            _ => None,
+        })
+    }
+}
+
+/// Counts what binds each name of a module. `from x import *` binds `*`.
+#[derive(Default)]
+struct Bindings {
+    count: BTreeMap<String, usize>,
+    /// Within a function, whose bindings are its own except for `global`.
+    nested: bool,
+}
+
+fn bindings(body: &[Stmt]) -> BTreeMap<String, usize> {
+    let mut found = Bindings::default();
+    for stmt in body {
+        found.visit_stmt(stmt);
+    }
+    found.count
+}
+
+impl Bindings {
+    fn bind(&mut self, name: &str) {
+        if !self.nested {
+            *self.count.entry(name.to_owned()).or_default() += 1;
+        }
+    }
+
+    fn within(&mut self, visit: impl FnOnce(&mut Self)) {
+        let outer = std::mem::replace(&mut self.nested, true);
+        visit(self);
+        self.nested = outer;
+    }
+}
+
+impl<'a> Visitor<'a> for Bindings {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        match stmt {
+            Stmt::FunctionDef(f) => {
+                self.bind(&f.name);
+                self.within(|v| f.body.iter().for_each(|s| v.visit_stmt(s)));
+            }
+            Stmt::ClassDef(c) => {
+                self.bind(&c.name);
+                self.within(|v| c.body.iter().for_each(|s| v.visit_stmt(s)));
+            }
+            Stmt::Global(g) => {
+                for name in &g.names {
+                    *self.count.entry(name.to_string()).or_default() += 1;
+                }
+            }
+            Stmt::Import(i) => {
+                for alias in &i.names {
+                    match &alias.asname {
+                        Some(name) => self.bind(name),
+                        // `import a.b` and `import a.c` bind the same `a`.
+                        None if !self.nested => {
+                            let root = alias.name.split('.').next().unwrap_or_default();
+                            self.count.entry(root.to_owned()).or_insert(1);
+                        }
+                        None => {}
+                    }
+                }
+            }
+            Stmt::ImportFrom(i) => {
+                for alias in &i.names {
+                    self.bind(alias.asname.as_ref().unwrap_or(&alias.name));
+                }
+            }
+            stmt => walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        match expr {
+            Expr::Name(n) if !matches!(n.ctx, ExprContext::Load) => self.bind(&n.id),
+            // Their variables are their own.
+            Expr::Lambda(_)
+            | Expr::ListComp(_)
+            | Expr::SetComp(_)
+            | Expr::DictComp(_)
+            | Expr::Generator(_) => self.within(|v| walk_expr(v, expr)),
+            expr => walk_expr(self, expr),
+        }
+    }
+
+    fn visit_except_handler(&mut self, handler: &'a ExceptHandler) {
+        let ExceptHandler::ExceptHandler(h) = handler;
+        if let Some(name) = &h.name {
+            self.bind(name);
+        }
+        walk_except_handler(self, handler);
+    }
+}
+
+/// One definition of a method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MethodId {
+    pub module: usize,
+    class: usize,
+    stmt: usize,
+}
+
+pub struct Slice {
+    pub modules: Vec<Module>,
+    /// `(model, method)` to its definitions, the overriding one last.
+    pub methods: BTreeMap<(String, String), Vec<MethodId>>,
+}
+
+/// A string literal assigned to `name` in a class body.
+fn class_string(body: &[Stmt], name: &str) -> Option<String> {
+    body.iter().find_map(|stmt| match stmt {
+        Stmt::Assign(a) => match (a.targets.as_slice(), &*a.value) {
+            ([Expr::Name(n)], Expr::StringLiteral(s)) if n.id.as_str() == name => {
+                Some(s.value.to_str().to_owned())
+            }
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+impl Slice {
+    /// Read the configured modules with `read`.
+    pub fn load(config: &Config, read: &dyn Fn(&str) -> Result<String>) -> Result<Self> {
+        let mut slice = Self {
+            modules: Vec::new(),
+            methods: BTreeMap::new(),
+        };
+        for spec in &config.slice.modules {
+            if slice.modules.iter().any(|m| m.name == spec.name) {
+                bail!("module {} is listed twice", spec.name);
+            }
+            let module = Module::new(&spec.name, &spec.path, read(&spec.path)?)?;
+            let at = slice.modules.len();
+            for (c, stmt) in module.ast.body.iter().enumerate() {
+                let Stmt::ClassDef(class) = stmt else {
+                    continue;
+                };
+                // `_name` names a model; `_inherit` alone extends one in place.
+                let Some(model) = class_string(&class.body, "_name")
+                    .or_else(|| class_string(&class.body, "_inherit"))
+                else {
+                    continue;
+                };
+                for (s, stmt) in class.body.iter().enumerate() {
+                    if let Stmt::FunctionDef(f) = stmt {
+                        let defs = slice
+                            .methods
+                            .entry((model.clone(), f.name.to_string()))
+                            .or_default();
+                        // Within one class a later definition replaces the
+                        // earlier; `super()` never reaches that one.
+                        if defs.last().is_some_and(|d| (d.module, d.class) == (at, c)) {
+                            defs.pop();
+                        }
+                        defs.push(MethodId {
+                            module: at,
+                            class: c,
+                            stmt: s,
+                        });
+                    }
+                }
+            }
+            slice.modules.push(module);
+        }
+        Ok(slice)
+    }
+
+    pub fn def(&self, id: MethodId) -> Option<&StmtFunctionDef> {
+        match self.modules[id.module].ast.body.get(id.class)? {
+            Stmt::ClassDef(class) => match class.body.get(id.stmt)? {
+                Stmt::FunctionDef(f) => Some(f),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    pub fn module(&self, name: &str) -> Option<usize> {
+        self.modules.iter().position(|m| m.name == name)
+    }
+
+    /// The models that define `method`.
+    pub fn models_with<'a>(&'a self, method: &'a str) -> impl Iterator<Item = &'a str> {
+        self.methods
+            .keys()
+            .filter(move |(_, m)| m == method)
+            .map(|(model, _)| model.as_str())
+    }
+}

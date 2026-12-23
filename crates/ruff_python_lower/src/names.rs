@@ -1,0 +1,170 @@
+//! Which names a scope binds, and which of them its nested functions read.
+
+use std::collections::BTreeSet;
+
+use ruff_python_ast::visitor::{Visitor, walk_expr, walk_pattern, walk_stmt};
+use ruff_python_ast::{Comprehension, Expr, ExprContext, Parameters, Pattern, Stmt};
+
+type Names = BTreeSet<String>;
+
+#[derive(Debug, Default)]
+pub(crate) struct Scope {
+    pub bound: Names,
+    used: Names,
+    /// Names nested functions take from outside themselves.
+    pub captured: Names,
+    nonlocal: Names,
+    /// What an assignment expression binds. In a comprehension that is a name
+    /// of the function around it.
+    named: Names,
+    pub yields: bool,
+}
+
+impl Scope {
+    pub(crate) fn function(parameters: &Parameters, body: &[Stmt]) -> Self {
+        let mut scope = Self::default();
+        scope.parameters(parameters);
+        for stmt in body {
+            scope.visit_stmt(stmt);
+        }
+        scope.settle();
+        scope
+    }
+
+    pub(crate) fn lambda(parameters: Option<&Parameters>, body: &Expr) -> Self {
+        let mut scope = Self::default();
+        if let Some(parameters) = parameters {
+            scope.parameters(parameters);
+        }
+        scope.visit_expr(body);
+        scope.settle();
+        scope
+    }
+
+    /// The scope of a comprehension: everything but its first iterable.
+    pub(crate) fn comprehension(elements: &[&Expr], generators: &[Comprehension]) -> Self {
+        let mut scope = Self::default();
+        for (i, g) in generators.iter().enumerate() {
+            if i > 0 {
+                scope.visit_expr(&g.iter);
+            }
+            scope.visit_expr(&g.target);
+            g.ifs.iter().for_each(|e| scope.visit_expr(e));
+        }
+        for e in elements {
+            scope.visit_expr(e);
+        }
+        scope
+    }
+
+    fn parameters(&mut self, parameters: &Parameters) {
+        for p in parameters {
+            self.bound.insert(p.name().to_string());
+        }
+    }
+
+    fn settle(&mut self) {
+        self.bound.append(&mut self.named);
+        for name in &self.nonlocal {
+            self.bound.remove(name);
+            self.used.insert(name.clone());
+        }
+    }
+
+    /// Names this scope takes from outside itself.
+    pub(crate) fn free(&self) -> Names {
+        self.used
+            .union(&self.captured)
+            .filter(|n| !self.bound.contains(*n))
+            .cloned()
+            .collect()
+    }
+
+    fn nested(&mut self, inner: &Self) {
+        self.captured.extend(inner.free());
+    }
+
+    fn inline(&mut self, inner: &Self) {
+        self.named.extend(inner.named.iter().cloned());
+        self.used
+            .extend(inner.used.difference(&inner.bound).cloned());
+        self.captured
+            .extend(inner.captured.difference(&inner.bound).cloned());
+    }
+}
+
+impl<'a> Visitor<'a> for Scope {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        match stmt {
+            Stmt::FunctionDef(f) => {
+                self.bound.insert(f.name.to_string());
+                for p in f.parameters.iter_non_variadic_params() {
+                    if let Some(default) = p.default() {
+                        self.visit_expr(default);
+                    }
+                }
+                self.nested(&Self::function(&f.parameters, &f.body));
+            }
+            Stmt::Nonlocal(n) => self
+                .nonlocal
+                .extend(n.names.iter().map(ToString::to_string)),
+            stmt => walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_pattern(&mut self, pattern: &'a Pattern) {
+        let name = match pattern {
+            Pattern::MatchAs(p) => p.name.as_ref(),
+            Pattern::MatchStar(p) => p.name.as_ref(),
+            Pattern::MatchMapping(p) => p.rest.as_ref(),
+            _ => None,
+        };
+        self.bound.extend(name.map(ToString::to_string));
+        walk_pattern(self, pattern);
+    }
+
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        match expr {
+            Expr::Name(n) => {
+                let names = match n.ctx {
+                    ExprContext::Load => &mut self.used,
+                    _ => &mut self.bound,
+                };
+                names.insert(n.id.to_string());
+            }
+            Expr::Named(n) => {
+                if let Expr::Name(target) = &*n.target {
+                    self.named.insert(target.id.to_string());
+                }
+                self.visit_expr(&n.value);
+            }
+            Expr::Lambda(l) => {
+                let inner = Self::lambda(l.parameters.as_deref(), &l.body);
+                self.nested(&inner);
+            }
+            Expr::ListComp(c) => self.comp(&[&c.elt], &c.generators),
+            Expr::SetComp(c) => self.comp(&[&c.elt], &c.generators),
+            Expr::Generator(c) => self.comp(&[&c.elt], &c.generators),
+            Expr::DictComp(c) => {
+                let mut elements: Vec<&Expr> = c.key.as_deref().into_iter().collect();
+                elements.push(&c.value);
+                self.comp(&elements, &c.generators);
+            }
+            Expr::Yield(_) | Expr::YieldFrom(_) => {
+                self.yields = true;
+                walk_expr(self, expr);
+            }
+            expr => walk_expr(self, expr),
+        }
+    }
+}
+
+impl Scope {
+    fn comp(&mut self, elements: &[&Expr], generators: &[Comprehension]) {
+        if let Some(first) = generators.first() {
+            self.visit_expr(&first.iter);
+        }
+        let inner = Self::comprehension(elements, generators);
+        self.inline(&inner);
+    }
+}

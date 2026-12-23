@@ -3625,6 +3625,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ruff_python_lower"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ruff_codegraph",
+ "ruff_python_ast",
+ "ruff_python_parser",
+ "ruff_python_polyfill",
+ "ruff_source_file",
+ "ruff_text_size",
+ "serde",
+ "serde_json",
+ "toml 1.1.8+spec-1.1.0",
+]
+
+[[package]]
 name = "ruff_python_parser"
 version = "0.0.23"
 dependencies = [
@@ -3653,6 +3669,13 @@ dependencies = [
  "unicode-ident",
  "unicode-normalization",
  "walkdir",
+]
+
+[[package]]
+name = "ruff_python_polyfill"
+version = "0.1.0"
+dependencies = [
+ "indexmap",
 ]
 
 [[package]]
