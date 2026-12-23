@@ -345,6 +345,17 @@ def case_getattr():
     return [getattr(day, 'year'), getattr(day, 'nope', 'none'), hasattr(day, 'month'), hasattr(1, 'nope')]
 
 
+def grouped(items, key=lambda item, by=1: item * by):
+    groups = defaultdict(list)
+    for item in items:
+        groups[key(item)].append(item)
+    return groups.items()
+
+
+def case_a_lambda_is_a_default():
+    return [list(grouped([1, 2, 1])), list(grouped([1, 2, 3], lambda n: n % 2)), list(grouped([1, 2], key=str))]
+
+
 def case_not_lowered_is_a_name_bound_twice():
     return TWICE
 
