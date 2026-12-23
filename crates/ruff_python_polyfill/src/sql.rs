@@ -125,11 +125,16 @@ impl Sql {
         })
     }
 
-    pub fn attr(&self, name: &str) -> Option<Value> {
+    /// An attribute that is not a method.
+    pub(crate) fn attr(&self, name: &str) -> R {
         match name {
-            "code" => Some(Value::str(self.code.as_str())),
-            "params" => Some(Value::list(self.params.clone())),
-            _ => None,
+            "code" => Ok(Value::str(self.code.as_str())),
+            "params" => Ok(Value::list(self.params.clone())),
+            "to_flush" => Err(Exc::not_lowered("SQL.to_flush")),
+            _ => Err(Exc::new(
+                "AttributeError",
+                format!("'SQL' object has no attribute '{name}'"),
+            )),
         }
     }
 
@@ -181,8 +186,11 @@ pub(crate) fn call(name: &str, p: &mut Params) -> R<Option<Value>> {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use super::call;
-    use crate::call::{Args, Params};
+    use crate::MemoryHost;
+    use crate::call::{Args, Ctx, Params};
     use crate::value::{R, Value};
 
     fn sql(args: Args) -> R {
@@ -229,6 +237,28 @@ mod tests {
         );
         assert_eq!(or.join(Vec::new()).repr(), "SQL('')");
         assert_eq!(repr(&name(&["account_move"])), r#"SQL('"account_move"')"#);
+    }
+
+    #[test]
+    fn it_is_known_by_its_class_and_attributes() {
+        let ctx = Ctx::new(Rc::new(MemoryHost::default()), &[], 12);
+        let query = sql(Args::new().pos(Value::str("%s")).pos(Value::Int(1))).unwrap();
+        let run = |name, second: Value| {
+            crate::builtins::call(&ctx, name, Args::new().pos(query.clone()).pos(second))
+        };
+        let yes = |value: R| value.unwrap().truthy();
+        assert!(yes(run("isinstance", Value::Builtin("odoo.SQL"))));
+        assert!(!yes(run("isinstance", Value::Builtin("str"))));
+        assert!(yes(run("hasattr", Value::str("params"))));
+        assert!(!yes(run("hasattr", Value::str("parameters"))));
+        assert_eq!(repr(&run("getattr", Value::str("code")).unwrap()), "'%s'");
+        // What is there but not kept must not look absent.
+        for (name, attribute) in [("hasattr", "to_flush"), ("getattr", "join")] {
+            let error = run(name, Value::str(attribute)).unwrap_err();
+            assert_eq!(&*error.kind, "NotLoweredError");
+        }
+        let error = crate::ops::attr(&ctx, &query, "to_flush").unwrap_err();
+        assert_eq!(&*error.kind, "NotLoweredError");
     }
 
     #[test]

@@ -275,6 +275,7 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
             | ("dict", Value::FrozenDict(_))
             | ("object", _) => true,
             ("dateutil.relativedelta.relativedelta", v) => matches!(v, Value::Delta(_)),
+            ("odoo.SQL", v) => matches!(v, Value::Sql(_)),
             // It is kept as a plain dictionary, so the two cannot be told apart.
             ("collections.OrderedDict", Value::Dict(_)) => {
                 return Err(Exc::not_lowered("isinstance(_, OrderedDict)"));
@@ -685,6 +686,8 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
                 value.type_name()
             )))
         }
+        Value::Sql(_) if &**name == "join" => method(),
+        Value::Sql(sql) => sql.attr(name),
         _ => match crate::date::attr(value, name) {
             Some(part) => Ok(part),
             None if find(crate::methods::NAMES).is_some() => method(),
