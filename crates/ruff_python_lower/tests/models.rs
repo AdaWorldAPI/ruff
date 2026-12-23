@@ -257,6 +257,26 @@ fn a_package_imports_from_itself() {
 }
 
 #[test]
+fn only_imports_of_one_package_may_bind_a_name_twice() {
+    let slag = |text: &str| {
+        let read = |p: &str| {
+            let rest = "def f():\n    return math.sqrt(4.0)\n";
+            Ok(if p == "base.py" {
+                format!("{text}{rest}")
+            } else {
+                String::new()
+            })
+        };
+        let config = config(&["base.f"], "");
+        let compiled = compile(&config, &read).unwrap();
+        report::report(&config, &compiled).not_lowered
+    };
+    assert_eq!(slag("import math\nimport math\n"), 0);
+    assert_eq!(slag("math = 1\nimport math\n"), 1);
+    assert_eq!(slag("import math\nmath = 1\n"), 1);
+}
+
+#[test]
 fn async_functions_are_refused() {
     let config = config(&["base.f"], "");
     let read = |p: &str| {

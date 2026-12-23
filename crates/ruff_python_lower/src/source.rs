@@ -1,7 +1,7 @@
 //! The slice as parsed: modules, their imports and functions, and the methods
 //! of each model in override order.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::Path;
 
@@ -137,6 +137,8 @@ impl Module {
 #[derive(Default)]
 struct Bindings {
     count: BTreeMap<String, usize>,
+    /// The packages `import a.b` has bound.
+    packages: BTreeSet<String>,
     /// Within a function, whose bindings are its own except for `global`.
     nested: bool,
 }
@@ -184,11 +186,12 @@ impl<'a> Visitor<'a> for Bindings {
                     match &alias.asname {
                         Some(name) => self.bind(name),
                         // `import a.b` and `import a.c` bind the same `a`.
-                        None if !self.nested => {
+                        None => {
                             let root = alias.name.split('.').next().unwrap_or_default();
-                            self.count.entry(root.to_owned()).or_insert(1);
+                            if !self.nested && self.packages.insert(root.to_owned()) {
+                                self.bind(root);
+                            }
                         }
-                        None => {}
                     }
                 }
             }
