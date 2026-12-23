@@ -76,12 +76,8 @@ pub(crate) fn contains(ctx: &Ctx, r: &Records, item: &Value) -> R<bool> {
     match item {
         Value::Records(one) => {
             same_model(r, one)?;
-            match &*one.ids {
-                [id] => Ok(r.ids.contains(id)),
-                _ => Err(Exc::type_error(
-                    "unsupported operand types in: a set of records in a recordset",
-                )),
-            }
+            // One record can be in it; none or several never are.
+            Ok(matches!(&*one.ids, [id] if r.ids.contains(id)))
         }
         Value::Str(name) => Ok(ctx.host.field_type(&r.model, name).is_some()),
         _ => Err(Exc::type_error(
@@ -391,4 +387,27 @@ pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -
     };
     p.finish()?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::contains;
+    use crate::{Ctx, Env, MemoryHost, Value};
+
+    #[test]
+    fn only_one_record_can_be_in_a_recordset() {
+        let ctx = Ctx::new(Rc::new(MemoryHost::default()), &[], 12);
+        let records = |model, ids| Value::records(model, ids, Rc::new(Env::default()));
+        let Value::Records(all) = records("m", vec![1, 2]) else {
+            panic!("no records");
+        };
+        let has = |item| contains(&ctx, &all, &item);
+        assert!(has(records("m", vec![2])).unwrap());
+        for ids in [vec![], vec![3], vec![1, 2]] {
+            assert!(!has(records("m", ids)).unwrap());
+        }
+        assert_eq!(&*has(records("n", vec![1])).unwrap_err().kind, "TypeError");
+    }
 }
