@@ -67,6 +67,8 @@ pub const NAMES: &[&str] = &[
     "odoo.Command.unlink",
     "odoo.Command.update",
     "odoo.Model",
+    "odoo.SQL",
+    "odoo.SQL.identifier",
     "odoo.fields.Date.context_today",
     "odoo.fields.Date.from_string",
     "odoo.fields.Date.to_date",
@@ -647,6 +649,7 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             Iter::Zip { parts, strict }.into_value()
         }
         _ => crate::date::call(ctx, name, &mut p)?
+            .map_or_else(|| crate::sql::call(name, &mut p), |out| Ok(Some(out)))?
             .ok_or_else(|| Exc::not_lowered(format!("{name}()")))?,
     };
     p.finish()?;

@@ -272,6 +272,7 @@ fn only_imports_of_one_package_may_bind_a_name_twice() {
         report::report(&config, &compiled).not_lowered
     };
     assert_eq!(slag("import math\nimport math\n"), 0);
+    assert_eq!(slag("import math.a\nimport math.b\n"), 0);
     assert_eq!(slag("math = 1\nimport math\n"), 1);
     assert_eq!(slag("import math\nmath = 1\n"), 1);
 }

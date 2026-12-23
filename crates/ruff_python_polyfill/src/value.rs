@@ -8,6 +8,7 @@ use indexmap::IndexMap;
 use crate::call::Func;
 use crate::date::{Date, RelativeDelta};
 use crate::iter::{Iter, Part};
+use crate::sql::Sql;
 
 /// A raised Python exception.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +76,7 @@ pub enum Value {
     Days(i64),
     /// A `relativedelta`.
     Delta(Rc<RelativeDelta>),
+    Sql(Rc<Sql>),
     Tuple(Rc<[Value]>),
     List(Rc<RefCell<Vec<Value>>>),
     Dict(Rc<RefCell<Dict>>),
@@ -171,6 +173,7 @@ fn check_hashable(value: &Value) -> R<()> {
             format!("unhashable type: '{}'", value.type_name()),
         )),
         Value::Tuple(items) => items.iter().try_for_each(check_hashable),
+        Value::Sql(sql) => sql.params.iter().try_for_each(check_hashable),
         // `frozendict` hashes what it holds by content, lists included.
         _ => Ok(()),
     }
@@ -272,6 +275,7 @@ impl Value {
             Self::Date(_) => "datetime.date",
             Self::Days(_) => "datetime.timedelta",
             Self::Delta(_) => "relativedelta",
+            Self::Sql(_) => "SQL",
             Self::Tuple(_) => "tuple",
             Self::List(_) => "list",
             Self::Dict(_) => "dict",
@@ -298,6 +302,7 @@ impl Value {
             Self::Str(s) => !s.is_empty(),
             Self::Days(n) => *n != 0,
             Self::Delta(r) => r.truthy(),
+            Self::Sql(s) => !s.code.is_empty(),
             Self::Tuple(t) => !t.is_empty(),
             Self::List(l) => !l.borrow().is_empty(),
             Self::Dict(d) | Self::View(d, _) => !d.borrow().map.is_empty(),
@@ -338,6 +343,7 @@ impl Value {
             (Self::Date(a), Self::Date(b)) => a == b,
             (Self::Days(a), Self::Days(b)) => a == b,
             (Self::Delta(a), Self::Delta(b)) => a == b,
+            (Self::Sql(a), Self::Sql(b)) => a.code == b.code && eq_all(&a.params, &b.params),
             (Self::Tuple(a), Self::Tuple(b)) => eq_all(a, b),
             (Self::List(a), Self::List(b)) => Rc::ptr_eq(a, b) || eq_all(&a.borrow(), &b.borrow()),
             (Self::Dict(_) | Self::FrozenDict(_), Self::Dict(_) | Self::FrozenDict(_)) => {
@@ -397,7 +403,7 @@ impl Value {
 
     /// Run `f` on the dictionary of a `dict` or `frozendict`; an empty one for
     /// anything else.
-    pub(crate) fn with_dict<T>(&self, f: impl FnOnce(&Dict) -> T) -> T {
+    pub fn with_dict<T>(&self, f: impl FnOnce(&Dict) -> T) -> T {
         match self {
             Self::Dict(d) => f(&d.borrow()),
             Self::FrozenDict(d) => f(d),
