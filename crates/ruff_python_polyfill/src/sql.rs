@@ -153,14 +153,17 @@ pub(crate) fn call(name: &str, p: &mut Params) -> R<Option<Value>> {
     }
     // Which fields the caller must write out before it runs the query. The
     // host decides that by itself.
-    if p.keyword_only("to_flush").is_some_and(|v| !v.is_none()) {
-        return Err(Exc::not_lowered(format!("{name}(to_flush=...)")));
-    }
+    let refuse = |fields: Option<Value>| match fields {
+        Some(fields) if !fields.is_none() => Err(Exc::not_lowered(format!("{name}(to_flush=...)"))),
+        _ => Ok(()),
+    };
     let sql = if name == "odoo.SQL.identifier" {
-        let subname = |p: &mut Params| p.optional("subname").map(|v| v.filter(|v| !v.is_none()));
-        let names = [Some(p.required("name")?), subname(p)?];
-        Sql::identifier(&names.into_iter().flatten().collect::<Vec<_>>())?
+        let mut names = vec![p.required("name")?];
+        names.extend(p.optional("subname")?.filter(|v| !v.is_none()));
+        refuse(p.optional("to_flush")?)?;
+        Sql::identifier(&names)?
     } else {
+        refuse(p.keyword_only("to_flush"))?;
         let code = p.positional_only().unwrap_or_else(|| Value::str(""));
         let args = crate::iter(&p.varargs())?.collect()?;
         let kwargs = p.kwargs()?;
@@ -170,7 +173,7 @@ pub(crate) fn call(name: &str, p: &mut Params) -> R<Option<Value>> {
                     "SQL() takes either positional arguments, or named arguments",
                 ));
             }
-            (Value::Sql(sql), true, false) => return Ok(Some(Value::Sql(Rc::clone(sql)))),
+            (Value::Sql(sql), true, false) => (**sql).clone(),
             (Value::Sql(_), ..) => {
                 return Err(Exc::type_error(
                     "SQL() unexpected arguments when code has type SQL",
@@ -237,6 +240,16 @@ mod tests {
         );
         assert_eq!(or.join(Vec::new()).repr(), "SQL('')");
         assert_eq!(repr(&name(&["account_move"])), r#"SQL('"account_move"')"#);
+        let mut p = Params::new(
+            "identifier",
+            Args::new()
+                .pos(Value::str("t"))
+                .pos(Value::None)
+                .pos(Value::None),
+        );
+        let quoted = call("odoo.SQL.identifier", &mut p).unwrap().unwrap();
+        p.finish().unwrap();
+        assert_eq!(repr(&quoted), r#"SQL('"t"')"#);
     }
 
     #[test]
@@ -257,6 +270,18 @@ mod tests {
             let error = run(name, Value::str(attribute)).unwrap_err();
             assert_eq!(&*error.kind, "NotLoweredError");
         }
+        // Equal is not the same, and the same is equal even with a NaN in it.
+        let nan = || {
+            let args = Args::new().pos(Value::str("%s"));
+            sql(args.pos(Value::Float(f64::NAN))).unwrap()
+        };
+        let (one, copy) = (nan(), sql(Args::new().pos(query.clone())).unwrap());
+        assert!(one.py_eq(&one.clone()) && !one.py_eq(&nan()));
+        assert!(crate::ops::is(&one, &one.clone()));
+        assert!(query.py_eq(&copy) && !crate::ops::is(&query, &copy));
+        let only = Args::new().pos(Value::list(vec![query.clone()]));
+        let joined = crate::methods::call(&ctx, &one, "join", only).unwrap();
+        assert!(crate::ops::is(&query, &joined));
         let error = crate::ops::attr(&ctx, &query, "to_flush").unwrap_err();
         assert_eq!(&*error.kind, "NotLoweredError");
     }

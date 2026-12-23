@@ -320,7 +320,10 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
         },
         Value::Sql(sql) if name == "join" => {
             let args = iter(&p.required("args")?)?.collect()?;
-            Value::Sql(Rc::new(sql.join(args)))
+            match &*args {
+                [only @ Value::Sql(_)] => only.clone(),
+                _ => Value::Sql(Rc::new(sql.join(args))),
+            }
         }
         Value::Date(d) => crate::date::method(*d, name, &mut p)?.ok_or_else(missing)?,
         Value::Float(f) if name == "is_integer" => Value::Bool(f.is_finite() && f.fract() == 0.0),

@@ -343,7 +343,9 @@ impl Value {
             (Self::Date(a), Self::Date(b)) => a == b,
             (Self::Days(a), Self::Days(b)) => a == b,
             (Self::Delta(a), Self::Delta(b)) => a == b,
-            (Self::Sql(a), Self::Sql(b)) => a.code == b.code && eq_all(&a.params, &b.params),
+            (Self::Sql(a), Self::Sql(b)) => {
+                Rc::ptr_eq(a, b) || a.code == b.code && eq_all(&a.params, &b.params)
+            }
             (Self::Tuple(a), Self::Tuple(b)) => eq_all(a, b),
             (Self::List(a), Self::List(b)) => Rc::ptr_eq(a, b) || eq_all(&a.borrow(), &b.borrow()),
             (Self::Dict(_) | Self::FrozenDict(_), Self::Dict(_) | Self::FrozenDict(_)) => {
