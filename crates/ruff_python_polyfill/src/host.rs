@@ -38,7 +38,7 @@ pub trait Host {
     fn field(&self, ctx: &Ctx, record: &Records, name: &str) -> R;
 
     /// Write a field of one record.
-    fn set_field(&self, record: &Records, name: &str, _value: Value) -> R<()> {
+    fn set_field(&self, _ctx: &Ctx, record: &Records, name: &str, _value: Value) -> R<()> {
         Err(Exc::not_lowered(format!("writing {}.{name}", record.model)))
     }
 
@@ -104,7 +104,7 @@ impl Host for MemoryHost {
             .ok_or_else(|| Exc::not_lowered(format!("{}({id}).{name} is not loaded", record.model)))
     }
 
-    fn set_field(&self, record: &Records, name: &str, value: Value) -> R<()> {
+    fn set_field(&self, _ctx: &Ctx, record: &Records, name: &str, value: Value) -> R<()> {
         for id in record.ids.iter() {
             self.put(&record.model, *id, name, value.clone());
         }

@@ -693,7 +693,7 @@ pub fn setattr(ctx: &Ctx, target: &Value, name: &str, value: Value) -> R<()> {
             ids: vec![*id].into(),
             env: Rc::clone(&r.env),
         };
-        ctx.host.set_field(&one, name, value.clone())?;
+        ctx.host.set_field(ctx, &one, name, value.clone())?;
     }
     Ok(())
 }
