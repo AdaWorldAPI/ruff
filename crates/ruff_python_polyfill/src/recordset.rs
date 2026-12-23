@@ -253,6 +253,7 @@ pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -
             with_ids(r, ids)
         }
         "mapped" => match p.required("func")? {
+            Value::Str(name) if name.is_empty() => Value::Records(Rc::clone(r)),
             Value::Str(name) => path(ctx, r, &name)?,
             by if r.ids.is_empty() => {
                 match call_value(ctx, &by, Args::new().pos(Value::Records(Rc::clone(r))))? {

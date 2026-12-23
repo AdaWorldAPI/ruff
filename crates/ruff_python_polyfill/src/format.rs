@@ -93,7 +93,11 @@ pub fn repr(value: &Value) -> String {
                         .map(|(k, v)| format!("{}: {}", repr(&k.0), repr(v))),
                 )
             });
-            if matches!(value, Value::Dict(_)) {
+            if let Value::Dict(d) = value
+                && let Some(Value::Builtin("collections.Counter")) = d.borrow().factory
+            {
+                format!("Counter({{{body}}})")
+            } else if matches!(value, Value::Dict(_)) {
                 format!("{{{body}}}")
             } else {
                 format!("frozendict({{{body}}})")

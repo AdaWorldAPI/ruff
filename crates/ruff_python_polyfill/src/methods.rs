@@ -30,6 +30,7 @@ pub const NAMES: &[&str] = &[
     "lower",
     "lstrip",
     "pop",
+    "popitem",
     "remove",
     "replace",
     "reverse",
@@ -80,6 +81,12 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 removed
                     .or(default)
                     .ok_or_else(|| Exc::new("KeyError", crate::format::repr(&key)))?
+            }
+            "popitem" => {
+                let last = d.borrow_mut().map.pop();
+                let (key, value) =
+                    last.ok_or_else(|| Exc::new("KeyError", "popitem(): dictionary is empty"))?;
+                Value::tuple(vec![key.0, value])
             }
             "setdefault" => {
                 let key = Key::new(p.required("key")?)?;

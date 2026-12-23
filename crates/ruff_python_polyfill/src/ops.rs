@@ -210,6 +210,34 @@ fn as_set(value: &Value) -> R<Option<Set>> {
     }
 }
 
+fn is_counter(factory: &Value) -> bool {
+    matches!(factory, Value::Builtin("collections.Counter"))
+}
+
+/// `a - b` of two counters: the counts that stay positive.
+fn counter_sub(a: &Dict, b: &Dict) -> R<Option<Dict>> {
+    if !(a.factory.as_ref().is_some_and(is_counter) && b.factory.as_ref().is_some_and(is_counter)) {
+        return Ok(None);
+    }
+    let mut out = Dict {
+        factory: a.factory.clone(),
+        ..Dict::default()
+    };
+    let zero = Value::Int(0);
+    for (key, count) in &a.map {
+        let left = binary(Op::Sub, count, b.map.get(key).unwrap_or(&zero))?;
+        if lt(&zero, &left)? {
+            out.map.insert(key.clone(), left);
+        }
+    }
+    for (key, count) in &b.map {
+        if !a.map.contains_key(key) && lt(count, &zero)? {
+            out.map.insert(key.clone(), neg(count)?);
+        }
+    }
+    Ok(Some(out))
+}
+
 fn repeat(items: &[Value], n: usize) -> Vec<Value> {
     items
         .iter()
@@ -263,6 +291,11 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> R {
                 Value::List(l) => return Ok(Value::list(repeat(&l.borrow(), n))),
                 Value::Tuple(t) => return Ok(Value::tuple(repeat(t, n))),
                 _ => {}
+            }
+        }
+        (Op::Sub, Value::Dict(x), Value::Dict(y)) => {
+            if let Some(out) = counter_sub(&x.borrow(), &y.borrow())? {
+                return Ok(Value::dict(out));
             }
         }
         (Op::Mod, Value::Str(s), args) => return crate::format::percent(s, args),
@@ -475,6 +508,7 @@ pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
             };
             match (found, factory) {
                 (Some(v), _) => Ok(v),
+                (None, Some(factory)) if is_counter(&factory) => Ok(Value::Int(0)),
                 (None, Some(factory)) => {
                     let made = call(ctx, &factory, Args::new())?;
                     d.borrow_mut().map.insert(hashed, made.clone());
@@ -685,6 +719,27 @@ pub fn unpack(value: &Value, n: usize) -> R<std::vec::IntoIter<Value>> {
             format!("expected {n} values to unpack, got {}", items.len()),
         ))
     }
+}
+
+/// The items a tuple target with a starred part takes: `before` of them, the
+/// list of what is in between, and `after` of them.
+pub fn unpack_starred(value: &Value, before: usize, after: usize) -> R<std::vec::IntoIter<Value>> {
+    let mut items = crate::iter(value)?.collect()?;
+    if items.len() < before + after {
+        return Err(Exc::new(
+            "ValueError",
+            format!(
+                "not enough values to unpack (expected at least {}, got {})",
+                before + after,
+                items.len()
+            ),
+        ));
+    }
+    let tail = items.split_off(items.len() - after);
+    let middle = items.split_off(before);
+    items.push(Value::list(middle));
+    items.extend(tail);
+    Ok(items.into_iter())
 }
 
 /// `{**value}` into `dict`.

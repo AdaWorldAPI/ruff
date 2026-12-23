@@ -5,7 +5,7 @@ writes what they return, or the exception they raise.
 """
 import calendar
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 
 from dateutil.relativedelta import relativedelta
@@ -176,6 +176,28 @@ def case_assignment_expressions():
     adders = [lambda: last for _ in range(2)]
     last = 'now'
     return [seen, last, half, n, m, pick(3), adders[0](), date.max - date.min, (4, 5, 5).index(5), (4, 5, 5).count(5)]
+
+
+def case_starred_targets():
+    *path, name = 'a.b.c'.split('.')
+    first, *rest = (1,)
+    a, *b, c = range(5)
+    out = [path, name, first, rest, a, b, c]
+    for head, *tail in ([1, 2, 3], 'xy'):
+        out.append((head, tail))
+    d = {'a': 1, 'b': 2}
+    out.append((d.popitem(), d))
+    return out
+
+
+def case_counters():
+    a, b = Counter('aabbc'), Counter(v for v in 'abd')
+    return [dict(a - b), dict(b - a), a['nope'], len(a), bool(a - a), isinstance(a, dict), isinstance(a, defaultdict), a == Counter('cbaba')]
+
+
+def case_starred_target_too_short():
+    a, *b, c = [1]
+    return a
 
 
 def case_truth():

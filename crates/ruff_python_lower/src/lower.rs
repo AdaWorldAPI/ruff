@@ -143,6 +143,7 @@ type Emit = Box<dyn Fn(&[String]) -> String>;
 /// Builtins that read an iterable to its end, so that a generator expression
 /// may be collected first.
 const CONSUMERS: &[&str] = &[
+    "collections.Counter",
     "sum",
     "min",
     "max",
@@ -156,7 +157,7 @@ const CONSUMERS: &[&str] = &[
 ];
 
 /// Methods that do.
-const CONSUMER_METHODS: &[&str] = &["join", "extend", "update"];
+const CONSUMER_METHODS: &[&str] = &["browse", "extend", "join", "update"];
 
 /// The builtin exceptions and the class each derives from.
 const EXCEPTIONS: &[(&str, &str)] = &[
@@ -516,6 +517,9 @@ struct Body<'l, 'a> {
     path: Vec<String>,
     /// The method this is: model, name and which definition.
     owner: Option<(String, String, usize)>,
+    /// Whether the function is a context manager. The body of the `with` is
+    /// then its keyword argument `yield`, called where the function yields.
+    context_manager: bool,
     /// The name of the receiver parameter, while nothing rebinds it.
     receiver: Option<String>,
     frames: Vec<Frame>,
@@ -547,6 +551,7 @@ impl<'l, 'a> Body<'l, 'a> {
             module,
             path: vec![path.to_owned()],
             owner: None,
+            context_manager: false,
             receiver: None,
             frames: Vec::new(),
             blocks: Vec::new(),
@@ -590,6 +595,10 @@ impl<'l, 'a> Body<'l, 'a> {
                 Expr::Call(c) => self.dotted(&c.func),
                 e => self.dotted(e),
             };
+            if known.as_deref() == Some("contextlib.contextmanager") {
+                self.context_manager = true;
+                continue;
+            }
             if !known.as_deref().is_some_and(|d| TRANSPARENT.contains(&d)) {
                 return self.fail(
                     decorator,
@@ -620,7 +629,8 @@ impl<'l, 'a> Body<'l, 'a> {
         scope: &Scope,
         name: &str,
     ) -> R {
-        if scope.yields {
+        let context_manager = self.context_manager && self.frames.is_empty();
+        if scope.yields && !context_manager {
             let path = self.path.join(".");
             if !self.l.config.generators.eager.contains_key(&path) {
                 let Some(first) = body.first() else {
@@ -631,8 +641,9 @@ impl<'l, 'a> Body<'l, 'a> {
             self.l.out.eager.insert(path);
         }
         let mut code = self.enter(parameters, scope, name)?;
-        self.generator.push(scope.yields);
-        if scope.yields {
+        let yields = scope.yields && !context_manager;
+        self.generator.push(yields);
+        if yields {
             code.push_str("let mut yielded: Vec<rt::Value> = Vec::new();\n");
         }
         let blocks = std::mem::take(&mut self.blocks);
@@ -643,7 +654,7 @@ impl<'l, 'a> Body<'l, 'a> {
         self.generator.pop();
         self.frames.pop();
         code.push_str(&statements?);
-        code.push_str(if scope.yields {
+        code.push_str(if yields {
             "Ok(rt::generator(yielded))\n"
         } else {
             "Ok(rt::Value::None)\n"
@@ -655,6 +666,9 @@ impl<'l, 'a> Body<'l, 'a> {
     fn enter(&mut self, parameters: &Parameters, scope: &Scope, name: &str) -> R {
         let mut code = String::new();
         let _ = writeln!(code, "let mut p = rt::Params::new({}, args);", string(name));
+        if self.context_manager && self.frames.is_empty() {
+            code.push_str("let with_body = p.keyword_only(\"yield\").ok_or_else(|| rt::Exc::type_error(\"a context manager without the body of its with\"))?;\n");
+        }
         // Defaults are evaluated where the function is defined; only literals
         // are accepted, for which the place makes no difference.
         let mut bind = |body: &Self,
@@ -853,14 +867,21 @@ impl<'l, 'a> Body<'l, 'a> {
                     _ => return self.syntax(target, "this target"),
                 };
                 let parts = self.temp("u");
-                let mut code = format!(
-                    "let mut {parts} = rt::ops::unpack(&{value}, {})?;\n",
-                    elts.len()
-                );
+                let mut code = match elts.iter().position(Expr::is_starred_expr) {
+                    None => format!(
+                        "let mut {parts} = rt::ops::unpack(&{value}, {})?;\n",
+                        elts.len()
+                    ),
+                    Some(at) => format!(
+                        "let mut {parts} = rt::ops::unpack_starred(&{value}, {at}, {})?;\n",
+                        elts.len() - at - 1
+                    ),
+                };
                 for elt in elts {
-                    if elt.is_starred_expr() {
-                        return self.syntax(elt, "a starred target");
-                    }
+                    let elt = match elt {
+                        Expr::Starred(s) => &*s.value,
+                        elt => elt,
+                    };
                     let item = self.temp("i");
                     let _ = writeln!(
                         code,
@@ -911,6 +932,14 @@ impl<'l, 'a> Body<'l, 'a> {
             Stmt::Pass(_) | Stmt::Nonlocal(_) => String::new(),
             Stmt::Expr(e) => match &*e.value {
                 Expr::StringLiteral(_) => String::new(),
+                Expr::Yield(y) if self.generator.last() == Some(&false) => {
+                    // Only a context manager yields here. Its body must run
+                    // once, and what it yields has nowhere to go.
+                    if self.frames.len() > 1 || !self.blocks.is_empty() || y.value.is_some() {
+                        return self.syntax(stmt, "this yield of a context manager");
+                    }
+                    "rt::call::call(ctx, &with_body, rt::Args::new())?;\n".into()
+                }
                 Expr::Yield(y) => {
                     let v = y
                         .value
@@ -1502,8 +1531,13 @@ impl<'l, 'a> Body<'l, 'a> {
                 }
                 format!("rt::Value::str([{}].concat())", parts.join(", "))
             }
-            Expr::Generator(_) => {
-                return self.syntax(e, "a generator expression that may not be read to its end");
+            Expr::Generator(g) => {
+                let path = format!("{}.<genexpr>", self.path.join("."));
+                if !self.l.config.generators.eager.contains_key(&path) {
+                    return self.fail(e, Reason::Generator, path);
+                }
+                self.l.out.eager.insert(path);
+                self.collected(&g.elt, &g.generators, "rt::generator(", ")")?
             }
             other => return self.syntax(other, expr_kind(other)),
         })

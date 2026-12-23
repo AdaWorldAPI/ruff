@@ -9,6 +9,7 @@ use ruff_python_lower::{compile, emit, report};
 
 const BASE: &str = r"
 from odoo import api, models
+from contextlib import contextmanager
 from app.errors import AccessError
 
 class Shape(models.Model):
@@ -47,6 +48,17 @@ class Circle(models.Model):
 
     def unknown(self):
         return mystery(1)
+
+    @contextmanager
+    def watched(self):
+        before = self.radius
+        yield
+        self.changed = self.radius != before
+
+    @contextmanager
+    def each(self):
+        for circle in self:
+            yield
 
     def refused(self):
         try:
@@ -186,6 +198,24 @@ fn the_boundary_cuts_where_the_slice_defines_a_method() {
     assert!(slag.is_empty(), "{slag:?}");
     assert!(!code.contains("shape__area"));
     assert!(rows.contains("UNRESOLVED_CALL demo::shape::total dynamic"));
+}
+
+#[test]
+fn a_context_manager_calls_the_body_where_it_yields() {
+    let (code, _, slag) = run(&config(&["circle.watched"], ""));
+    assert!(slag.is_empty(), "{slag:?}");
+    let at = |text| {
+        code.find(text)
+            .unwrap_or_else(|| panic!("no {text} in {code}"))
+    };
+    assert!(at("l_before =") < at("&with_body") && at("&with_body") < at("\"changed\""));
+
+    // The body of a `with` runs once.
+    let (_, _, slag) = run(&config(&["circle.each"], ""));
+    assert!(
+        slag[0].contains("this yield of a context manager"),
+        "{slag:?}"
+    );
 }
 
 #[test]

@@ -18,6 +18,7 @@ pub const NAMES: &[&str] = &[
     "calendar.isleap",
     "calendar.monthrange",
     "calendar.weekday",
+    "collections.Counter",
     "collections.OrderedDict",
     "collections.defaultdict",
     "datetime.date",
@@ -249,7 +250,13 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
             | ("object", _) => true,
             ("dateutil.relativedelta.relativedelta", v) => matches!(v, Value::Delta(_)),
             ("odoo.frozendict", v) => v.type_name() == "frozendict",
-            ("collections.defaultdict", Value::Dict(d)) => d.borrow().factory.is_some(),
+            ("collections.defaultdict" | "collections.Counter", Value::Dict(d)) => {
+                let counter = matches!(
+                    d.borrow().factory,
+                    Some(Value::Builtin("collections.Counter"))
+                );
+                d.borrow().factory.is_some() && counter == (*name == "collections.Counter")
+            }
             (name, v) => name == v.type_name(),
         }),
         other => Err(Exc::not_lowered(format!(
@@ -365,6 +372,25 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let mut dict = dict_from(source, &p.kwargs()?)?;
             dict.factory = factory.filter(|f| !f.is_none());
             Value::dict(dict)
+        }
+        "collections.Counter" => {
+            let mut counts = Dict {
+                factory: Some(Value::Builtin("collections.Counter")),
+                ..Dict::default()
+            };
+            match p.optional("iterable")? {
+                None => {}
+                Some(Value::Dict(_) | Value::FrozenDict(_)) => {
+                    return Err(Exc::not_lowered("Counter() of a mapping"));
+                }
+                Some(values) => {
+                    for value in items(&values)? {
+                        let count = counts.get(&value).cloned().unwrap_or(Value::Int(0));
+                        counts.insert(value, ops::binary(Op::Add, &count, &Value::Int(1))?)?;
+                    }
+                }
+            }
+            Value::dict(counts)
         }
         "dict.fromkeys" => {
             let keys = p.required("iterable")?;
