@@ -1951,8 +1951,23 @@ impl<'l, 'a> Body<'l, 'a> {
         ) else {
             return self.fail(c, Reason::Super, format!("super().{name}"));
         };
-        if own != name || nth == 0 {
+        if own != name {
             return self.fail(c, Reason::Super, format!("super().{name}"));
+        }
+        // The earliest definition in the slice overrides the host's own, where
+        // the boundary says that it has one.
+        if nth == 0 {
+            if !self.l.config.boundary.calls.iter().any(|b| b == name) {
+                return self.fail(c, Reason::Super, format!("super().{name}"));
+            }
+            let symbol = format!("{}::host::{name}", self.l.config.namespace);
+            self.call_edge(Edge::Host, symbol, c.range());
+            let this = self.load(&c.func, &receiver)?;
+            let args = self.args(&c.arguments, false)?;
+            return Ok(format!(
+                "rt::ops::call_super(ctx, &{this}, {}, {args})?",
+                string(name)
+            ));
         }
         let unit = Unit::Method {
             model,

@@ -28,6 +28,9 @@ class Shape(models.Model):
     def area(self):
         return self.width * self.height
 
+    def unlink(self, reason):
+        return super().unlink(reason) + 1
+
     def names(self):
         def each():
             for shape in self:
@@ -91,6 +94,12 @@ fn config(roots: &[&str], extra: &str) -> Config {
     .unwrap()
 }
 
+/// What `models.generated.rs` is compiled from.
+fn running() -> Config {
+    let roots = &["shape.total", "shape.area", "shape.unlink"];
+    config(roots, "[boundary]\ncalls = ['unlink']\n")
+}
+
 /// The generated Rust, the rows of the store and the slag, as text.
 fn run(config: &Config) -> (String, BTreeSet<String>, Vec<String>) {
     let read = |p: &str| Ok(if p == "base.py" { BASE } else { EXTENSION }.to_owned());
@@ -110,8 +119,7 @@ fn run(config: &Config) -> (String, BTreeSet<String>, Vec<String>) {
 /// The generated crate, compiled and run. `LOWER_BLESS=1` rewrites it.
 #[test]
 fn the_generated_methods_run() {
-    let config = config(&["shape.total", "shape.area"], "");
-    let (code, _, _) = run(&config);
+    let (code, _, _) = run(&running());
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/models.generated.rs");
     if std::env::var_os("LOWER_BLESS").is_some() {
         std::fs::write(&path, &code).unwrap();
@@ -193,6 +201,44 @@ fn an_extension_overrides_and_super_reaches_what_it_overrides() {
         rows.contains("CALLS_RESOLVED demo::shape::area demo::base::shape::area"),
         "{rows:?}"
     );
+}
+
+/// A host whose own `unlink` counts the records.
+struct Unlinks;
+
+impl rt::Host for Unlinks {
+    fn field_type(&self, _: &str, _: &str) -> Option<rt::FieldType> {
+        None
+    }
+
+    fn field(&self, _: &rt::Ctx, _: &rt::Records, name: &str) -> rt::R {
+        Err(rt::Exc::not_lowered(name))
+    }
+
+    fn call_super(&self, _: &rt::Ctx, r: &rt::Records, name: &str, args: rt::Args) -> rt::R {
+        assert_eq!((name, args.pos.len()), ("unlink", 1));
+        Ok(rt::Value::Int(i64::try_from(r.ids.len()).unwrap()))
+    }
+}
+
+#[test]
+fn super_of_the_earliest_definition_is_the_hosts() {
+    // Without a boundary there is no host to ask.
+    let (_, _, slag) = run(&config(&["shape.unlink"], ""));
+    assert_eq!(slag.len(), 1, "{slag:?}");
+    assert!(slag[0].starts_with("super_leaves_the_slice"), "{slag:?}");
+
+    let (_, rows, slag) = run(&running());
+    assert!(slag.is_empty(), "{slag:?}");
+    assert!(
+        rows.contains("UNRESOLVED_CALL demo::shape::unlink dynamic"),
+        "{rows:?}"
+    );
+    let ctx = rt::Ctx::new(Rc::new(Unlinks), generated::METHODS, 12);
+    let two = rt::Value::records("shape", vec![1, 2], Rc::default());
+    let args = rt::Args::new().pos(rt::Value::str("why"));
+    let done = rt::ops::call_method(&ctx, &two, "unlink", args).unwrap();
+    assert!(done.py_eq(&rt::Value::Int(3)), "{done:?}");
 }
 
 #[test]

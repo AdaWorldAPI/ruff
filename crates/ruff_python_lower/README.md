@@ -17,6 +17,7 @@ One TOML file, and nothing else, names the application:
 - `[aliases]`: what a name that leaves the slice means, as a primitive of
   `ruff_python_polyfill` or as the slice module that defines it.
 - `[boundary]`: method names the host answers, also where the slice defines them.
+  `super()` in the earliest such definition asks the host for its own.
 - `[generators.eager]`: generator functions and expressions (`<path>.<genexpr>`) that may run to their end before
   their consumer starts, each with the reason why that makes no difference.
 - `[exceptions]`: the application's exception classes and what each derives

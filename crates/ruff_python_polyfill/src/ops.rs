@@ -772,6 +772,15 @@ pub fn call_method(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> 
     }
 }
 
+/// `super().name(...)` in a method of a record, where the host has the next
+/// definition.
+pub fn call_super(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
+    match value {
+        Value::Records(r) => ctx.host.call_super(ctx, r, name, args),
+        other => Err(no_attribute(other, name)),
+    }
+}
+
 /// The items a tuple target takes: exactly `n`.
 pub fn unpack(value: &Value, n: usize) -> R<std::vec::IntoIter<Value>> {
     let items = crate::iter(value)?.collect()?;

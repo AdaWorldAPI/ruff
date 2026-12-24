@@ -57,6 +57,14 @@ pub trait Host {
     fn call(&self, _ctx: &Ctx, records: &Records, name: &str, _args: Args) -> R {
         Err(Exc::not_lowered(format!("{}.{name}()", records.model)))
     }
+
+    /// `super().name(...)` in a compiled method that overrides the host's own.
+    fn call_super(&self, _ctx: &Ctx, records: &Records, name: &str, _args: Args) -> R {
+        Err(Exc::not_lowered(format!(
+            "super().{name}() of {}",
+            records.model
+        )))
+    }
 }
 
 /// Records held in memory.
