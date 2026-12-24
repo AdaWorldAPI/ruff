@@ -352,8 +352,12 @@ def grouped(items, key=lambda item, by=1: item * by):
     return groups.items()
 
 
+def chosen(key=lambda v: v):
+    return key
+
+
 def case_a_lambda_is_a_default():
-    return [list(grouped([1, 2, 1])), list(grouped([1, 2, 3], lambda n: n % 2)), list(grouped([1, 2], key=str))]
+    return [chosen() is chosen(), list(grouped([1, 2, 1])), list(grouped([1, 2, 3], lambda n: n % 2)), list(grouped([1, 2], key=str))]
 
 
 def case_not_lowered_is_a_name_bound_twice():

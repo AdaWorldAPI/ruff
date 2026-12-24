@@ -746,19 +746,27 @@ impl<'l, 'a> Body<'l, 'a> {
     }
 
     /// A literal whose value does not depend on when it is evaluated and that
-    /// nothing can change. A lambda that takes nothing from outside is one.
+    /// nothing can change. So is a lambda that takes nothing from outside, as a
+    /// default of a function that is defined once.
     fn literal(&mut self, e: &Expr) -> R {
         match e {
             Expr::Lambda(l)
-                if Scope::lambda(l.parameters.as_deref(), &l.body)
-                    .free()
-                    .is_empty() =>
+                if self.frames.is_empty()
+                    && Scope::lambda(l.parameters.as_deref(), &l.body)
+                        .free()
+                        .is_empty() =>
             {
                 // It is no part of the function whose parameter it is for.
                 let context_manager = std::mem::take(&mut self.context_manager);
+                let receiver = self.receiver.take();
                 let lambda = self.expr(e);
                 self.context_manager = context_manager;
-                lambda
+                self.receiver = receiver;
+                // Every call gets the same function.
+                Ok(format!(
+                    "{{ thread_local!(static DEFAULT: rt::Value = {}); DEFAULT.with(Clone::clone) }}",
+                    lambda?
+                ))
             }
             Expr::NoneLiteral(_)
             | Expr::BooleanLiteral(_)
