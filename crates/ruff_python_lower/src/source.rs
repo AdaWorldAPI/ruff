@@ -363,6 +363,14 @@ impl Module {
             .filter(|_| self.bindings.get(name) == Some(&count))
     }
 
+    /// The functions that something decorates when the module is imported, in
+    /// source order, each with the expressions that do.
+    pub fn decorated(&self) -> impl Iterator<Item = (&StmtFunctionDef, &[Decorator])> {
+        let functions = self.ast.body.iter().filter_map(Stmt::as_function_def_stmt);
+        let functions = functions.filter(|f| !f.decorator_list.is_empty());
+        functions.map(|f| (f, &*f.decorator_list))
+    }
+
     /// The value of a module-level constant, when its assignment is the only
     /// thing that binds it.
     pub fn constant(&self, name: &str) -> Option<&Expr> {

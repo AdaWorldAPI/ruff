@@ -28,6 +28,8 @@ pub enum Iter {
         len: usize,
     },
     Fixed(std::vec::IntoIter<Value>),
+    /// The same value without an end.
+    Repeat(Value),
     /// With the next index, unless it leaves 64 bits.
     Enumerate(Box<Iter>, Option<i64>),
     Zip {
@@ -147,6 +149,7 @@ impl Iter {
                 self.or_done(item)
             }
             Self::Fixed(items) => items.next(),
+            Self::Repeat(value) => Some(value.clone()),
             Self::Enumerate(inner, n) => match inner.next()? {
                 Some(item) => {
                     let Some(at) = *n else {
@@ -226,6 +229,9 @@ impl Iter {
     }
 
     pub fn collect(mut self) -> R<Vec<Value>> {
+        if matches!(self, Self::Repeat(_)) {
+            return Err(Exc::not_lowered("all items of what has no end"));
+        }
         let mut out = Vec::new();
         while let Some(item) = self.next()? {
             out.push(item);
@@ -249,6 +255,23 @@ impl Iter {
 /// The result of a generator function whose items were computed up front.
 pub fn generator(items: Vec<Value>) -> Value {
     Iter::Fixed(items.into_iter()).into_value()
+}
+
+/// Whether [`iter`] takes a value; `false` also where only trying would tell.
+pub(crate) fn is_iterable(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::List(_)
+            | Value::Tuple(_)
+            | Value::Dict(_)
+            | Value::View(..)
+            | Value::FrozenDict(_)
+            | Value::Set(_)
+            | Value::FrozenSet(_)
+            | Value::Str(_)
+            | Value::Records(_)
+            | Value::Iter(_)
+    )
 }
 
 /// `iter(value)`.

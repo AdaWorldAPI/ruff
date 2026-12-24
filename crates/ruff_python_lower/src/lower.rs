@@ -109,6 +109,11 @@ pub enum Unit {
         module: usize,
         name: String,
     },
+    /// What a module does when it is imported: its functions that others of the
+    /// slice decorate.
+    Import {
+        module: usize,
+    },
     /// Of a class that is no model.
     Member {
         class: String,
@@ -253,6 +258,9 @@ pub struct Lowerer<'a> {
     /// What the program reads or calls by name: a class that it reaches is
     /// compiled as far as that.
     names: BTreeSet<String>,
+    /// The names of the functions that a module decorates with functions of the
+    /// slice when it is imported.
+    imports: BTreeMap<usize, BTreeSet<String>>,
 }
 
 /// A special method, which nobody has to name.
@@ -275,7 +283,32 @@ impl<'a> Lowerer<'a> {
             queue: VecDeque::new(),
             seen: BTreeSet::new(),
             names: BTreeSet::new(),
+            imports: BTreeMap::new(),
         }
+    }
+
+    /// Which functions importing a module puts through others of the slice,
+    /// which may keep them somewhere or change what a constant holds.
+    fn imported(&mut self, module: usize) -> &BTreeSet<String> {
+        if !self.imports.contains_key(&module) {
+            let source = &self.slice.modules[module];
+            let mut out = BTreeSet::new();
+            for (function, decorators) in source.decorated() {
+                for decorator in decorators {
+                    let callee = match &decorator.expression {
+                        Expr::Call(c) => &*c.func,
+                        e => e,
+                    };
+                    let name = source.qualified(callee);
+                    let target = name.and_then(|name| self.resolve(&name));
+                    if matches!(target, Some(Target::Unit(Unit::Function { .. }))) {
+                        out.insert(function.name.to_string());
+                    }
+                }
+            }
+            self.imports.insert(module, out);
+        }
+        &self.imports[&module]
     }
 
     /// Reach a class: its special methods, and what the program names of it and
@@ -451,6 +484,9 @@ impl<'a> Lowerer<'a> {
                 )
             }
             Unit::Member { class, name } => format!("{}__{}", ident(class), ident(name)),
+            Unit::Import { module } => {
+                format!("{}__import", ident(&self.slice.modules[*module].name))
+            }
         }
     }
 
@@ -489,6 +525,14 @@ impl<'a> Lowerer<'a> {
                 let code = body.def(def, &name);
                 let calls = body.calls;
                 (*module, qualified, def.range(), (code, calls))
+            }
+            Unit::Import { module } => {
+                let source = &self.slice.modules[*module];
+                let qualified = format!("{}.<module>", source.name);
+                let mut body = Body::new(self, *module, &qualified);
+                let code = body.import_module(&name);
+                let calls = body.calls;
+                (*module, qualified, TextRange::default(), (code, calls))
             }
             Unit::Member {
                 class,
@@ -556,7 +600,7 @@ impl<'a> Lowerer<'a> {
                     why.what,
                     why.at
                 );
-                let parameters = if matches!(unit, Unit::Constant { .. }) {
+                let parameters = if matches!(unit, Unit::Constant { .. } | Unit::Import { .. }) {
                     "_ctx: &rt::Ctx"
                 } else {
                     "_ctx: &rt::Ctx, _args: rt::Args"
@@ -826,15 +870,66 @@ impl<'l, 'a> Body<'l, 'a> {
         ))
     }
 
+    /// What a module does with its functions when it is imported.
+    fn import_module(&mut self, name: &str) -> R {
+        let source = &self.l.slice.modules[self.module];
+        let wanted = self.l.imported(self.module).clone();
+        self.frames.push(Frame {
+            locals: BTreeMap::new(),
+            function: true,
+        });
+        let mut code = String::new();
+        for (function, decorators) in source.decorated() {
+            if !wanted.contains(function.name.as_str()) {
+                continue;
+            }
+            if source.function(&function.name).is_none() {
+                return self.syntax(function, "a decorated function that is bound twice");
+            }
+            // The decorators are made in order, and called in reverse.
+            let mut made = Vec::new();
+            for decorator in decorators {
+                let by = self.temp("by");
+                let _ = writeln!(code, "let {by} = {};", self.expr(&decorator.expression)?);
+                made.push(by);
+            }
+            let unit = Unit::Function {
+                module: self.module,
+                name: function.name.to_string(),
+            };
+            let (ident, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));
+            self.call_edge(Edge::Resolved, symbol, function.range());
+            self.l.enqueue(unit);
+            let qualified = format!("{}.{}", source.name, function.name);
+            let _ = writeln!(code, "let mut f = rt::func({qualified:?}, self::{ident});");
+            for by in made.iter().rev() {
+                let _ = writeln!(
+                    code,
+                    "f = rt::call::call(ctx, &{by}, rt::Args::new().pos(f))?;"
+                );
+            }
+            let _ = writeln!(code, "ctx.bind({qualified:?}, f);");
+        }
+        self.frames.pop();
+        let key = &self.path[0];
+        Ok(format!(
+            "pub fn {name}(ctx: &rt::Ctx) -> rt::R {{\nctx.import({key:?}, |ctx| {{\n{code}Ok(())\n}})?;\nOk(rt::Value::None)\n}}\n"
+        ))
+    }
+
     fn def(&mut self, def: &StmtFunctionDef, name: &str) -> R {
         if def.is_async {
             return self.syntax(def, "an async function");
         }
         let mut args = "args";
-        // How those of a class bind it is in the table of the class.
+        // How those of a class bind it is in the table of the class, and what
+        // others of the slice do with it happens at the import.
+        let imported = self.within.is_none()
+            && self.owner.is_none()
+            && self.l.imported(self.module).contains(def.name.as_str());
         let decorators = match self.within {
-            Some(_) => &[][..],
-            None => &def.decorator_list,
+            None if !imported => &def.decorator_list,
+            _ => &[][..],
         };
         for decorator in decorators {
             let known = match &decorator.expression {
@@ -1212,17 +1307,39 @@ impl<'l, 'a> Body<'l, 'a> {
                 let (name, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));
                 self.call_edge(Edge::Resolved, symbol, e.range());
                 let is_constant = matches!(unit, Unit::Constant { .. });
+                let import = self.import_first(&unit);
                 self.l.enqueue(unit);
-                Ok(if is_constant {
+                Ok(if is_constant && !import.is_empty() {
+                    format!("{{ {import} self::{name}(ctx)? }}")
+                } else if is_constant {
                     format!("self::{name}(ctx)?")
                 } else {
-                    format!(
+                    let read = format!(
                         "ctx.global({qualified:?}, |_| Ok(rt::func({qualified:?}, self::{name})))?"
-                    )
+                    );
+                    match import.as_str() {
+                        "" => read,
+                        import => format!("{{ {import} {read} }}"),
+                    }
                 })
             }
             None => self.fail(e, Reason::UnknownName, qualified),
         }
+    }
+
+    /// The import of the module that a name is read from, when that does
+    /// something.
+    fn import_first(&mut self, unit: &Unit) -> String {
+        let (Unit::Constant { module, .. } | Unit::Function { module, .. }) = unit else {
+            return String::new();
+        };
+        if self.l.imported(*module).is_empty() {
+            return String::new();
+        }
+        let import = Unit::Import { module: *module };
+        let ident = self.l.rust_ident(&import);
+        self.l.enqueue(import);
+        format!("self::{ident}(ctx)?;")
     }
 
     fn store(&mut self, target: &Expr, value: &str) -> R {
@@ -1442,16 +1559,33 @@ impl<'l, 'a> Body<'l, 'a> {
             Stmt::Try(t) => self.try_stmt(t)?,
             Stmt::With(w) if !w.is_async => self.with_stmt(&w.items, &w.body)?,
             Stmt::FunctionDef(f) => {
-                if !f.decorator_list.is_empty() || f.is_async {
-                    return self.syntax(stmt, "a decorated or async nested function");
+                if f.is_async {
+                    return self.syntax(stmt, "an async nested function");
+                }
+                // The decorators are made before the function, and called in
+                // reverse.
+                let (mut code, mut made) = (String::new(), Vec::new());
+                for decorator in &f.decorator_list {
+                    let by = self.temp("by");
+                    let _ = writeln!(code, "let {by} = {};", self.expr(&decorator.expression)?);
+                    made.push(by);
                 }
                 let scope = Scope::function(&f.parameters, &f.body);
                 self.import(&scope);
                 self.path.push(f.name.to_string());
                 let body = self.function_body(&f.parameters, &f.body, &scope, f.name.as_str());
                 self.path.pop();
-                let closure = self.closure(f.name.as_str(), &scope, body)?;
-                self.store_name(f.name.as_str(), &closure)
+                let mut closure = self.closure(f.name.as_str(), &scope, body)?;
+                for by in made.iter().rev() {
+                    closure =
+                        format!("rt::call::call(ctx, &{by}, rt::Args::new().pos({closure}))?");
+                }
+                let store = self.store_name(f.name.as_str(), &closure);
+                if made.is_empty() {
+                    store
+                } else {
+                    format!("{{\n{code}{store}}}\n")
+                }
             }
             Stmt::Raise(r) => {
                 let Some(exc) = r.exc.as_deref() else {
@@ -2466,6 +2600,14 @@ impl<'l, 'a> Body<'l, 'a> {
                     let args = self.args(&c.arguments, CONSUMERS.contains(&name))?;
                     Ok(format!("rt::builtins::call(ctx, {name:?}, {args})?"))
                 }
+                // What the import made of it.
+                Target::Unit(Unit::Function { module, name })
+                    if self.l.imported(module).contains(&name) =>
+                {
+                    let f = self.expr(&c.func)?;
+                    let args = self.args(&c.arguments, false)?;
+                    Ok(format!("rt::call::call(ctx, &{f}, {args})?"))
+                }
                 Target::Unit(unit @ Unit::Function { .. }) => {
                     let (name, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));
                     self.call_edge(Edge::Resolved, symbol, c.range());
@@ -2888,6 +3030,7 @@ pub(crate) fn symbol(slice: &Slice, ns: &str, unit: &Unit) -> String {
             format!("{ns}::{}::{name}", slice.modules[*module].name)
         }
         Unit::Member { class, name } => format!("{ns}::{class}::{name}"),
+        Unit::Import { module } => format!("{ns}::{}::<module>", slice.modules[*module].name),
     }
 }
 

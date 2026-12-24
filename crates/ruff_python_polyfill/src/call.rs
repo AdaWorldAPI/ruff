@@ -75,6 +75,22 @@ impl Ctx {
         Ok(value)
     }
 
+    /// Run what the module `name` does when it is imported, the first time. What
+    /// asks again meanwhile sees it as it is then.
+    pub fn import(&self, name: &'static str, run: impl FnOnce(&Self) -> R<()>) -> R<()> {
+        let known = self.globals.borrow().contains_key(name);
+        if known {
+            return Ok(());
+        }
+        self.bind(name, Value::None);
+        run(self)
+    }
+
+    /// Bind a module-level name.
+    pub fn bind(&self, name: &'static str, value: Value) {
+        self.globals.borrow_mut().insert(name, value);
+    }
+
     /// What a property or a class attribute of a model is compiled to.
     pub fn getter(&self, model: &str, name: &str) -> Option<&'static Method> {
         let wanted = || name.bytes().chain(GETTER.bytes());

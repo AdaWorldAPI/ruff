@@ -6,6 +6,7 @@ writes what they return, or the exception they raise.
 import binascii
 import calendar
 import enum
+import functools
 import hashlib
 import itertools
 import json
@@ -1459,6 +1460,14 @@ class Bag:
         return self
 
 
+class Pairs:
+    def keys(self):
+        return ['x', 'y']
+
+    def __getitem__(self, key):
+        return key * 2
+
+
 class Defaults:
     __unset = object()
     LIMIT = 3
@@ -1637,3 +1646,52 @@ def case_identifiers():
         [bool(ident.match(s)) for s in ('a-B', '-a', 'A$', 'a b', '9')], [s.isidentifier() for s in ('a', '_1', '1a', '', 'é', 'a-b', 'ª')], bool(re.compile('a.b', re.S | re.I).match('A\nb')), bool(re.compile('a.b').match('a\nb')),
         f"{binascii.crc32('account_move__line_ids'.encode()):08x}", f"{255:x} {-255:06x} {10:4x}|", list(itertools.starmap(max, [(1, 2), (4, 3)])),
     ]
+
+
+HANDLERS = {'plain': None}
+NAMES_SEEN = {'none'}
+
+
+def handles(*names):
+    NAMES_SEEN.update(names)
+
+    def register(function):
+        for name in names:
+            HANDLERS[name] = function
+        return function
+    return register
+
+
+def shouting(function):
+    return lambda value: function(value).upper()
+
+
+@handles('a', 'b')
+def handle_some(value):
+    return f"some {value}"
+
+
+@handles(*[name * 2 for name in sorted(NAMES_SEEN)])
+@shouting
+def handle_double(value):
+    return f"double {value}"
+
+
+def case_decorated_within():
+    kept = []
+
+    def keeps(name):
+        def keep(function):
+            kept.append([name, function(1)])
+            return lambda value: [name, function(value)]
+        return keep
+
+    @keeps('outer')
+    @keeps('inner')
+    def twice(value):
+        return value * 2
+    return [kept, twice(4), functools.reduce(lambda a, b: a - b, [10, 1, 2]), functools.reduce(max, [], 3), dict(Pairs(), z=1), 'añb'.find('b'), 'ab'.find('c')]
+
+
+def case_registered_at_import():
+    return [sorted(HANDLERS), HANDLERS['a'](1), HANDLERS['aa'](2), handle_double('x'), handle_some('y'), HANDLERS['b'] is handle_some, sorted(NAMES_SEEN), next(zip([1], itertools.repeat(None)))]

@@ -45,6 +45,7 @@ pub const NAMES: &[&str] = &[
     "filter",
     "float",
     "frozenset",
+    "functools.reduce",
     "getattr",
     "hasattr",
     "hash",
@@ -392,6 +393,7 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
             ("collections.abc.Mapping", value) => {
                 Ok(matches!(value, Value::Dict(_) | Value::FrozenDict(_)))
             }
+            ("collections.abc.Iterable", value) if crate::iter::is_iterable(value) => Ok(true),
             (name, _) if name.starts_with("collections.abc.") => {
                 Err(Exc::not_lowered(format!("isinstance(_, {name})")))
             }
@@ -452,6 +454,13 @@ fn dict_from(source: Option<Value>, kwargs: &Value) -> R<Dict> {
     match source {
         None => {}
         Some(v @ (Value::Dict(_) | Value::FrozenDict(_))) => ops::update(&mut dict, &v)?,
+        Some(mapping) if let Some(keys) = crate::class::special(&mapping, "keys", &[])? => {
+            for key in items(&keys)? {
+                let value = crate::class::special(&mapping, "__getitem__", &[&key])?;
+                let value = value.ok_or_else(|| ops::no_attribute(&mapping, "__getitem__"))?;
+                dict.insert(key, value)?;
+            }
+        }
         Some(pairs) => {
             for pair in items(&pairs)? {
                 let mut pair = ops::unpack(&pair, 2)?;
@@ -799,6 +808,20 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             p.kwargs()?;
             Value::None
         }
+        "functools.reduce" => {
+            let f = p.required("function")?;
+            let mut items = iter(&p.required("iterable")?)?;
+            let mut out = match p.optional("initial")? {
+                Some(first) => first,
+                None => items.next()?.ok_or_else(|| {
+                    Exc::type_error("reduce() of empty iterable with no initial value")
+                })?,
+            };
+            while let Some(item) = items.next()? {
+                out = call_value(ctx, &f, Args::new().pos(out).pos(item))?;
+            }
+            out
+        }
         "itertools.starmap" => {
             let f = p.required("function")?;
             let items = iter(&p.required("iterable")?)?.into_shared();
@@ -821,7 +844,8 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
         "itertools.repeat" => {
             let object = p.required("object")?;
             let Some(times) = p.optional("times")? else {
-                return Err(Exc::not_lowered("itertools.repeat() without an end"));
+                p.finish()?;
+                return Ok(Iter::Repeat(object).into_value());
             };
             let Value::Int(times) = times else {
                 return Err(Exc::type_error("repeat() times must be an integer"));
@@ -1072,6 +1096,53 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
             match find(crate::recordset::ATTRIBUTES).or_else(|| find(crate::recordset::NAMES)) {
                 Some(name) => crate::recordset::attr(ctx, r, name),
                 None => Err(ops::no_attribute(value, name)),
+            }
+        }
+        Value::Dict(_) | Value::FrozenDict(_)
+            if let Some(name) = find(&["keys", "items", "values", "get"]) =>
+        {
+            ops::attr(ctx, value, name)
+        }
+        Value::Tuple(_) | Value::List(_) | Value::Set(_) | Value::FrozenSet(_) | Value::Str(_)
+            if matches!(&**name, "keys" | "items" | "values") =>
+        {
+            Err(ops::no_attribute(value, name))
+        }
+        // Of a type only whether its values can be iterated.
+        Value::Builtin(of) if &**name == "__iter__" => {
+            let has = [
+                "str",
+                "bytes",
+                "list",
+                "tuple",
+                "dict",
+                "frozendict",
+                "set",
+                "frozenset",
+                "dict_keys",
+                "dict_values",
+                "dict_items",
+                "Model",
+                "iterator",
+                "map",
+                "filter",
+                "range",
+            ];
+            let not = [
+                "int",
+                "float",
+                "bool",
+                "NoneType",
+                "Field",
+                "function",
+                "datetime.date",
+            ];
+            match (has.contains(of), not.contains(of)) {
+                (true, _) => Ok(crate::func("__iter__", |_, args| {
+                    iter(args.pos.first().unwrap_or(&Value::None)).map(Iter::into_value)
+                })),
+                (_, true) => Err(ops::no_attribute(value, name)),
+                _ => Err(Exc::not_lowered(format!("getattr({of}, '__iter__')"))),
             }
         }
         Value::Env(_) | Value::Field(_) | Value::Fields(_) | Value::Func(_) | Value::Builtin(_) => {
