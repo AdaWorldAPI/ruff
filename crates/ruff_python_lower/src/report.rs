@@ -172,12 +172,22 @@ fn facts(config: &Config, compiled: &Compiled, callers: &Crossings<'_>) -> Vec<T
             facts.push(Triple::new(&any, Predicate::AnsweredBy, layer, known));
         }
     }
+    for (name, _, _) in by_hand(config, compiled) {
+        let name = format!("{ns}:{name}");
+        facts.push(Triple::new(
+            name,
+            Predicate::AnsweredBy,
+            "layer:hand",
+            known,
+        ));
+    }
     facts
 }
 
 /// What the host answers, declared or not. `INSTEAD`: the slice has such a
 /// method and the declared reason says why it is cut off. Otherwise the kind is
-/// the layer of the intake that defines it, or `NOT_FOUND`.
+/// the layer of the intake that defines it, or `NOT_FOUND`. `BY_HAND`: neither
+/// the slice nor the host, but the runtime, where the reason is the primitive.
 fn boundary(config: &Config, compiled: &Compiled, callers: &Crossings<'_>) -> String {
     let declares = |name: &str| {
         let mut functions = config.boundary.functions.iter();
@@ -205,7 +215,29 @@ fn boundary(config: &Config, compiled: &Compiled, callers: &Crossings<'_>) -> St
         let asked = asked.len();
         let _ = writeln!(out, "{name}\t{kind}\t{asked}\t{places}\t{reason}");
     }
+    for (name, primitive, places) in by_hand(config, compiled) {
+        let places = places.join(",");
+        let _ = writeln!(out, "{name}\tBY_HAND\t-\t{places}\t{primitive}");
+    }
     out
+}
+
+/// What the source defines and the program has from the runtime all the same,
+/// written there by hand: the name, the primitive that an alias makes of it, and
+/// where the source has it.
+fn by_hand<'a>(
+    config: &'a Config,
+    compiled: &'a Compiled,
+) -> impl Iterator<Item = (&'a String, &'a String, Vec<String>)> {
+    let used = &compiled.program.primitives;
+    config.aliases.iter().filter_map(move |(name, primitive)| {
+        let within = |used: &String| {
+            let rest = used.strip_prefix(primitive.as_str());
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        };
+        let places = compiled.slice.defined(name.rsplit('.').next()?);
+        (used.iter().any(within) && !places.is_empty()).then_some((name, primitive, places))
+    })
 }
 
 #[derive(Debug, Serialize)]

@@ -1054,6 +1054,28 @@ impl Slice {
         (layers, places)
     }
 
+    /// Where a file of the slice or of the intake defines a function or a class
+    /// of this name at its top.
+    pub fn defined(&self, name: &str) -> Vec<String> {
+        let files = self.intake.iter().map(|(_, module)| module);
+        let mut places = Vec::new();
+        for module in self.modules.iter().chain(files) {
+            for stmt in &module.ast.body {
+                let own = match stmt {
+                    Stmt::ClassDef(class) => &class.name,
+                    Stmt::FunctionDef(f) => &f.name,
+                    _ => continue,
+                };
+                if own.as_str() == name {
+                    places.push(module.loc(stmt));
+                }
+            }
+        }
+        places.sort();
+        places.dedup();
+        places
+    }
+
     fn has_function(&self, qualified: &str) -> bool {
         qualified.rsplit_once('.').is_some_and(|(module, name)| {
             let module = self.module(module);

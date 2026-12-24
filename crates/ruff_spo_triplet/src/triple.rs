@@ -701,7 +701,9 @@ pub enum Predicate {
     /// `(any.method, answered_by, "layer:<name>")` — the layer whose source
     /// defines a method that the host answers (`layer:orm`, `layer:sql`), or
     /// `(model.fn, answered_by, "layer:instead")` for one that the slice
-    /// defines itself and the host replaces. A method that no known source
+    /// defines itself and the host replaces, or `(module.name, answered_by,
+    /// "layer:hand")` for what the source defines and the compiler's own runtime
+    /// has instead, written by hand. A method that no known source
     /// defines has none of these: that is unknown, not a layer.
     AnsweredBy,
 }

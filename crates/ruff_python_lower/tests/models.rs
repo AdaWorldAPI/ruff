@@ -1188,3 +1188,36 @@ fn a_root_outside_the_slice_is_an_error() {
     let error = compile(&config, &read).err().unwrap().to_string();
     assert!(error.contains("shape.missing"), "{error}");
 }
+
+/// A runtime that has what the source defines hides a copy: the table and the
+/// facts say so.
+#[test]
+fn what_the_runtime_has_by_hand_is_in_the_ledger() {
+    let source = "from tools import SQL, Other, frozendict
+class Shape(Model):
+    _name = 'shape'
+    def total(self):
+        return [SQL('x'), frozendict()]
+";
+    let read = |p: &str| {
+        Ok(match p {
+            "sql.py" => "class SQL:\n    pass\nclass Other:\n    pass\n",
+            _ => source,
+        }
+        .to_owned())
+    };
+    let aliases = "[aliases]\n'tools.SQL' = 'odoo.SQL'\n'tools.frozendict' = 'odoo.frozendict'\n'tools.Other' = 'odoo.tools.misc.StackMap'\n";
+    let text = format!("{aliases}[boundary]\nintake = {{ sql = ['sql.py'] }}");
+    let config = config(&["shape.total"], &text);
+    let compiled = compile(&config, &read).unwrap();
+    let files = report::files(&config, &compiled);
+    // The third is used by nobody, and of the second no source is known here.
+    let ledger = &files["demo.boundary.tsv"];
+    let rows: Vec<&str> = ledger.lines().filter(|l| l.contains("BY_HAND")).collect();
+    assert_eq!(rows, ["tools.SQL\tBY_HAND\t-\tsql.py:1\todoo.SQL"]);
+    let facts = &files["demo.boundary.spo.ndjson"];
+    assert!(
+        facts.contains("demo:tools.SQL") && facts.contains("layer:hand"),
+        "{facts}"
+    );
+}
