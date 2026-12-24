@@ -20,6 +20,7 @@ ruff_python_ast = { workspace = true }
 ruff_python_parser = { workspace = true }
 ruff_python_polyfill = { path = "../ruff_python_polyfill" }
 ruff_source_file = { workspace = true }
+ruff_spo_triplet = { path = "../ruff_spo_triplet" }
 ruff_text_size = { workspace = true }
 
 anyhow = { workspace = true }

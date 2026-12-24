@@ -5,13 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use ruff_codegraph::fnv;
+use ruff_spo_triplet::{Predicate, Provenance, Triple, to_ndjson};
 use serde::Serialize;
 
 use crate::Compiled;
 use crate::config::Config;
 use crate::lower::{Edge, Reason};
 
-/// The five texts of a run, by file name.
+/// The six texts of a run, by file name.
 pub fn files(config: &Config, compiled: &Compiled) -> BTreeMap<String, String> {
     let ns = &config.namespace;
     let mut out = BTreeMap::new();
@@ -30,7 +31,13 @@ pub fn files(config: &Config, compiled: &Compiled) -> BTreeMap<String, String> {
         );
     }
     out.insert(format!("{ns}.files.tsv"), table);
-    out.insert(format!("{ns}.boundary.tsv"), boundary(config, compiled));
+    let crossings = crossings(config, compiled);
+    out.insert(
+        format!("{ns}.boundary.tsv"),
+        boundary(config, compiled, &crossings),
+    );
+    let facts = facts(config, compiled, &crossings);
+    out.insert(format!("{ns}.boundary.spo.ndjson"), to_ndjson(&facts));
     let mut report = serde_json::to_string_pretty(&report(config, compiled)).unwrap_or_default();
     report.push('\n');
     out.insert(format!("{ns}.report.json"), report);
@@ -99,24 +106,70 @@ fn store(config: &Config, compiled: &Compiled) -> (String, String) {
     (text, out)
 }
 
-/// What the host answers, declared or not. `INSTEAD`: the slice has such a
-/// method and the declared reason says why it is cut off. Otherwise the kind is
-/// the layer of the intake that defines it, or `NOT_FOUND`.
-fn boundary(config: &Config, compiled: &Compiled) -> String {
-    let mut callers: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+/// What the host answers, with the qualified names of the functions that ask.
+type Crossings<'a> = BTreeMap<&'a str, BTreeSet<&'a str>>;
+
+fn crossings<'a>(config: &'a Config, compiled: &'a Compiled) -> Crossings<'a> {
+    let mut callers = Crossings::new();
+    for name in &config.boundary.calls {
+        callers.entry(name).or_default();
+    }
     for unit in &compiled.program.units {
         for call in unit.calls.iter().filter(|c| c.edge == Edge::Host) {
             if let Some((_, name)) = call.callee.rsplit_once("::") {
-                let own = callers.entry(name).or_default();
-                own.insert(symbol(config, compiled, unit));
+                callers.entry(name).or_default().insert(&unit.qualified);
             }
         }
     }
+    callers
+}
+
+/// A method as the harvest of the source names it.
+pub(crate) fn iri(ns: &str, model: &str, name: &str) -> String {
+    format!("{ns}:{}.{name}", model.replace('.', "_"))
+}
+
+/// The same as facts of the closed vocabulary, named as the harvest of the
+/// source names them: `odoo:account_move._post`.
+fn facts(config: &Config, compiled: &Compiled, callers: &Crossings<'_>) -> Vec<Triple> {
+    let ns = &config.namespace;
+    let method = |model: &str, name: &str| iri(ns, model, name);
+    let known = Provenance::Authoritative;
+    let mut facts = Vec::new();
+    for (name, callers) in callers {
+        let any = method("any", name);
+        for caller in callers {
+            let (model, own) = caller.rsplit_once('.').unwrap_or(("", caller));
+            let caller = method(model, own);
+            facts.push(Triple::new(caller, Predicate::CrossesTo, &any, known));
+        }
+        if config.boundary.instead.contains_key(*name) {
+            for model in compiled.slice.models_with(name) {
+                let own = method(model, name);
+                facts.push(Triple::new(
+                    own,
+                    Predicate::AnsweredBy,
+                    "layer:instead",
+                    known,
+                ));
+            }
+        }
+        for layer in compiled.slice.layers(name).0 {
+            let layer = format!("layer:{layer}");
+            facts.push(Triple::new(&any, Predicate::AnsweredBy, layer, known));
+        }
+    }
+    facts
+}
+
+/// What the host answers, declared or not. `INSTEAD`: the slice has such a
+/// method and the declared reason says why it is cut off. Otherwise the kind is
+/// the layer of the intake that defines it, or `NOT_FOUND`.
+fn boundary(config: &Config, compiled: &Compiled, callers: &Crossings<'_>) -> String {
     let declared = config.boundary.calls.iter().map(String::as_str);
-    let names: BTreeSet<&str> = declared.clone().chain(callers.keys().copied()).collect();
     let mut out = String::from("#version 1\n#schema name\tkind\tcallers\tdefined\treason\n");
-    for name in names {
-        let (kind, places, reason) = match config.boundary.instead.get(name) {
+    for (name, asked) in callers {
+        let (kind, places, reason) = match config.boundary.instead.get(*name) {
             Some(reason) => ("INSTEAD".into(), compiled.slice.places(name), &**reason),
             None => {
                 let (layers, places) = compiled.slice.layers(name);
@@ -125,7 +178,7 @@ fn boundary(config: &Config, compiled: &Compiled) -> String {
                     none if none.is_empty() => "NOT_FOUND".to_owned(),
                     layers => layers.to_uppercase(),
                 };
-                let known = declared.clone().any(|own| own == name);
+                let known = declared.clone().any(|own| own == *name);
                 (kind, places, if known { "-" } else { "undeclared" })
             }
         };
@@ -133,7 +186,7 @@ fn boundary(config: &Config, compiled: &Compiled) -> String {
             none if none.is_empty() => "-".to_owned(),
             places => places,
         };
-        let asked = callers.get(name).map_or(0, BTreeSet::len);
+        let asked = asked.len();
         let _ = writeln!(out, "{name}\t{kind}\t{asked}\t{places}\t{reason}");
     }
     out

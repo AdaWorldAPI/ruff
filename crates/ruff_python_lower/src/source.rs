@@ -90,6 +90,28 @@ impl Module {
         parts.join(".")
     }
 
+    /// The methods of the models this module defines or extends: model, name and
+    /// `path:line`.
+    pub fn model_methods(&self) -> Vec<(String, String, String)> {
+        let mut out = Vec::new();
+        for stmt in &self.ast.body {
+            let Stmt::ClassDef(class) = stmt else {
+                continue;
+            };
+            let models: Vec<String> = match class_string(&class.body, "_name") {
+                Some(name) => vec![name],
+                None => inherited(&class.body).into_iter().flatten().collect(),
+            };
+            for stmt in &class.body {
+                if let Stmt::FunctionDef(f) = stmt {
+                    let one = |model: &String| (model.clone(), f.name.to_string(), self.loc(f));
+                    out.extend(models.iter().map(one));
+                }
+            }
+        }
+        out
+    }
+
     pub fn line(&self, at: TextSize) -> usize {
         self.lines.line_index(at).get()
     }

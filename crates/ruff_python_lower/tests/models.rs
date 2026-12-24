@@ -7,7 +7,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use ruff_python_lower::config::Config;
-use ruff_python_lower::{compile, emit, report};
+use ruff_python_lower::{compile, emit, overrides, report};
 use ruff_python_polyfill as rt;
 
 #[path = "data/models.generated.rs"]
@@ -546,7 +546,8 @@ fn what_the_host_answers_instead_of_the_slice_needs_a_reason() {
         p => read(p),
     };
     let compiled = compile(&config, &read).unwrap();
-    let ledger = &report::files(&config, &compiled)["demo.boundary.tsv"];
+    let files = report::files(&config, &compiled);
+    let ledger = &files["demo.boundary.tsv"];
     let rows: Vec<Vec<&str>> = ledger
         .lines()
         .skip(2)
@@ -557,6 +558,71 @@ fn what_the_host_answers_instead_of_the_slice_needs_a_reason() {
     assert_eq!(rows[0][4], "measured");
     assert_eq!(rows[1], ["elsewhere", "NOT_FOUND", "0", "-", "-"]);
     assert_eq!(rows[2], ["fetchall", "SQL", "0", "cursor.py:2", "-"]);
+
+    // `elsewhere` is answered by no known layer, and nothing claims one.
+    let facts = ruff_spo_triplet::from_ndjson(&files["demo.boundary.spo.ndjson"]).unwrap();
+    let facts: Vec<String> = facts
+        .iter()
+        .map(|t| format!("{} {} {}", t.s, t.p, t.o))
+        .collect();
+    assert_eq!(
+        facts,
+        [
+            "demo:shape.total crosses_to demo:any.area",
+            "demo:circle.area answered_by layer:instead",
+            "demo:shape.area answered_by layer:instead",
+            "demo:any.fetchall answered_by layer:sql",
+        ]
+    );
+}
+
+#[test]
+fn a_method_that_another_part_redefines_is_found_with_its_part() {
+    let read = |p: &str| {
+        Ok(match p {
+            "base.py" => BASE,
+            "ext.py" => EXTENSION,
+            "parts/time/models/a.py" => {
+                "class A:\n    _inherit = 'shape'\n    def area(self):\n        pass\n    def own(self):\n        pass\n"
+            }
+            "parts/tax/models/b.py" => {
+                "class B:\n    _inherit = ['circle', 'shape']\n    def total(self):\n        pass\n"
+            }
+            p => panic!("{p} is read"),
+        }
+        .to_owned())
+    };
+    let mut config = config(&["shape.total"], "");
+    config.slice.others = vec!["parts/*/models/*.py".into()];
+    let compiled = compile(&config, &read).unwrap();
+    let paths = [
+        "parts/time/models/a.py",
+        "parts/tax/models/b.py",
+        "parts/time/tests/c.py",
+        "parts/time/models/deep/d.py",
+        "base.py",
+    ];
+    let paths = paths.map(ToOwned::to_owned);
+    let found = overrides::find(&config, &compiled, &paths, &read).unwrap();
+    let [table, facts] = overrides::files(&config, &found);
+    assert!(
+        table
+            .1
+            .contains("shape\tarea\ttime\tparts/time/models/a.py:3\n")
+    );
+    let facts = ruff_spo_triplet::from_ndjson(&facts.1).unwrap();
+    let facts: Vec<String> = facts
+        .iter()
+        .map(|t| format!("{} {} {}", t.s, t.p, t.o))
+        .collect();
+    // `own` was not compiled, and `circle` has no compiled `total`.
+    assert_eq!(
+        facts,
+        [
+            "demo:time/shape.area virtually_overrides demo:shape.area",
+            "demo:tax/shape.total virtually_overrides demo:shape.total",
+        ]
+    );
 }
 
 #[test]

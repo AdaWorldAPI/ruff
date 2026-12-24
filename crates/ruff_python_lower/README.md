@@ -13,7 +13,9 @@ takes facts about them.
 One TOML file, and nothing else, names the application:
 
 - `[slice]`: the source files in load order (a later file's method overrides an
-  earlier one's) and the roots. What a root reaches is compiled too.
+  earlier one's) and the roots. What a root reaches is compiled too. `others`
+  are patterns of files outside the slice, as `addons/*/models/*.py`, that are
+  searched for methods redefining a compiled one.
 - `[aliases]`: what a name that leaves the slice means, as a primitive of
   `ruff_python_polyfill` or as the slice module that defines it.
 - `[boundary]`: method names the host answers, also where the slice defines them.
@@ -46,6 +48,14 @@ The checkout must be at `source_revision`.
   declared reason: that is left to melt. Otherwise the kind is the layer of the
   intake that defines it, which says what shape the answer must have, or
   `NOT_FOUND`, which says that the intake must grow.
+- `<ns>.boundary.spo.ndjson`: the same as facts of `ruff_spo_triplet`, for the
+  graph that holds the harvest: `crosses_to` for each function that asks, and
+  `answered_by` for the layer that answers.
+- `<ns>.overrides.tsv` and `<ns>.overrides.spo.ndjson`: with `others`, the
+  methods outside the slice that redefine a compiled one, each with the part of
+  the application it belongs to (what the first `*` stands for). As a fact:
+  `odoo:hr_timesheet/account_analytic_line.write virtually_overrides
+  odoo:account_analytic_line.write`.
 - `<ns>.report.json`: what was lowered, the primitives used, and the slag.
 
 The exit status is 1 when a reached function was not lowered.

@@ -42,6 +42,11 @@ pub struct Slice {
     pub modules: Vec<Module>,
     /// `model.method` or `module.function`. What they reach is compiled too.
     pub roots: Vec<String>,
+    /// Patterns of files outside the slice that may redefine a compiled method,
+    /// as `addons/*/models/*.py`. The first `*` is the part of the application
+    /// that a file belongs to.
+    #[serde(default)]
+    pub others: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

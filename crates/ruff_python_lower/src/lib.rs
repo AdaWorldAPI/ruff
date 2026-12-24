@@ -15,6 +15,7 @@ pub mod config;
 pub mod emit;
 pub mod lower;
 mod names;
+pub mod overrides;
 pub mod report;
 pub mod source;
 

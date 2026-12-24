@@ -689,6 +689,21 @@ pub enum Predicate {
     /// no symbol is fabricated. **Default tier is [`Provenance::Inferred`]**:
     /// a proc-body heuristic, not a declared literal.
     GuardedByPermission,
+
+    // ───── Lowering boundary (`ruff_python_lower`) ─────
+    //
+    // Which calls leave the compiled code, and who answers them: the facts
+    // that say where an adapter is needed and what shape it has.
+    /// `(model.fn, crosses_to, any.method)` — a compiled body calls a method
+    /// that the program's host answers. Authoritative: the compiler emitted
+    /// the call.
+    CrossesTo,
+    /// `(any.method, answered_by, "layer:<name>")` — the layer whose source
+    /// defines a method that the host answers (`layer:orm`, `layer:sql`), or
+    /// `(model.fn, answered_by, "layer:instead")` for one that the slice
+    /// defines itself and the host replaces. A method that no known source
+    /// defines has none of these: that is unknown, not a layer.
+    AnsweredBy,
 }
 
 impl Predicate {
@@ -785,6 +800,9 @@ impl Predicate {
             Self::PartOf => "part_of",
             Self::Purpose => "purpose",
             Self::GuardedByPermission => "guarded_by_permission",
+            // Lowering boundary
+            Self::CrossesTo => "crosses_to",
+            Self::AnsweredBy => "answered_by",
         }
     }
 
@@ -887,6 +905,9 @@ impl Predicate {
             "part_of" => Self::PartOf,
             "purpose" => Self::Purpose,
             "guarded_by_permission" => Self::GuardedByPermission,
+            // Lowering boundary
+            "crosses_to" => Self::CrossesTo,
+            "answered_by" => Self::AnsweredBy,
             _ => return None,
         })
     }
@@ -895,10 +916,10 @@ impl Predicate {
     /// closed-vocab round-trip test and by any consumer that needs to
     /// enumerate the whole surface (e.g. the ndjson validator).
     ///
-    /// **Length invariant:** `ALL.len() == 79` (7 core + 32 AR-shape +
+    /// **Length invariant:** `ALL.len() == 81` (7 core + 32 AR-shape +
     /// 18 C++ machine-plane + 3 Odoo-relational + 4 body-mutation +
     /// 4 UI-navigation + 3 UI-config + 2 Rails-routes + 3 UI-layout +
-    /// 3 Klickwege-rail). A new variant added to [`Predicate`] **must** be
+    /// 3 Klickwege-rail + 2 lowering-boundary). A new variant added to [`Predicate`] **must** be
     /// appended here in the same order, or the closed-vocab round-trip test
     /// fails.
     pub const ALL: &'static [Predicate] = &[
@@ -991,6 +1012,9 @@ impl Predicate {
         Self::PartOf,
         Self::Purpose,
         Self::GuardedByPermission,
+        // Lowering boundary
+        Self::CrossesTo,
+        Self::AnsweredBy,
     ];
 
     /// The default provenance tier for this predicate, per the Odoo
@@ -1121,7 +1145,7 @@ impl Predicate {
             // DSL syntax; the scope-family classification is structurally
             // determined by which block/kwarg wraps the declaration. Both
             // Authoritative.
-            Self::RoutesTo | Self::RouteScope => Provenance::Authoritative,
+            Self::RoutesTo | Self::RouteScope | Self::CrossesTo | Self::AnsweredBy => Provenance::Authoritative,
         }
     }
 }
@@ -1234,7 +1258,7 @@ mod tests {
     }
 
     #[test]
-    fn predicate_count_locked_at_79() {
+    fn predicate_count_locked_at_81() {
         // The exact count is part of the schema contract: 7 core (Odoo
         // Python) + 32 OpenProject AR-shape (PR #15 added
         // `association_kind`; #18 added `class_name`; #21 added
@@ -1303,10 +1327,15 @@ mod tests {
         // probe measured that guards combine permissions via `&&`/`||` plus
         // non-permission conditions, so a flat "requires" claim would
         // misencode the disjunctions. Inferred — a proc-body heuristic) = 79.
+        // + 2 lowering boundary (2026-12-24: `crosses_to` / `answered_by` —
+        // which calls leave the code that `ruff_python_lower` compiled and
+        // which layer of the source answers them, so an adapter is found in
+        // the graph. `calls` cannot say it: its object is a mutator on a
+        // guessed receiver) = 81.
         // NB (#77 lesson): this count lives HERE only. No other arm may
         // re-assert it — cross-crate count duplication is the "monitor N pins"
         // anti-pattern; a predicate added here must never trip a routes.rs test.
-        assert_eq!(Predicate::ALL.len(), 79);
+        assert_eq!(Predicate::ALL.len(), 81);
     }
 
     #[test]
