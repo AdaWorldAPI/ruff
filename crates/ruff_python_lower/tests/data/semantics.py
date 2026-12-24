@@ -494,6 +494,20 @@ def case_sorting_without_an_order():
     return found
 
 
+def case_contains_is_a_function():
+    known = {1, 2}
+    has = known.__contains__
+    known.add(3)
+    return [
+        list(filter(has, [0, 1, 3, 4])), [1, 2].__contains__(2), (1,).__contains__(2), {'a': 1}.__contains__('a'),
+        'abc'.__contains__('bc'), frozenset([1]).__contains__(0),
+    ]
+
+
+def case_contains_takes_one_argument():
+    return {1}.__contains__()
+
+
 def case_truth():
     one = 1
     return [bool(v) for v in (0, 0.0, -0.0, '', '0', [], [0], {}, None, (), (None,), 1e-300)] + [not [], not 'a', one == True, one is None, None is None]
