@@ -203,6 +203,10 @@ pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -
         all.kw = args.kw;
         return (method.f)(ctx, all);
     }
+    if let Some(getter) = ctx.getter(&r.model, name) {
+        let function = (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))))?;
+        return crate::call::call(ctx, &function, args);
+    }
     if !NAMES.contains(&name) {
         return ctx.host.call(ctx, r, name, args);
     }

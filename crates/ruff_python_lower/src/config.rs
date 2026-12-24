@@ -1,6 +1,7 @@
 //! The only application-specific input: which files, which roots, and what the
 //! names that leave the slice mean.
 
+use ruff_python_polyfill::call::GETTER;
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
@@ -89,6 +90,7 @@ pub struct Boundary {
 impl Boundary {
     /// Whether the host answers `method` of `model` instead of the slice.
     pub fn cuts(&self, model: &str, method: &str) -> bool {
+        let method = method.trim_end_matches(GETTER);
         self.calls.iter().any(|call| call == method) || self.cuts_only(model, method)
     }
 
@@ -100,6 +102,8 @@ impl Boundary {
     /// The declared call that cuts off this method: `model.method` where the
     /// model is named, or else `method`.
     pub fn crossed(&self, model: &str, method: &str) -> Option<String> {
+        // A property is cut off by its name like a method.
+        let method = method.trim_end_matches(GETTER);
         if self.cuts_only(model, method) {
             return Some(format!("{model}.{method}"));
         }

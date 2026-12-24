@@ -378,6 +378,18 @@ fn hook(decorator: &Decorator) -> Option<&'static str> {
         .find(|hook| is_api && a.attr.as_str() == *hook)
 }
 
+/// Whether a value is one that nobody can change.
+fn cannot_change(value: &Expr) -> bool {
+    match value {
+        Expr::Tuple(t) => t.elts.iter().all(cannot_change),
+        Expr::BinOp(b) => cannot_change(&b.left) && cannot_change(&b.right),
+        Expr::UnaryOp(u) => cannot_change(&u.operand),
+        // Another attribute, which is looked at where it is taken.
+        Expr::Name(_) => true,
+        value => value.is_literal_expr(),
+    }
+}
+
 /// The names that a value in the body of a class takes from there, and those
 /// that a function or a comprehension in it uses, which sees no class.
 #[derive(Default)]
@@ -385,6 +397,8 @@ struct ClassNames {
     read: BTreeSet<String>,
     nested: BTreeSet<String>,
     inside: usize,
+    /// Whether it gives a name to a part of itself.
+    binds: bool,
 }
 
 impl ClassNames {
@@ -435,6 +449,10 @@ impl<'a> Visitor<'a> for ClassNames {
             Expr::ListComp(c) => self.comprehension(&[&c.elt], &c.generators),
             Expr::SetComp(c) => self.comprehension(&[&c.elt], &c.generators),
             Expr::Generator(c) => self.comprehension(&[&c.elt], &c.generators),
+            Expr::Named(n) => {
+                self.binds = true;
+                self.visit_expr(&n.value);
+            }
             Expr::DictComp(c) => {
                 let elements: Vec<&Expr> = c.key.iter().map(|k| &**k).chain([&*c.value]).collect();
                 self.comprehension(&elements, &c.generators);
@@ -613,6 +631,9 @@ impl Slice {
         let (_, value) = assigned(class.body.get(id.stmt)?)?;
         let mut names = ClassNames::default();
         names.visit_expr(value);
+        if names.binds {
+            return None;
+        }
         let mut taken = Vec::new();
         for name in &names.read {
             let binds = |stmt: &&Stmt| Scope::statement(stmt).binds(name);
@@ -620,7 +641,12 @@ impl Slice {
             let Some((at, stmt)) = earlier.rfind(|(_, stmt)| binds(stmt)) else {
                 continue;
             };
-            let (name, _) = assigned(stmt)?;
+            let (name, value) = assigned(stmt)?;
+            // Each is made when it is first read, which may be after a change
+            // of the other.
+            if !cannot_change(value) {
+                return None;
+            }
             // A function in the value would take the one of the module.
             if names.nested.contains(name) {
                 return None;
@@ -743,13 +769,13 @@ impl Slice {
     /// Where the slice defines a method of this name, or `model.method`, as
     /// `path:line`.
     pub fn places(&self, method: &str) -> Vec<String> {
-        let own = self
-            .methods
-            .iter()
-            .filter(|((model, name), _)| name == method || is_method(method, model, name));
+        let own = self.methods.iter().filter(|((model, name), _)| {
+            let name = name.trim_end_matches(GETTER);
+            name == method || is_method(method, model, name)
+        });
         let mut places: Vec<String> = own
             .flat_map(|(_, defs)| defs)
-            .filter_map(|id| Some(self.modules[id.module].loc(self.def(*id)?)))
+            .map(|id| self.modules[id.module].loc(&self.range(*id)))
             .collect();
         places.sort();
         places

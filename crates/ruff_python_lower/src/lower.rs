@@ -2200,7 +2200,12 @@ impl<'l, 'a> Body<'l, 'a> {
                 Some(_) => polyfill::recordset::NAMES.contains(&name),
                 None => known_method(name),
             };
-            if !self.reach(&a.value, name, c.range()) && (answers || !known) {
+            let getter = format!("{name}{GETTER}");
+            // A property may be a function.
+            let is_reached = self.reach(&a.value, name, c.range())
+                | (self.l.slice.models_with(&getter).next().is_some()
+                    && self.reach(&a.value, &getter, c.range()));
+            if !is_reached && (answers || !known) {
                 self.call_edge(
                     Edge::Host,
                     format!("{}::host::{name}", self.l.config.namespace),
@@ -2294,8 +2299,9 @@ impl<'l, 'a> Body<'l, 'a> {
             cut.extend(crossed);
             stays
         });
-        if all > 0 && boundary.answers(name) {
-            cut.insert(name.to_owned());
+        let called = name.trim_end_matches(GETTER);
+        if all > 0 && boundary.answers(called) {
+            cut.insert(called.to_owned());
         }
         for crossed in cut {
             let host = format!("{}::host::{crossed}", self.l.config.namespace);

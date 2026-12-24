@@ -814,8 +814,11 @@ from odoo.fields import Char
 shared = 1
 class M(Model):
     _name = 'm'
-    shared = []
+    shared = 'own'
     both = [shared, shared]
+    changing = []
+    copied = list(changing)
+    named = (saved := [])
     later = lambda: shared
     mixed = [shared, lambda: shared]
     drawn = [x for x in shared]
@@ -830,6 +833,15 @@ class M(Model):
         return [self.later, self.inner]
     def h(self):
         return self.mixed
+    def i(self):
+        return self.copied
+    def j(self):
+        return self.named
+    def k(self):
+        return self.call()
+    @property
+    def call(self):
+        return lambda: 7
     def fields(self):
         return [self.one, self.two, self.three]
 ";
@@ -851,6 +863,23 @@ class M(Model):
     );
     // One name for the attribute and the constant of the module.
     assert_eq!(compiled("m.h").1, 1);
+    // It may be read before or after a change of the other.
+    assert_eq!(compiled("m.i").1, 1);
+    assert_eq!(compiled("m.j").1, 1);
+    // A property that is a function is called at once.
+    let (code, failed) = compiled("m.k");
+    assert_eq!(
+        (code.contains("fn m__call_get("), failed),
+        (true, 0),
+        "{code}"
+    );
+    let cut = config(
+        &["m.k"],
+        "[boundary]\ncalls = ['call']\ninstead = { call = 'x' }",
+    );
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let cut = emit::lib_rs(&cut, &compile(&cut, &read).unwrap());
+    assert!(!cut.contains("m__call_get"), "{cut}");
     let (code, failed) = compiled("m.fields");
     assert_eq!((code.contains("@get"), failed), (false, 0), "{code}");
 }
