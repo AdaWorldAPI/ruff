@@ -49,6 +49,10 @@ pub enum Decorator {
     ClassProperty,
     /// Nothing that shows in a call.
     Transparent,
+    /// Of a method of a model: what it gives is kept, by the model and by what
+    /// the decorator is given as text, each an expression over the arguments,
+    /// until the host forgets it.
+    Kept,
 }
 
 #[derive(Debug, Clone, Deserialize)]

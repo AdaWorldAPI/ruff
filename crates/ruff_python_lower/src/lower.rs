@@ -10,10 +10,12 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 
 use ruff_python_ast::{
-    ArgOrKeyword, Arguments, CmpOp, Comprehension, ConversionFlag, ExceptHandlerExceptHandler,
-    Expr, ExprCall, ExprCompare, FStringPartRef, InterpolatedStringElement, Number, Operator,
-    Parameters, Pattern, Singleton, Stmt, StmtFunctionDef, StmtMatch, StmtTry, UnaryOp, WithItem,
+    ArgOrKeyword, Arguments, CmpOp, Comprehension, ConversionFlag, Decorator as AstDecorator,
+    ExceptHandlerExceptHandler, Expr, ExprCall, ExprCompare, FStringPartRef,
+    InterpolatedStringElement, Number, Operator, Parameters, Pattern, Singleton, Stmt,
+    StmtFunctionDef, StmtMatch, StmtTry, UnaryOp, WithItem,
 };
+use ruff_python_parser::{parse_expression, parse_expression_range};
 use ruff_python_polyfill as polyfill;
 use ruff_python_polyfill::Bind;
 use ruff_python_polyfill::call::GETTER;
@@ -712,6 +714,9 @@ struct Body<'l, 'a> {
     bound: bool,
     /// Whether the function is a context manager.
     context_manager: bool,
+    /// By what the results of the function are kept, if they are: expressions
+    /// over its arguments.
+    kept: Option<Vec<Expr>>,
     /// Which part of a context manager is lowered.
     part: Part,
     /// The name of the receiver parameter, while nothing rebinds it.
@@ -750,6 +755,7 @@ impl<'l, 'a> Body<'l, 'a> {
             within: None,
             bound: false,
             context_manager: false,
+            kept: None,
             part: Part::Whole,
             receiver: None,
             first: None,
@@ -941,6 +947,15 @@ impl<'l, 'a> Body<'l, 'a> {
                 self.context_manager = true;
                 continue;
             }
+            let keeps = known.as_deref().is_some_and(|d| {
+                let mut names = config.names(d);
+                names.any(|d| config.decorators.get(&d) == Some(&Decorator::Kept))
+            });
+            // Above another decorator it would keep what that one makes.
+            if keeps && self.owner.is_some() && self.kept.is_none() {
+                self.kept = Some(self.kept_by(decorator)?);
+                continue;
+            }
             let getter = known.as_deref() == Some("property") && self.owner.is_some();
             let transparent = known.as_deref().is_some_and(|d| {
                 config.names(d).any(|d| {
@@ -975,6 +990,27 @@ impl<'l, 'a> Body<'l, 'a> {
         ))
     }
 
+    /// What the texts that a decorator is given say, as expressions.
+    fn kept_by(&mut self, decorator: &AstDecorator) -> R<Vec<Expr>> {
+        let Expr::Call(call) = &decorator.expression else {
+            return self.syntax(decorator, "a decorator that keeps results, uncalled");
+        };
+        let source = &self.l.slice.modules[self.module].text;
+        let mut by = Vec::new();
+        for argument in &call.arguments.args {
+            let part = argument
+                .as_string_literal_expr()
+                .and_then(ruff_python_ast::ExprStringLiteral::as_single_part_string);
+            // At its place in the file, which errors name.
+            let parsed = part.map(|part| parse_expression_range(source, part.content_range()));
+            let Some(Ok(parsed)) = parsed else {
+                return self.syntax(argument, "what results are kept by");
+            };
+            by.push(*parsed.into_syntax().body);
+        }
+        Ok(by)
+    }
+
     /// The statements of a function: bind parameters, declare locals, run.
     fn function_body(
         &mut self,
@@ -996,6 +1032,31 @@ impl<'l, 'a> Body<'l, 'a> {
         }
         let mut code = self.enter(parameters, scope, name)?;
         let yields = scope.yields && !context_manager;
+        // Of the function itself, not of one within.
+        let kept = self.kept.take_if(|_| self.frames.len() == 1);
+        if let Some(by) = &kept {
+            if yields || context_manager {
+                return self.syntax(&body[0], "kept results of a generator");
+            }
+            // One that another overrides has the same name and is another one.
+            let module = &self.l.slice.modules[self.module].name;
+            let function = format!("{module}#{}", body[0].range().start().to_u32());
+            let first = self.first.clone().unwrap_or_default();
+            // Another model that inherits the method has its own results.
+            let Ok(model) = parse_expression(&format!("{first}._name")) else {
+                return self.syntax(&body[0], "kept results without a record");
+            };
+            let mut key = self.expr(&model.into_syntax().body)?;
+            for by in by {
+                let _ = write!(key, ", {}", self.expr(by)?);
+            }
+            let _ = write!(
+                code,
+                "let kept = ({function:?}, rt::Value::tuple(vec![{key}]));\n\
+                 if let Some(made) = ctx.kept(&kept) {{ return Ok(made); }}\n\
+                 let made = (|| -> rt::R {{\n"
+            );
+        }
         self.generator.push(yields);
         if yields {
             code.push_str("let mut yielded: Vec<rt::Value> = Vec::new();\n");
@@ -1022,6 +1083,9 @@ impl<'l, 'a> Body<'l, 'a> {
         } else {
             "Ok(rt::Value::None)\n"
         });
+        if kept.is_some() {
+            code.push_str("})()?;\nctx.keep(kept, &made);\nOk(made)\n");
+        }
         Ok(code)
     }
 

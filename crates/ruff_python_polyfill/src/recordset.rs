@@ -166,7 +166,10 @@ pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
             return Ok(Value::tuple(r.ids.iter().map(|i| Value::Int(*i)).collect()));
         }
         "_name" => return Ok(Value::Str(Rc::clone(&r.model))),
-        "_table" if ctx.getter(&r.model, "_table").is_none() => {
+        "_table"
+            if ctx.getter(&r.model, "_table").is_none()
+                && ctx.host.model_attr(&r.model, "_table").is_none() =>
+        {
             return Ok(Value::str(r.model.replace('.', "_")));
         }
         // Ids here are of stored records, so a record is its own origin.
@@ -440,7 +443,11 @@ mod tests {
         }
 
         fn model_attr(&self, model: &str, name: &str) -> Option<Value> {
-            (model == "m" && name == "_rec_name").then(|| Value::str("title"))
+            (model == "m").then(|| match name {
+                "_rec_name" => Some(Value::str("title")),
+                "_table" => Some(Value::str("titles")),
+                _ => None,
+            })?
         }
     }
 
@@ -467,6 +474,15 @@ mod tests {
         assert_eq!(read("m"), Ok("title".into()));
         assert_eq!(read("own"), Ok("own".into()));
         assert_eq!(&*read("n").unwrap_err().kind, "AttributeError");
+        for (model, table) in [("m", "titles"), ("own.er", "own_er")] {
+            let Value::Records(none) = none(model) else {
+                panic!("no records");
+            };
+            assert_eq!(
+                attr(&ctx, &none, "_table").map(|t| crate::format::str(&t)),
+                Ok(table.into())
+            );
+        }
         // By a name that only the run knows it is the same.
         for (model, expected) in [("m", "title"), ("own", "own"), ("n", "none")] {
             let args = crate::Args::new()
