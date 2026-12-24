@@ -25,7 +25,7 @@ pub const NAMES: &[&str] = &[
 ];
 
 /// What [`attr`] answers besides fields and methods.
-pub(crate) const ATTRIBUTES: &[&str] = &[
+pub const ATTRIBUTES: &[&str] = &[
     "_fields",
     "_ids",
     "_name",

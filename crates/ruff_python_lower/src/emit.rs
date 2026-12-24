@@ -3,6 +3,8 @@
 use std::fmt::Write as _;
 
 use crate::Compiled;
+use ruff_python_polyfill::call::ANY_MODEL;
+
 use crate::config::Config;
 use crate::lower::Unit;
 use crate::source::{Definer, SETTER};
@@ -51,6 +53,15 @@ pub fn lib_rs(config: &Config, compiled: &Compiled) -> String {
             {
                 methods.push((heir, name, ident));
             }
+        }
+    }
+    // So does one that the slice does not know, unless the boundary cuts the
+    // method off one that it does: that may be more than the source shows.
+    for &(model, name, ident) in &own {
+        if slice.base.as_deref() == Some(model)
+            && !heirs.iter().any(|heir| config.boundary.cuts(heir, name))
+        {
+            methods.push((ANY_MODEL, name, ident));
         }
     }
     methods.retain(|(model, name, _)| !slice.is_shadowed(model, name));

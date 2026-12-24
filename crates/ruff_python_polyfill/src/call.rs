@@ -18,6 +18,9 @@ pub struct Method {
 /// Ends the name of a [`Method`] that reads an attribute.
 pub const GETTER: &str = "@get";
 
+/// In the table of methods, what a model that has none there itself has.
+pub const ANY_MODEL: &str = "";
+
 /// The object of `super(Class, object)`, which must be a record of a model that
 /// inherits from the class.
 pub fn of_model(object: Value, models: &[&str]) -> R {
@@ -98,6 +101,7 @@ impl Ctx {
 
     /// What a property or a class attribute of a model is compiled to.
     pub fn getter(&self, model: &str, name: &str) -> Option<&'static Method> {
+        let model = self.known(model);
         let wanted = || name.bytes().chain(GETTER.bytes());
         self.methods
             .binary_search_by(|m| {
@@ -108,7 +112,16 @@ impl Ctx {
             .map(|i| &self.methods[i])
     }
 
+    /// A model that the program has methods of, or else the one that stands for
+    /// all others.
+    fn known<'a>(&self, model: &'a str) -> &'a str {
+        let at = self.methods.partition_point(|m| m.model < model);
+        let own = self.methods.get(at).is_some_and(|m| m.model == model);
+        if own { model } else { ANY_MODEL }
+    }
+
     pub fn method(&self, model: &str, name: &str) -> Option<&'static Method> {
+        let model = self.known(model);
         self.methods
             .binary_search_by(|m| (m.model, m.name).cmp(&(model, name)))
             .ok()

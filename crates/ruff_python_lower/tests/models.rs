@@ -1207,6 +1207,87 @@ fn a_root_outside_the_slice_is_an_error() {
     assert!(error.contains("shape.missing"), "{error}");
 }
 
+/// What every model derives from is compiled for each, but for what the boundary
+/// and the runtime have, which is in the ledger.
+#[test]
+fn every_model_derives_from_the_base() {
+    const ORM: &str = "class BaseModel:
+    _order = 'id'
+    def write(self, vals):
+        return False
+    def mapped(self, func):
+        return []
+    def __len__(self):
+        return 0
+    def _names(self):
+        return [self._label(r) for r in self]
+    def _label(self, record):
+        return record.name
+    def _own(self):
+        return 'base'
+";
+    let source = "class Base(AbstractModel):
+    _inherit = 'base'
+    def _own(self):
+        return super()._own() + '+'
+class Shape(Model):
+    _name = 'shape'
+    def _label(self, record):
+        return 'shape ' + super()._label(record)
+    def write(self, vals):
+        return super().write(vals)
+    def total(self):
+        return [self._names(), self._own(), self.env['other']._names(), self.mapped('name')]
+";
+    let read = |p: &str| Ok(if p == "orm.py" { ORM } else { source }.to_owned());
+    let config = |class: &str| -> Config {
+        toml::from_str(&format!(
+            "namespace = 'demo'\nsource_env = 'X'\nsource_revision = 'r'\noutput = '.'\nharvest = '.'\n\
+             [slice]\nroots = ['shape.total', 'shape.write']\n\
+             modules = [{{ name = 'orm', path = 'orm.py' }}, {{ name = 'app', path = 'app.py' }}]\n\
+             [slice.base]\nclass = '{class}'\nmodel = 'base'\n[boundary]\nbase = ['write']\n"
+        ))
+        .unwrap()
+    };
+    let missing = compile(&config("orm.Model"), &read)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(missing.contains("orm.Model"), "{missing}");
+
+    let config = config("orm.BaseModel");
+    let compiled = compile(&config, &read).unwrap();
+    let slag = report::report(&config, &compiled);
+    assert_eq!(slag.not_lowered, 0, "{:?}", slag.slag);
+    let code = emit::lib_rs(&config, &compiled);
+    let row = |model: &str, name: &str, ident: &str| {
+        code.contains(&format!(
+            "rt::Method {{ model: {model:?}, name: {name:?}, f: {ident} }}"
+        ))
+    };
+    // A model outside the slice has it too.
+    for model in ["", "base", "shape"] {
+        assert!(row(model, "_names", "base___names"), "{model}: {code}");
+        assert!(row(model, "_own", "base___own"), "{model}");
+    }
+    assert!(row("shape", "_label", "shape___label") && row("", "_label", "base___label"));
+    // The host has what is below the slice.
+    assert!(code.contains("call_super(") && !code.contains("base__write"));
+    assert!(!code.contains("base__mapped") && !code.contains("base____len__"));
+    let files = report::files(&config, &compiled);
+    let rows: Vec<&str> = files["demo.boundary.tsv"]
+        .lines()
+        .filter(|l| l.contains("BY_HAND"))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "orm.BaseModel.mapped\tBY_HAND\t-\torm.py:5\trecords",
+            "orm.BaseModel.__len__\tBY_HAND\t-\torm.py:7\trecords",
+        ]
+    );
+}
+
 /// A runtime that has what the source defines hides a copy: the table and the
 /// facts say so.
 #[test]

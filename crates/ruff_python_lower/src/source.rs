@@ -13,11 +13,11 @@ use ruff_python_ast::{
 };
 use ruff_python_parser::parse_module;
 use ruff_python_polyfill::call::GETTER;
-use ruff_python_polyfill::{Bind, Root};
+use ruff_python_polyfill::{Bind, Root, recordset};
 use ruff_source_file::LineIndex;
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
-use crate::config::{Boundary, Config, Decorator as DecoratorKind, is_method};
+use crate::config::{Base, Boundary, Config, Decorator as DecoratorKind, is_method};
 use crate::names::Scope;
 
 pub struct Module {
@@ -527,6 +527,11 @@ pub struct Slice {
     pub parents: BTreeMap<String, Vec<Option<String>>>,
     /// The classes that are no models, by qualified name.
     pub classes: BTreeMap<String, Plain>,
+    /// The model that every other has below what it names.
+    pub base: Option<String>,
+    /// What the class of that defines and records have from the runtime: the
+    /// name and `path:line`.
+    pub by_runtime: Vec<(String, String)>,
     /// Files that are only searched, with the layer each belongs to.
     intake: Vec<(String, Module)>,
 }
@@ -834,8 +839,11 @@ impl Slice {
             methods: BTreeMap::new(),
             parents: BTreeMap::new(),
             classes: BTreeMap::new(),
+            base: config.slice.base.as_ref().map(|base| base.model.clone()),
+            by_runtime: Vec::new(),
             intake: Vec::new(),
         };
+        let mut base = config.slice.base.as_ref();
         for (layer, paths) in &config.boundary.intake {
             for path in paths {
                 let module = Module::new(path, path, read(path)?)?;
@@ -852,6 +860,12 @@ impl Slice {
                 let Stmt::ClassDef(class) = stmt else {
                     continue;
                 };
+                if let Some(of) =
+                    base.take_if(|base| base.class == format!("{}.{}", spec.name, class.name))
+                {
+                    slice.load_base(config, of, &module, (at, c), class);
+                    continue;
+                }
                 // `_name` names a model; `_inherit` alone extends one in place.
                 let Some(model) = class_string(&class.body, "_name")
                     .or_else(|| class_string(&class.body, "_inherit"))
@@ -892,8 +906,47 @@ impl Slice {
             }
             slice.modules.push(module);
         }
+        if let Some(base) = base {
+            bail!("no module has the class {} of [slice.base]", base.class);
+        }
         slice.load_classes(config)?;
         Ok(slice)
+    }
+
+    /// The methods of the class that every model derives from, without those
+    /// that a record has from the boundary or from the runtime.
+    fn load_base(
+        &mut self,
+        config: &Config,
+        base: &Base,
+        module: &Module,
+        (at, c): (usize, usize),
+        class: &StmtClassDef,
+    ) {
+        self.parents.entry(base.model.clone()).or_default();
+        for (s, stmt) in class.body.iter().enumerate() {
+            let Stmt::FunctionDef(f) = stmt else {
+                continue;
+            };
+            let own = f.name.as_str();
+            let special = own.starts_with("__") && own.ends_with("__");
+            if special || recordset::NAMES.contains(&own) || recordset::ATTRIBUTES.contains(&own) {
+                self.by_runtime
+                    .push((format!("{}.{own}", base.class), module.loc(f)));
+                continue;
+            }
+            if config.boundary.answers(own) {
+                continue;
+            }
+            if let Some(name) = defined(module, stmt) {
+                let id = MethodId {
+                    module: at,
+                    class: c,
+                    stmt: s,
+                };
+                self.methods.insert((base.model.clone(), name), vec![id]);
+            }
+        }
     }
 
     pub fn def(&self, id: MethodId) -> Option<&StmtFunctionDef> {
@@ -987,10 +1040,16 @@ impl Slice {
         if below.iter().any(|m| m == model) {
             return None;
         }
-        let parents: Vec<String> = match self.parents.get(model) {
+        let mut parents: Vec<String> = match self.parents.get(model) {
             Some(parents) => parents.iter().cloned().collect::<Option<_>>()?,
             None => Vec::new(),
         };
+        if let Some(base) = &self.base
+            && base != model
+            && !parents.contains(base)
+        {
+            parents.push(base.clone());
+        }
         below.push(model.to_owned());
         let mut lines: Vec<Vec<String>> = parents
             .iter()
