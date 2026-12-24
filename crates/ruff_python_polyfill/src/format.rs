@@ -164,12 +164,37 @@ pub fn repr(value: &Value) -> String {
 
 /// `json.dumps(value)`.
 pub fn json(value: &Value) -> R<String> {
-    json_within(value, &mut Vec::new())
+    Json::default().dumps(value)
+}
+
+/// How `json.dumps` writes.
+pub(crate) struct Json<'a> {
+    pub sort_keys: bool,
+    pub ascii: bool,
+    pub between_items: &'a str,
+    pub after_key: &'a str,
+}
+
+impl Default for Json<'_> {
+    fn default() -> Self {
+        Self {
+            sort_keys: false,
+            ascii: true,
+            between_items: ", ",
+            after_key: ": ",
+        }
+    }
+}
+
+impl Json<'_> {
+    pub(crate) fn dumps(&self, value: &Value) -> R<String> {
+        json_within(value, &mut Vec::new(), self)
+    }
 }
 
 /// `outer` are the lists and dictionaries that the value is in, by address: one
 /// that is in itself has no end.
-fn json_within(value: &Value, outer: &mut Vec<usize>) -> R<String> {
+fn json_within(value: &Value, outer: &mut Vec<usize>, how: &Json) -> R<String> {
     let address = match value {
         Value::List(l) => Some(Rc::as_ptr(l) as usize),
         Value::Dict(d) => Some(Rc::as_ptr(d) as usize),
@@ -180,14 +205,14 @@ fn json_within(value: &Value, outer: &mut Vec<usize>) -> R<String> {
             return Err(Exc::new("ValueError", "Circular reference detected"));
         }
         outer.push(address);
-        let text = json_text(value, outer);
+        let text = json_text(value, outer, how);
         outer.pop();
         return text;
     }
-    json_text(value, outer)
+    json_text(value, outer, how)
 }
 
-fn json_text(value: &Value, outer: &mut Vec<usize>) -> R<String> {
+fn json_text(value: &Value, outer: &mut Vec<usize>, how: &Json) -> R<String> {
     let number = |f: f64| match f {
         f if f.is_nan() => "NaN".into(),
         f64::INFINITY => "Infinity".into(),
@@ -195,23 +220,23 @@ fn json_text(value: &Value, outer: &mut Vec<usize>) -> R<String> {
         f => float_repr(f),
     };
     let mut list = |items: &[Value]| -> R<String> {
-        let items = items.iter().map(|item| json_within(item, outer));
+        let items = items.iter().map(|item| json_within(item, outer, how));
         let items = items.collect::<R<Vec<_>>>()?;
-        Ok(format!("[{}]", items.join(", ")))
+        Ok(format!("[{}]", items.join(how.between_items)))
     };
     Ok(match value {
         Value::None => "null".into(),
         Value::Bool(b) => b.to_string(),
         Value::Int(i) => i.to_string(),
         Value::Float(f) => number(*f),
-        Value::Str(s) => json_quoted(s),
+        Value::Str(s) => json_quoted(s, how.ascii),
         Value::Tuple(t) => list(t)?,
         Value::List(l) => list(&l.borrow())?,
         Value::Dict(_) | Value::FrozenDict(_) => {
             let items = value.with_dict(|d| -> R<Vec<String>> {
                 let item = |(key, value): (&crate::value::Key, &Value)| {
                     let key = match &key.0 {
-                        Value::Str(s) => json_quoted(s),
+                        Value::Str(s) => json_quoted(s, how.ascii),
                         k @ (Value::None | Value::Bool(_) | Value::Int(_) | Value::Float(_)) => {
                             format!("\"{}\"", json(k)?)
                         }
@@ -222,11 +247,28 @@ fn json_text(value: &Value, outer: &mut Vec<usize>) -> R<String> {
                             )));
                         }
                     };
-                    Ok(format!("{key}: {}", json_within(value, outer)?))
+                    let value = json_within(value, outer, how)?;
+                    Ok(format!("{key}{}{value}", how.after_key))
                 };
-                d.map.iter().map(item).collect()
+                let mut items: Vec<(&crate::value::Key, &Value)> = d.map.iter().collect();
+                if how.sort_keys {
+                    let mut refused = None;
+                    items.sort_by(|(a, _), (b, _)| {
+                        let order = crate::ops::compare(&a.0, &b.0);
+                        order
+                            .unwrap_or_else(|e| {
+                                refused = Some(e);
+                                None
+                            })
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    });
+                    if let Some(refused) = refused {
+                        return Err(refused);
+                    }
+                }
+                items.into_iter().map(item).collect()
             })?;
-            format!("{{{}}}", items.join(", "))
+            format!("{{{}}}", items.join(how.between_items))
         }
         other => {
             return Err(Exc::type_error(format!(
@@ -237,8 +279,8 @@ fn json_text(value: &Value, outer: &mut Vec<usize>) -> R<String> {
     })
 }
 
-/// A JSON string in ASCII.
-fn json_quoted(text: &str) -> String {
+/// A JSON string, in ASCII when asked for.
+fn json_quoted(text: &str, ascii: bool) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
         match c {
@@ -250,6 +292,7 @@ fn json_quoted(text: &str) -> String {
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
             ' '..='~' => out.push(c),
+            c if !ascii && c >= ' ' => out.push(c),
             c => {
                 for unit in c.encode_utf16(&mut [0; 2]) {
                     let _ = write!(out, "\\u{unit:04x}");

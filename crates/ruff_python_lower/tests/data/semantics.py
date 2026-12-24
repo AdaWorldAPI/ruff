@@ -1251,6 +1251,23 @@ def case_hashes():
     ]
 
 
+def case_json_as_asked():
+    value = {'b': [1, {'z': 1, 'é': 2, 'a': None}], 'a': 'é"', 'B': (), 'ab': {}}
+    return [
+        json.dumps(value, sort_keys=True, ensure_ascii=True, indent=None, separators=(',', ':')),
+        json.dumps(value, sort_keys=True), json.dumps(value, ensure_ascii=False), json.dumps(value, separators=(';', '=')),
+        json.dumps({2: 1, 1.5: 2, True: 3}, sort_keys=True), json.dumps('\x00\x1f\x7f é', ensure_ascii=False),
+    ]
+
+
+def case_json_keys_without_an_order():
+    return json.dumps({1: 1, 'a': 2}, sort_keys=True)
+
+
+def case_digits_of_other_scripts():
+    return [int('٠٠٠٧'), int('１２'), int(' ९_९ '), int('-٣'), int('1٢'), date(2005, 1, 2).strftime('%y%m'), date(1999, 1, 2).strftime('%y')]
+
+
 def case_encoded_with_a_null():
     return 'a'.encode(errors='bad\0')
 

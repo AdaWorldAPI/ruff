@@ -932,6 +932,17 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.case_dictionary_order_and_keys"))
 }
 
+/// `semantics.case_digits_of_other_scripts`, semantics.py:1267-1268
+pub fn semantics__case_digits_of_other_scripts(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_digits_of_other_scripts", args);
+p.finish()?;
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "int", rt::Args::new().pos(rt::Value::str("٠٠٠٧")))?, rt::builtins::call(ctx, "int", rt::Args::new().pos(rt::Value::str("１２")))?, rt::builtins::call(ctx, "int", rt::Args::new().pos(rt::Value::str(" ९_९ ")))?, rt::builtins::call(ctx, "int", rt::Args::new().pos(rt::Value::str("-٣")))?, rt::builtins::call(ctx, "int", rt::Args::new().pos(rt::Value::str("1٢")))?, rt::ops::call_method(ctx, &rt::builtins::call(ctx, "datetime.date", rt::Args::new().pos(rt::Value::Int(2005)).pos(rt::Value::Int(1)).pos(rt::Value::Int(2)))?, "strftime", rt::Args::new().pos(rt::Value::str("%y%m")))?, rt::ops::call_method(ctx, &rt::builtins::call(ctx, "datetime.date", rt::Args::new().pos(rt::Value::Int(1999)).pos(rt::Value::Int(1)).pos(rt::Value::Int(2)))?, "strftime", rt::Args::new().pos(rt::Value::str("%y")))?]));
+Ok(rt::Value::None)
+    };
+    run(ctx, args).map_err(|e| e.at("semantics.case_digits_of_other_scripts"))
+}
+
 /// `semantics.case_division`, semantics.py:56-61
 pub fn semantics__case_division(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -960,7 +971,7 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.case_division"))
 }
 
-/// `semantics.case_encoded_with_a_null`, semantics.py:1254-1255
+/// `semantics.case_encoded_with_a_null`, semantics.py:1271-1272
 pub fn semantics__case_encoded_with_a_null(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_encoded_with_a_null", args);
@@ -1456,6 +1467,30 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.case_json"))
 }
 
+/// `semantics.case_json_as_asked`, semantics.py:1254-1260
+pub fn semantics__case_json_as_asked(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_json_as_asked", args);
+p.finish()?;
+let mut l_value = rt::Value::Unbound;
+l_value = { let mut d1 = rt::Dict::default(); d1.insert(rt::Value::str("b"), rt::Value::list(vec![rt::Value::Int(1), { let mut d2 = rt::Dict::default(); d2.insert(rt::Value::str("z"), rt::Value::Int(1))?; d2.insert(rt::Value::str("é"), rt::Value::Int(2))?; d2.insert(rt::Value::str("a"), rt::Value::None)?; rt::Value::dict(d2) }]))?; d1.insert(rt::Value::str("a"), rt::Value::str("é\""))?; d1.insert(rt::Value::str("B"), rt::Value::tuple(vec![]))?; d1.insert(rt::Value::str("ab"), { let mut d3 = rt::Dict::default(); rt::Value::dict(d3) })?; rt::Value::dict(d1) };
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "json.dumps", rt::Args::new().pos(rt::call::load(&l_value, "value")?).kw("sort_keys", rt::Value::Bool(true)).kw("ensure_ascii", rt::Value::Bool(true)).kw("indent", rt::Value::None).kw("separators", rt::Value::tuple(vec![rt::Value::str(","), rt::Value::str(":")])))?, rt::builtins::call(ctx, "json.dumps", rt::Args::new().pos(rt::call::load(&l_value, "value")?).kw("sort_keys", rt::Value::Bool(true)))?, rt::builtins::call(ctx, "json.dumps", rt::Args::new().pos(rt::call::load(&l_value, "value")?).kw("ensure_ascii", rt::Value::Bool(false)))?, rt::builtins::call(ctx, "json.dumps", rt::Args::new().pos(rt::call::load(&l_value, "value")?).kw("separators", rt::Value::tuple(vec![rt::Value::str(";"), rt::Value::str("=")])))?, rt::builtins::call(ctx, "json.dumps", rt::Args::new().pos({ let mut d4 = rt::Dict::default(); d4.insert(rt::Value::Int(2), rt::Value::Int(1))?; d4.insert(rt::Value::Float(1.5f64), rt::Value::Int(2))?; d4.insert(rt::Value::Bool(true), rt::Value::Int(3))?; rt::Value::dict(d4) }).kw("sort_keys", rt::Value::Bool(true)))?, rt::builtins::call(ctx, "json.dumps", rt::Args::new().pos(rt::Value::str("\0\u{1f}\u{7f} é")).kw("ensure_ascii", rt::Value::Bool(false)))?]));
+Ok(rt::Value::None)
+    };
+    run(ctx, args).map_err(|e| e.at("semantics.case_json_as_asked"))
+}
+
+/// `semantics.case_json_keys_without_an_order`, semantics.py:1263-1264
+pub fn semantics__case_json_keys_without_an_order(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_json_keys_without_an_order", args);
+p.finish()?;
+return Ok(rt::builtins::call(ctx, "json.dumps", rt::Args::new().pos({ let mut d1 = rt::Dict::default(); d1.insert(rt::Value::Int(1), rt::Value::Int(1))?; d1.insert(rt::Value::str("a"), rt::Value::Int(2))?; rt::Value::dict(d1) }).kw("sort_keys", rt::Value::Bool(true)))?);
+Ok(rt::Value::None)
+    };
+    run(ctx, args).map_err(|e| e.at("semantics.case_json_keys_without_an_order"))
+}
+
 /// `semantics.case_json_of_a_date`, semantics.py:548-549
 pub fn semantics__case_json_of_a_date(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -1563,7 +1598,7 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.case_logging_returns_nothing"))
 }
 
-/// `semantics.case_managers_are_equal_to_themselves`, semantics.py:1258-1263
+/// `semantics.case_managers_are_equal_to_themselves`, semantics.py:1275-1280
 pub fn semantics__case_managers_are_equal_to_themselves(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_managers_are_equal_to_themselves", args);
@@ -1895,7 +1930,7 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.case_not_lowered_is_not_caught"))
 }
 
-/// `semantics.case_not_lowered_is_not_replaced_by_an_exit`, semantics.py:1274-1279
+/// `semantics.case_not_lowered_is_not_replaced_by_an_exit`, semantics.py:1291-1296
 pub fn semantics__case_not_lowered_is_not_replaced_by_an_exit(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_not_lowered_is_not_replaced_by_an_exit", args);
@@ -4385,7 +4420,7 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.remember"))
 }
 
-/// `semantics.replacing`, semantics.py:1266-1271
+/// `semantics.replacing`, semantics.py:1283-1288
 pub fn semantics__replacing(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("replacing", args);
@@ -4620,6 +4655,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_date_parts", semantics__case_date_parts),
     ("semantics.case_dates", semantics__case_dates),
     ("semantics.case_dictionary_order_and_keys", semantics__case_dictionary_order_and_keys),
+    ("semantics.case_digits_of_other_scripts", semantics__case_digits_of_other_scripts),
     ("semantics.case_division", semantics__case_division),
     ("semantics.case_encoded_with_a_null", semantics__case_encoded_with_a_null),
     ("semantics.case_filter_ends_where_its_function_stops", semantics__case_filter_ends_where_its_function_stops),
@@ -4639,6 +4675,8 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_isinstance", semantics__case_isinstance),
     ("semantics.case_iter_of_an_iterator_is_the_iterator", semantics__case_iter_of_an_iterator_is_the_iterator),
     ("semantics.case_json", semantics__case_json),
+    ("semantics.case_json_as_asked", semantics__case_json_as_asked),
+    ("semantics.case_json_keys_without_an_order", semantics__case_json_keys_without_an_order),
     ("semantics.case_json_of_a_date", semantics__case_json_of_a_date),
     ("semantics.case_json_of_a_tuple_as_key", semantics__case_json_of_a_tuple_as_key),
     ("semantics.case_json_of_itself", semantics__case_json_of_itself),

@@ -464,8 +464,92 @@ fn number_text(s: &str) -> Option<String> {
     placed.then(|| s.trim().replace('_', ""))
 }
 
+/// The zero of each other script's decimal digits, in Unicode 15.0.0; the others
+/// follow it.
+const ZEROS: &[char] = &[
+    '\u{660}',
+    '\u{6f0}',
+    '\u{7c0}',
+    '\u{966}',
+    '\u{9e6}',
+    '\u{a66}',
+    '\u{ae6}',
+    '\u{b66}',
+    '\u{be6}',
+    '\u{c66}',
+    '\u{ce6}',
+    '\u{d66}',
+    '\u{de6}',
+    '\u{e50}',
+    '\u{ed0}',
+    '\u{f20}',
+    '\u{1040}',
+    '\u{1090}',
+    '\u{17e0}',
+    '\u{1810}',
+    '\u{1946}',
+    '\u{19d0}',
+    '\u{1a80}',
+    '\u{1a90}',
+    '\u{1b50}',
+    '\u{1bb0}',
+    '\u{1c40}',
+    '\u{1c50}',
+    '\u{a620}',
+    '\u{a8d0}',
+    '\u{a900}',
+    '\u{a9d0}',
+    '\u{a9f0}',
+    '\u{aa50}',
+    '\u{abf0}',
+    '\u{ff10}',
+    '\u{104a0}',
+    '\u{10d30}',
+    '\u{11066}',
+    '\u{110f0}',
+    '\u{11136}',
+    '\u{111d0}',
+    '\u{112f0}',
+    '\u{11450}',
+    '\u{114d0}',
+    '\u{11650}',
+    '\u{116c0}',
+    '\u{11730}',
+    '\u{118e0}',
+    '\u{11950}',
+    '\u{11c50}',
+    '\u{11d50}',
+    '\u{11da0}',
+    '\u{11f50}',
+    '\u{16a60}',
+    '\u{16ac0}',
+    '\u{16b50}',
+    '\u{1d7ce}',
+    '\u{1d7d8}',
+    '\u{1d7e2}',
+    '\u{1d7ec}',
+    '\u{1d7f6}',
+    '\u{1e140}',
+    '\u{1e2f0}',
+    '\u{1e4f0}',
+    '\u{1e950}',
+    '\u{1fbf0}',
+];
+
+/// A text with ASCII digits in place of any others.
+fn ascii_digits(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.is_ascii() {
+        return s.into();
+    }
+    let digit = |c: char| {
+        let zero = ZEROS[..ZEROS.partition_point(|zero| *zero <= c)].last()?;
+        char::from_digit(u32::from(c) - u32::from(*zero), 10)
+    };
+    s.chars().map(|c| digit(c).unwrap_or(c)).collect()
+}
+
 fn parse_int(s: &str) -> R {
-    let parsed = number_text(s).map(|text| text.parse());
+    let parsed = number_text(&ascii_digits(s)).map(|text| text.parse());
     match parsed {
         Some(Ok(i)) => Ok(Value::Int(i)),
         Some(Err(e))
@@ -783,7 +867,30 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let parts = parts.into_iter().map(Some).collect();
             Iter::ZipLongest { parts, fill }.into_value()
         }
-        "json.dumps" => Value::str(crate::format::json(&p.required("obj")?)?),
+        "json.dumps" => {
+            let value = p.required("obj")?;
+            let mut how = crate::format::Json::default();
+            if let Some(sort) = p.keyword_only("sort_keys") {
+                how.sort_keys = sort.truthy();
+            }
+            if let Some(ascii) = p.keyword_only("ensure_ascii") {
+                how.ascii = ascii.truthy();
+            }
+            if p.keyword_only("indent").is_some_and(|v| !v.is_none()) {
+                return Err(Exc::not_lowered("json.dumps(indent=...)"));
+            }
+            let separators = p.keyword_only("separators").filter(|v| !v.is_none());
+            let separators = separators.map(|v| ops::unpack(&v, 2)).transpose()?;
+            let separators: Vec<Value> = separators.into_iter().flatten().collect();
+            match &*separators {
+                [] => {}
+                [Value::Str(items), Value::Str(keys)] => {
+                    (how.between_items, how.after_key) = (items, keys);
+                }
+                _ => return Err(Exc::type_error("separators of json.dumps()")),
+            }
+            Value::str(how.dumps(&value)?)
+        }
         "zip" => {
             let strict = p.keyword_only("strict").is_some_and(|v| v.truthy());
             let parts = items(&p.varargs())?.iter().map(iter).collect::<R<_>>()?;
