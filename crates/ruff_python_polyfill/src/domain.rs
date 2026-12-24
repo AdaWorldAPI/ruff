@@ -82,11 +82,14 @@ impl Domain {
             [Value::Str(field), Value::Str(operator), value] => {
                 Self::leaf(Rc::clone(field), operator, value.clone()).map(Rc::new)
             }
-            [
-                Value::Int(constant @ 0..=1),
-                Value::Str(operator),
-                Value::Int(1),
-            ] if &**operator == "=" => Ok(Rc::new(Self::Bool(*constant == 1))),
+            // `(1, "=", 1)` and `(0, "=", 1)`, and whatever equals them.
+            [constant, Value::Str(operator), one]
+                if &**operator == "="
+                    && one.py_eq(&Value::Int(1))
+                    && [0, 1].iter().any(|n| constant.py_eq(&Value::Int(*n))) =>
+            {
+                Ok(Rc::new(Self::Bool(constant.py_eq(&Value::Int(1)))))
+            }
             args => {
                 let args = crate::format::repr(&Value::tuple(args.to_vec()));
                 Err(Exc::type_error(format!(
@@ -270,7 +273,11 @@ impl Domain {
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::Leaf(field, operator, value), Self::Leaf(of, by, other)) => {
                 (field, operator) == (of, by)
-                    && value.type_name() == other.type_name()
+                    && match (value, other) {
+                        // Each kind of view is a class of its own.
+                        (Value::View(_, a), Value::View(_, b)) => a == b,
+                        _ => value.type_name() == other.type_name(),
+                    }
                     && value.py_eq(other)
             }
             (Self::Not(a), Self::Not(b)) => a.same(b),
@@ -439,6 +446,27 @@ mod tests {
         ] {
             assert_eq!(show(&domain), expected);
         }
+        // The two constants, by equality.
+        let (yes, zero, two) = (Value::Bool(true), Value::Float(0.0), Value::Int(2));
+        let of_values = |a: &Value, b: &Value| vec![a.clone(), Value::str("="), b.clone()];
+        let made = run("odoo.Domain", of_values(&yes, &yes)).unwrap();
+        assert_eq!(show(&made), "[(1, '=', 1)]");
+        let made = parse(vec![Value::tuple(of_values(&zero, &one))]).unwrap();
+        assert_eq!(show(&made), "[(0, '=', 1)]");
+        for (a, b) in [(&two, &one), (&one, &two)] {
+            assert!(run("odoo.Domain", of_values(a, b)).is_err());
+        }
+        // The keys of one dictionary equal the items of another, not as values.
+        let view = |key: Value, part| {
+            let mut dict = Dict::default();
+            dict.insert(key, one.clone()).unwrap();
+            Value::View(Rc::new(std::cell::RefCell::new(dict)), part)
+        };
+        let pair = Value::tuple(vec![Value::str("x"), one.clone()]);
+        let (keys, items) = (view(pair, Part::Keys), view(Value::str("x"), Part::Items));
+        assert!(keys.py_eq(&items));
+        let (keys, items) = (of("a", "in", keys), of("a", "in", items));
+        assert!(!keys.py_eq(&items) && items.py_eq(&items.clone()));
         // Everything is what an empty list was.
         assert!(!all.truthy() && none.truthy() && a.truthy());
         assert!(a.py_eq(&of("a", "=", one.clone())));
