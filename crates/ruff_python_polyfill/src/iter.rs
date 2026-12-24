@@ -2,7 +2,7 @@
 //! that grows during the loop yields the new items, and a dictionary that
 //! changes size raises.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::call::{Args, Ctx, call};
@@ -28,6 +28,13 @@ pub enum Iter {
         len: usize,
     },
     Fixed(std::vec::IntoIter<Value>),
+    /// One of several that go over the same items, each at its own place.
+    Tee {
+        items: Rc<Pulled>,
+        at: Later,
+    },
+    /// So many items at most.
+    First(Rc<RefCell<Iter>>, usize),
     /// The same value so many times, or without an end.
     Repeat(Value, Option<i64>),
     /// With the next index, unless it leaves 64 bits.
@@ -56,6 +63,44 @@ pub enum Iter {
     Shared(Rc<RefCell<Iter>>),
     /// An object with `__next__`.
     Object(Value),
+}
+
+/// What the parts of a `tee` go over.
+pub struct Pulled {
+    items: Rc<RefCell<Iter>>,
+    /// Whether one of them is asking for the next item.
+    busy: Cell<bool>,
+}
+
+impl Pulled {
+    pub(crate) fn new(items: Rc<RefCell<Iter>>) -> Self {
+        let busy = Cell::new(false);
+        Self { items, busy }
+    }
+
+    fn pull(&self) -> R<Option<Value>> {
+        if self.busy.replace(true) {
+            return Err(Exc::new("RuntimeError", "cannot re-enter the tee iterator"));
+        }
+        let item = Iter::Shared(Rc::clone(&self.items)).next();
+        self.busy.set(false);
+        item
+    }
+}
+
+/// The item at a place and the place after it, once somebody was there. What
+/// every part has passed is gone.
+#[derive(Clone, Default)]
+pub struct Later(Rc<RefCell<Option<(Value, Later)>>>);
+
+impl Drop for Later {
+    fn drop(&mut self) {
+        // One after the other: each in the one before would be a deep call.
+        let mut next = Rc::get_mut(&mut self.0).and_then(|own| own.get_mut().take());
+        while let Some((_, mut after)) = next {
+            next = Rc::get_mut(&mut after.0).and_then(|own| own.get_mut().take());
+        }
+    }
 }
 
 fn entry(dict: &Dict, part: Part, at: usize) -> Option<Value> {
@@ -151,6 +196,27 @@ impl Iter {
                 self.or_done(item)
             }
             Self::Fixed(items) => items.next(),
+            Self::Tee { items, at } => {
+                let known = at.0.borrow().clone();
+                let (item, after) = match known {
+                    Some(known) => known,
+                    None => match items.pull()? {
+                        Some(item) => at.0.borrow_mut().insert((item, Later::default())).clone(),
+                        None => return Ok(None),
+                    },
+                };
+                *at = after;
+                Some(item)
+            }
+            Self::First(_, 0) => None,
+            Self::First(items, left) => {
+                *left -= 1;
+                let item = Self::Shared(Rc::clone(items)).next();
+                if item.is_err() {
+                    *self = Self::Done;
+                }
+                self.or_done(item?)
+            }
             Self::Repeat(value, None) => Some(value.clone()),
             Self::Repeat(value, Some(left)) => (*left > 0).then(|| {
                 *left -= 1;

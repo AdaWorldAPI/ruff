@@ -237,27 +237,37 @@ fn read(ctx: &Ctx, member: &'static Member, this: Option<&Value>, class: &Value)
     })
 }
 
+/// The class of a field, when it is one of the program.
+pub(crate) fn of_field(ctx: &Ctx, field: &(Rc<str>, Rc<str>)) -> R<Option<&'static Class>> {
+    let class = ctx.host.field_class(&field.0, &field.1);
+    class.map(|name| named_class(ctx, name)).transpose()
+}
+
 /// The class and the object that a member is looked up for.
-fn parts(value: &Value) -> Option<(&'static Class, Option<&Value>)> {
-    match value {
+fn parts<'a>(ctx: &Ctx, value: &'a Value) -> R<Option<(&'static Class, Option<&'a Value>)>> {
+    Ok(match value {
         Value::Instance(i) => Some((i.class, Some(value))),
         Value::Class(class) => Some((class, None)),
+        Value::Field(field) => of_field(ctx, field)?.map(|class| (class, Some(value))),
         _ => None,
-    }
+    })
 }
 
 /// `value.name` of an object or a class; `None` when there is no such thing.
 pub(crate) fn attr(ctx: &Ctx, value: &Value, name: &str) -> R<Option<Value>> {
-    let Some((class, this)) = parts(value) else {
+    let Some((class, this)) = parts(ctx, value)? else {
         return Ok(None);
     };
     let own = Value::Class(class);
     let member = find(ctx, class, name, None, false);
-    let of_object = |instance: &Rc<Instance>| instance.attrs.borrow().get(name).cloned();
-    if let Value::Instance(instance) = value {
+    let of_object = || match value {
+        Value::Instance(i) => i.attrs.borrow().get(name).cloned(),
+        _ => None,
+    };
+    if this.is_some() {
         // A property comes before what the object has, anything else after it.
         let property = matches!(&member, Ok(Some(m)) if m.bind == Bind::Property);
-        if !property && let Some(value) = of_object(instance) {
+        if !property && let Some(value) = of_object() {
             return Ok(Some(value));
         }
     } else if class.is_enum() && class.items.contains(&name) {
@@ -275,6 +285,52 @@ pub(crate) fn attr(ctx: &Ctx, value: &Value, name: &str) -> R<Option<Value>> {
         return (fallback.f)(ctx, args).map(Some);
     }
     Ok(None)
+}
+
+/// `field.name`, as its class and what it has of its own say. `None` is for the
+/// host to answer: the member is left out of the class, or there is none.
+pub(crate) fn field_member(
+    ctx: &Ctx,
+    value: &Value,
+    field: &(Rc<str>, Rc<str>),
+    name: &str,
+) -> R<Option<Value>> {
+    let Some(class) = of_field(ctx, field)? else {
+        return Ok(None);
+    };
+    let whole = Value::Class(class);
+    // What was left out fails to be found, which is no failure of a member.
+    let member = find(ctx, class, name, None, false);
+    if let Ok(Some(member)) = &member
+        && member.bind == Bind::Property
+    {
+        return read(ctx, member, Some(value), &whole).map(Some);
+    }
+    if let Some(own) = ctx.host.field_own(ctx, &field.0, &field.1, name)? {
+        return Ok(Some(own));
+    }
+    match member {
+        Ok(Some(member)) => read(ctx, member, Some(value), &whole).map(Some),
+        Ok(None) => match find(ctx, class, "__getattr__", None, false)? {
+            Some(fallback) => {
+                let args = Args::new().pos(value.clone()).pos(Value::str(name));
+                (fallback.f)(ctx, args).map(Some)
+            }
+            None => Ok(None),
+        },
+        Err(_) => Ok(None),
+    }
+}
+
+/// `field.name(...)`.
+pub(crate) fn call_field(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
+    let Value::Field(field) = value else {
+        return Err(crate::ops::no_attribute(value, name));
+    };
+    match field_member(ctx, value, field, name)? {
+        Some(f) => call(ctx, &f, args),
+        None => ctx.host.field_call(ctx, &field.0, &field.1, name, args),
+    }
 }
 
 /// `value.name(...)` of an object or a class.
@@ -333,7 +389,7 @@ pub(crate) fn set_plainly(ctx: &Ctx, value: &Value, name: &str, new: Value) -> R
 /// `super().name` in a member of the class `of`, on what its first parameter
 /// is: an object or a class.
 pub fn super_attr(ctx: &Ctx, of: &str, first: &Value, name: &str) -> R {
-    let Some((class, this)) = parts(first) else {
+    let Some((class, this)) = parts(ctx, first)? else {
         return Err(Exc::type_error(
             "super(type, obj): obj must be an instance or subtype of type",
         ));
@@ -708,5 +764,123 @@ pub(crate) fn iter(value: &Value) -> R<Option<crate::Iter>> {
             None => Ok(None),
         },
         _ => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ops;
+    use crate::value::Records;
+
+    fn own(name: &'static str, bind: Bind, f: fn(&Ctx, Args) -> R) -> Member {
+        Member { name, bind, f }
+    }
+
+    fn classes() -> &'static [Class] {
+        let class = |name, mro, members: Vec<Member>, missing| Class {
+            name,
+            mro,
+            root: Root::Object,
+            members: members.leak(),
+            missing,
+            items: &[],
+        };
+        let shown = |ctx: &Ctx, args: Args| {
+            let name = ops::attr(ctx, &args.pos[0], "name")?;
+            Ok(Value::str(format!("<{}>", crate::format::str(&name))))
+        };
+        vec![
+            class(
+                "f.Base",
+                &["f.Base"],
+                vec![
+                    own("index", Bind::Value, |_, _| Ok(Value::str("none"))),
+                    own("is_text", Bind::Value, |_, _| Ok(Value::Bool(false))),
+                    own("shown", Bind::Method, shown),
+                    own("title", Bind::Property, |_, _| Ok(Value::str("title"))),
+                    own("broken", Bind::Property, |_, _| {
+                        Err(Exc::not_lowered("of a property"))
+                    }),
+                ],
+                &["left_out"],
+            ),
+            class(
+                "f.Char",
+                &["f.Char", "f.Base"],
+                vec![
+                    own("is_text", Bind::Value, |_, _| Ok(Value::Bool(true))),
+                    own("shown", Bind::Method, |ctx, args| {
+                        let base = super_call(ctx, "f.Char", &args.pos[0], "shown", Args::new())?;
+                        Ok(Value::str(format!("{}!", crate::format::str(&base))))
+                    }),
+                ],
+                &[],
+            ),
+        ]
+        .leak()
+    }
+
+    struct Fields;
+
+    impl Host for Fields {
+        fn field_type(&self, _: &str, _: &str) -> Option<crate::FieldType> {
+            None
+        }
+        fn field(&self, _: &Ctx, _: &Records, name: &str) -> R {
+            Err(Exc::not_lowered(name))
+        }
+        fn field_class(&self, _: &str, name: &str) -> Option<&str> {
+            (name != "plain").then_some("f.Char")
+        }
+        fn field_own(&self, _: &Ctx, _: &str, name: &str, attr: &str) -> R<Option<Value>> {
+            Ok(match attr {
+                "name" | "title" => Some(Value::str(name)),
+                "index" if name == "sorted" => Some(Value::str("btree")),
+                "shown" if name == "sorted" => Some(func("shown", |_, _| Ok(Value::str("own")))),
+                _ => None,
+            })
+        }
+        fn field_attr(&self, _: &str, _: &str, attr: &str) -> R {
+            Ok(Value::str(format!("host.{attr}")))
+        }
+        fn field_call(&self, _: &Ctx, _: &str, _: &str, method: &str, _: Args) -> R {
+            Ok(Value::str(format!("host.{method}()")))
+        }
+    }
+
+    #[test]
+    fn a_field_has_what_its_class_has() {
+        let ctx = Ctx::new(Rc::new(Fields), &[], 12).with_classes(classes());
+        let field = |name: &str| Value::Field(Rc::new(("m".into(), name.into())));
+        let attr = |of: &str, name| crate::format::str(&ops::attr(&ctx, &field(of), name).unwrap());
+        // Its own, then the class, of which a property comes first.
+        assert_eq!(attr("sorted", "index"), "btree");
+        assert_eq!(attr("code", "index"), "none");
+        assert_eq!(attr("code", "is_text"), "True");
+        assert_eq!(attr("code", "title"), "title");
+        // What is not compiled, or of no class, is the host's.
+        assert_eq!(attr("code", "left_out"), "host.left_out");
+        assert_eq!(attr("plain", "is_text"), "host.is_text");
+        let call = |of: &str, name| {
+            let given = ops::call_method(&ctx, &field(of), name, Args::new());
+            crate::format::str(&given.unwrap())
+        };
+        assert_eq!(call("code", "shown"), "<code>!");
+        assert_eq!(call("sorted", "shown"), "own");
+        // What fails in a member is no reason to ask the host.
+        let broken = ops::attr(&ctx, &field("code"), "broken").unwrap_err();
+        assert!(broken.to_string().contains("of a property"), "{broken}");
+        assert_eq!(call("code", "left_out"), "host.left_out()");
+        assert_eq!(call("plain", "shown"), "host.shown()");
+        let is_base = |of: &str| {
+            let args = Args::new()
+                .pos(field(of))
+                .pos(named(&ctx, "f.Base").unwrap());
+            crate::builtins::call(&ctx, "isinstance", args)
+                .unwrap()
+                .truthy()
+        };
+        assert!(is_base("code") && !is_base("plain"));
     }
 }

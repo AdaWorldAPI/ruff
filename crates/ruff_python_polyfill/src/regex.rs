@@ -2,10 +2,10 @@
 //!
 //! Patterns run on `fancy-regex`, which tries alternatives in Python's order.
 //! What the two spell differently is translated first; a pattern it does not
-//! take is an error, never another meaning. Of the flags only `re.I` and `re.S`
-//! are supported, and only when a pattern is compiled. Unlike Python, the engine
-//! can go back into a positive lookahead, which shows when a group is set in one
-//! and referred to after it.
+//! take is an error, never another meaning. Of the flags only `re.I`, `re.S`
+//! and `re.X` are supported, and only when a pattern is compiled. Unlike Python,
+//! the engine can go back into a positive lookahead, which shows when a group is
+//! set in one and referred to after it.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -18,6 +18,7 @@ use crate::value::{Dict, Exc, R, Value};
 
 pub(crate) const IGNORECASE: i64 = 2;
 pub(crate) const DOTALL: i64 = 16;
+pub(crate) const VERBOSE: i64 = 64;
 
 /// Where a match has to lie.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -35,6 +36,77 @@ pub struct Match {
     text: Rc<str>,
     groups: Vec<Option<(usize, usize)>>,
     regex: Rc<Regex>,
+}
+
+/// A pattern of `re.X` without its spaces and comments, which count only in a
+/// class of characters or after a backslash.
+fn terse(pattern: &str) -> R<String> {
+    // Between the numbers of a repetition a space makes it a plain text.
+    let in_repetition = |out: &str| {
+        let (before, numbers) = out.rsplit_once('{')?;
+        let open = numbers.bytes().all(|b| b.is_ascii_digit() || b == b',');
+        (open && !before.ends_with('\\')).then_some(())
+    };
+    let mut out = String::new();
+    let mut chars = pattern.chars().peekable();
+    // Whether in a class, and whether after the number of a group.
+    let (mut class, mut number) = (false, false);
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                out.push(c);
+                let escaped = chars.next();
+                out.extend(escaped);
+                number = escaped.is_some_and(|c| c.is_ascii_digit());
+                continue;
+            }
+            '[' if !class => {
+                class = true;
+                out.push(c);
+                out.extend(chars.next_if_eq(&'^'));
+                out.extend(chars.next_if_eq(&']'));
+            }
+            ']' if class => {
+                class = false;
+                out.push(c);
+            }
+            ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c' | '#' if !class => {
+                if c == '#' && out.ends_with("(?") {
+                    // A comment that is a group of its own.
+                    out.truncate(out.len() - 2);
+                    chars.by_ref().find(|c| *c == ')');
+                } else if c == '#' {
+                    chars.by_ref().find(|c| *c == '\n');
+                } else if in_repetition(&out).is_some() {
+                    return Err(Exc::not_lowered("a space after a brace of a pattern"));
+                }
+                if number && chars.peek().is_some_and(char::is_ascii_digit) {
+                    return Err(Exc::not_lowered("a digit after the number of a group"));
+                }
+                // What follows may still be a space.
+                continue;
+            }
+            c => {
+                out.push(c);
+                number &= c.is_ascii_digit();
+                continue;
+            }
+        }
+        number = false;
+    }
+    Ok(out)
+}
+
+/// Whether a group turns `re.X` on or off, for which the engine has other
+/// rules.
+fn switches_spaces(pattern: &str) -> bool {
+    pattern.split("(?").skip(1).any(|group| {
+        let flags = group.split(|c: char| !(c.is_ascii_alphabetic() || c == '-'));
+        let flags = flags
+            .take(1)
+            .filter(|f| group[f.len()..].starts_with([':', ')']));
+        flags.into_iter().any(|flags| flags.contains('x'))
+    })
 }
 
 /// Python's spelling of a pattern in that of `fancy-regex`.
@@ -86,6 +158,9 @@ fn compiled(pattern: &str, anchor: Anchor) -> R<Rc<Regex>> {
     let key = (pattern.to_owned(), anchor);
     if let Some(known) = KNOWN.with(|known| known.borrow().get(&key).cloned()) {
         return Ok(known);
+    }
+    if switches_spaces(pattern) {
+        return Err(Exc::not_lowered(format!("the spaces of {pattern:?}")));
     }
     let own = translated(pattern);
     let regex = Regex::new(&match anchor {
@@ -249,13 +324,31 @@ pub(crate) fn function(ctx: &Ctx, name: &str, p: &mut Params) -> R<Option<Value>
         return Ok(None);
     };
     let given = pattern(&p.required("pattern")?)?;
+    if name == "escape" {
+        let special = |c| "()[]{}?*+-|^$\\.&~# \t\n\r\x0b\x0c".contains(c);
+        let mut out = String::new();
+        for c in given.chars() {
+            if special(c) {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        return Ok(Some(Value::str(&*out)));
+    }
     if name == "compile" {
         let given = match (p.optional("flags")?, &given) {
             (None | Some(Value::Int(0)), given) => Rc::clone(given),
-            (Some(Value::Int(flags)), given) if flags & !(IGNORECASE | DOTALL) == 0 => {
+            (Some(Value::Int(flags)), given) if flags & !(IGNORECASE | DOTALL | VERBOSE) == 0 => {
                 let ignore = if flags & IGNORECASE == 0 { "" } else { "i" };
                 let dots = if flags & DOTALL == 0 { "" } else { "s" };
-                format!("(?{ignore}{dots}){given}").into()
+                let given = match flags & VERBOSE {
+                    0 => given.to_string(),
+                    _ => terse(given)?,
+                };
+                match flags & (IGNORECASE | DOTALL) {
+                    0 => given.into(),
+                    _ => format!("(?{ignore}{dots}){given}").into(),
+                }
             }
             _ => return Err(Exc::not_lowered("these flags of a pattern")),
         };

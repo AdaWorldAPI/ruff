@@ -23,7 +23,7 @@
 
 use ruff_python_polyfill as rt;
 
-/// `semantics.branching`, semantics.py:810-825
+/// `semantics.branching`, semantics.py:812-827
 pub fn semantics__branching(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("branching", args);
@@ -120,7 +120,7 @@ Ok(rt::Flow::Next)
     rt::call::left(run(ctx, args), "semantics.branching")
 }
 
-/// `semantics.case_a_lambda_is_a_default`, semantics.py:375-376
+/// `semantics.case_a_lambda_is_a_default`, semantics.py:377-378
 pub fn semantics__case_a_lambda_is_a_default(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_a_lambda_is_a_default", args);
@@ -139,7 +139,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_a_lambda_is_a_default")
 }
 
-/// `semantics.case_a_loop_sees_what_it_appends`, semantics.py:122-139
+/// `semantics.case_a_loop_sees_what_it_appends`, semantics.py:124-141
 pub fn semantics__case_a_loop_sees_what_it_appends(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_a_loop_sees_what_it_appends", args);
@@ -188,7 +188,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_a_loop_sees_what_it_appends")
 }
 
-/// `semantics.case_a_raise_in_finally_may_come_twice`, semantics.py:1203-1226
+/// `semantics.case_a_raise_in_finally_may_come_twice`, semantics.py:1205-1228
 pub fn semantics__case_a_raise_in_finally_may_come_twice(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_a_raise_in_finally_may_come_twice", args);
@@ -317,7 +317,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_a_raise_in_finally_may_come_twice")
 }
 
-/// `semantics.case_a_raise_in_finally_raises_what_is_pending`, semantics.py:1177-1200
+/// `semantics.case_a_raise_in_finally_raises_what_is_pending`, semantics.py:1179-1202
 pub fn semantics__case_a_raise_in_finally_raises_what_is_pending(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_a_raise_in_finally_raises_what_is_pending", args);
@@ -451,7 +451,178 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_a_raise_in_finally_raises_what_is_pending")
 }
 
-/// `semantics.case_aliasing`, semantics.py:105-119
+/// `semantics.case_a_span_without_an_opposite`, semantics.py:2185-2191
+pub fn semantics__case_a_span_without_an_opposite(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_span_without_an_opposite", args);
+p.finish()?;
+let mut l_out = rt::Value::Unbound;
+l_out = rt::Value::list(vec![rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::ops::neg(&rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().kw("days", rt::Value::Int(999999999)))?)?))?]);
+{
+let flow1: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::ops::neg(&rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().kw("days", rt::Value::Int(999999999)).kw("microseconds", rt::Value::Int(1)))?)?))?;
+Ok(rt::Flow::Next)
+})()) };
+match flow1 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v2)) => {
+return Ok(v2);
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e3) if matches!(&*e3.kind, "OverflowError") => {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("none")))?;
+}
+Err(e3) => return Err(e3),
+}
+}
+return Ok(rt::call::load(&l_out, "out")?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_span_without_an_opposite")
+}
+
+/// `semantics.case_a_tee_is_asked_while_it_asks`, semantics.py:2070-2081
+pub fn semantics__case_a_tee_is_asked_while_it_asks(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_tee_is_asked_while_it_asks", args);
+p.finish()?;
+let mut l_ask = rt::Value::Unbound;
+let mut l_first = rt::Value::Unbound;
+let l_second = rt::unbound();
+let l_seen = rt::unbound();
+l_ask = {
+let l_second = l_second.clone();
+let l_seen = l_seen.clone();
+rt::func("ask", move |ctx, args| {
+let mut p = rt::Params::new("ask", args);
+let mut l_n = p.required("n")?;
+p.finish()?;
+let mut l_e = rt::Value::Unbound;
+if { let c1 = rt::call::load(&l_n, "n")?; let c2 = rt::Value::Int(0); rt::ops::eq(&c1, &c2)? } {
+{
+let flow3: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::builtins::call(ctx, "next", rt::Args::new().pos(l_second.get("second")?))?;
+Ok(rt::Flow::Next)
+})()) };
+match flow3 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v4)) => {
+return Ok(v4);
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e5) if matches!(&*e5.kind, "NotImplementedError" | "RecursionError" | "RuntimeError") => {
+l_e = rt::Value::Error(std::rc::Rc::new(e5.clone()));
+let flow6: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::call_method(ctx, &l_seen.get("seen")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?))?;
+Ok(rt::Flow::Next)
+})()) };
+l_e = rt::Value::Unbound;
+match flow6 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v7)) => {
+return Ok(v7);
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e8) => return Err(e8),
+}
+}
+Err(e5) => return Err(e5),
+}
+}
+}
+return Ok(rt::call::load(&l_n, "n")?);
+Ok(rt::Value::None)
+})
+};
+l_seen.set(rt::Value::list(vec![]));
+{
+let v9 = rt::builtins::call(ctx, "itertools.tee", rt::Args::new().pos(rt::builtins::call(ctx, "map", rt::Args::new().pos(rt::call::load(&l_ask, "ask")?).pos(rt::Value::list(vec![rt::Value::Int(0), rt::Value::Int(1)])))?))?;
+let mut u10 = rt::ops::unpack(&v9.clone(), 2)?;
+let i11 = u10.next().unwrap_or(rt::Value::None);
+l_first = i11;
+let i12 = u10.next().unwrap_or(rt::Value::None);
+l_second.set(i12);
+}
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::call::load(&l_first, "first")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_first, "first")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(l_second.get("second")?))?, l_seen.get("seen")?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_tee_is_asked_while_it_asks")
+}
+
+/// `semantics.case_a_tee_that_is_far_ahead`, semantics.py:2084-2087
+pub fn semantics__case_a_tee_that_is_far_ahead(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_tee_that_is_far_ahead", args);
+p.finish()?;
+let mut l_first = rt::Value::Unbound;
+let mut l_second = rt::Value::Unbound;
+let mut l_total = rt::Value::Unbound;
+{
+let v1 = rt::builtins::call(ctx, "itertools.tee", rt::Args::new().pos(rt::builtins::call(ctx, "range", rt::Args::new().pos(rt::Value::Int(200000)))?))?;
+let mut u2 = rt::ops::unpack(&v1.clone(), 2)?;
+let i3 = u2.next().unwrap_or(rt::Value::None);
+l_first = i3;
+let i4 = u2.next().unwrap_or(rt::Value::None);
+l_second = i4;
+}
+l_total = rt::builtins::call(ctx, "sum", rt::Args::new().pos(rt::call::load(&l_first, "first")?))?;
+return Ok(rt::Value::list(vec![rt::call::load(&l_total, "total")?, rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::call::load(&l_second, "second")?))?, rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::call::load(&l_second, "second")?))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_tee_that_is_far_ahead")
+}
+
+/// `semantics.case_a_time_after_the_last`, semantics.py:2194-2198
+pub fn semantics__case_a_time_after_the_last(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_time_after_the_last", args);
+p.finish()?;
+let mut l_e = rt::Value::Unbound;
+{
+let flow1: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+return Ok(rt::Flow::Return(rt::ops::binary(rt::ops::Op::Add, &rt::builtins::call(ctx, "datetime.datetime", rt::Args::new().pos(rt::Value::Int(9999)).pos(rt::Value::Int(12)).pos(rt::Value::Int(31)).pos(rt::Value::Int(23)).pos(rt::Value::Int(59)).pos(rt::Value::Int(59)))?, &rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().kw("seconds", rt::Value::Int(1)))?)?));
+Ok(rt::Flow::Next)
+})()) };
+match flow1 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v2)) => {
+return Ok(v2);
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e3) if matches!(&*e3.kind, "OverflowError") => {
+l_e = rt::Value::Error(std::rc::Rc::new(e3.clone()));
+let flow4: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+return Ok(rt::Flow::Return(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?));
+Ok(rt::Flow::Next)
+})()) };
+l_e = rt::Value::Unbound;
+match flow4 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v5)) => {
+return Ok(v5);
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e6) => return Err(e6),
+}
+}
+Err(e3) => return Err(e3),
+}
+}
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_time_after_the_last")
+}
+
+/// `semantics.case_aliasing`, semantics.py:107-121
 pub fn semantics__case_aliasing(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_aliasing", args);
@@ -497,7 +668,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_aliasing")
 }
 
-/// `semantics.case_an_empty_match_before_characters`, semantics.py:1738-1739
+/// `semantics.case_an_empty_match_before_characters`, semantics.py:1744-1745
 pub fn semantics__case_an_empty_match_before_characters(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_an_empty_match_before_characters", args);
@@ -509,7 +680,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_an_empty_match_before_characters")
 }
 
-/// `semantics.case_an_except_lets_others_pass`, semantics.py:769-773
+/// `semantics.case_an_except_lets_others_pass`, semantics.py:771-775
 pub fn semantics__case_an_except_lets_others_pass(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_an_except_lets_others_pass", args);
@@ -538,7 +709,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_an_except_lets_others_pass")
 }
 
-/// `semantics.case_assignment_expressions`, semantics.py:191-198
+/// `semantics.case_assignment_expressions`, semantics.py:193-200
 pub fn semantics__case_assignment_expressions(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_assignment_expressions", args);
@@ -588,7 +759,21 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_assignment_expressions")
 }
 
-/// `semantics.case_changed_while_iterating`, semantics.py:638-642
+/// `semantics.case_bytes`, semantics.py:2052-2053
+pub fn semantics__case_bytes(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_bytes", args);
+p.finish()?;
+return Ok({ let mut x1: Vec<rt::Value> = Vec::new(); let mut it2 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::str("a"), rt::ops::call_method(ctx, &rt::Value::str("a"), "encode", rt::Args::new())?, rt::Value::None]))?; let mut l_x = rt::Value::Unbound;
+while let Some(v3) = it2.next()? { l_x = v3;
+x1.push(rt::builtins::call(ctx, "isinstance", rt::Args::new().pos(rt::call::load(&l_x, "x")?).pos(rt::Value::Builtin("bytes")))?); } rt::Value::list(x1) });
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_bytes")
+}
+
+/// `semantics.case_changed_while_iterating`, semantics.py:640-644
 pub fn semantics__case_changed_while_iterating(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_changed_while_iterating", args);
@@ -613,7 +798,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_changed_while_iterating")
 }
 
-/// `semantics.case_class_attribute_that_is_missing`, semantics.py:1546-1547
+/// `semantics.case_class_attribute_that_is_missing`, semantics.py:1552-1553
 pub fn semantics__case_class_attribute_that_is_missing(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_attribute_that_is_missing", args);
@@ -625,7 +810,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_attribute_that_is_missing")
 }
 
-/// `semantics.case_class_attribute_that_is_refused`, semantics.py:1539-1543
+/// `semantics.case_class_attribute_that_is_refused`, semantics.py:1545-1549
 pub fn semantics__case_class_attribute_that_is_refused(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_attribute_that_is_refused", args);
@@ -672,7 +857,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_attribute_that_is_refused")
 }
 
-/// `semantics.case_class_attributes`, semantics.py:1525-1536
+/// `semantics.case_class_attributes`, semantics.py:1531-1542
 pub fn semantics__case_class_attributes(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_attributes", args);
@@ -718,7 +903,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_attributes")
 }
 
-/// `semantics.case_class_comparison_that_raises`, semantics.py:1579-1583
+/// `semantics.case_class_comparison_that_raises`, semantics.py:1585-1589
 pub fn semantics__case_class_comparison_that_raises(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_comparison_that_raises", args);
@@ -762,7 +947,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_comparison_that_raises")
 }
 
-/// `semantics.case_class_comparison_that_raises_and_is_not_caught`, semantics.py:1586-1587
+/// `semantics.case_class_comparison_that_raises_and_is_not_caught`, semantics.py:1592-1593
 pub fn semantics__case_class_comparison_that_raises_and_is_not_caught(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_comparison_that_raises_and_is_not_caught", args);
@@ -774,7 +959,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_comparison_that_raises_and_is_not_caught")
 }
 
-/// `semantics.case_class_comparison_that_raises_before_a_call`, semantics.py:1849-1859
+/// `semantics.case_class_comparison_that_raises_before_a_call`, semantics.py:1855-1865
 pub fn semantics__case_class_comparison_that_raises_before_a_call(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_comparison_that_raises_before_a_call", args);
@@ -831,7 +1016,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_comparison_that_raises_before_a_call")
 }
 
-/// `semantics.case_class_construction`, semantics.py:1517-1522
+/// `semantics.case_class_construction`, semantics.py:1523-1528
 pub fn semantics__case_class_construction(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_construction", args);
@@ -856,7 +1041,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_construction")
 }
 
-/// `semantics.case_class_error_given`, semantics.py:1575-1576
+/// `semantics.case_class_error_given`, semantics.py:1581-1582
 pub fn semantics__case_class_error_given(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_error_given", args);
@@ -868,7 +1053,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_error_given")
 }
 
-/// `semantics.case_class_failure_stops_what_follows`, semantics.py:1928-1939
+/// `semantics.case_class_failure_stops_what_follows`, semantics.py:1934-1945
 pub fn semantics__case_class_failure_stops_what_follows(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_failure_stops_what_follows", args);
@@ -919,7 +1104,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_failure_stops_what_follows")
 }
 
-/// `semantics.case_class_items`, semantics.py:1565-1572
+/// `semantics.case_class_items`, semantics.py:1571-1578
 pub fn semantics__case_class_items(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_items", args);
@@ -955,7 +1140,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_items")
 }
 
-/// `semantics.case_class_object_takes_nothing`, semantics.py:1825-1826
+/// `semantics.case_class_object_takes_nothing`, semantics.py:1831-1832
 pub fn semantics__case_class_object_takes_nothing(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_object_takes_nothing", args);
@@ -967,7 +1152,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_object_takes_nothing")
 }
 
-/// `semantics.case_class_operator_of_one_class`, semantics.py:1805-1806
+/// `semantics.case_class_operator_of_one_class`, semantics.py:1811-1812
 pub fn semantics__case_class_operator_of_one_class(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_operator_of_one_class", args);
@@ -979,7 +1164,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_operator_of_one_class")
 }
 
-/// `semantics.case_class_operator_without_an_answer`, semantics.py:1561-1562
+/// `semantics.case_class_operator_without_an_answer`, semantics.py:1567-1568
 pub fn semantics__case_class_operator_without_an_answer(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_operator_without_an_answer", args);
@@ -991,7 +1176,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_operator_without_an_answer")
 }
 
-/// `semantics.case_class_operators`, semantics.py:1550-1558
+/// `semantics.case_class_operators`, semantics.py:1556-1564
 pub fn semantics__case_class_operators(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_operators", args);
@@ -1021,7 +1206,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_operators")
 }
 
-/// `semantics.case_class_operators_reflected`, semantics.py:1800-1802
+/// `semantics.case_class_operators_reflected`, semantics.py:1806-1808
 pub fn semantics__case_class_operators_reflected(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_operators_reflected", args);
@@ -1046,7 +1231,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_operators_reflected")
 }
 
-/// `semantics.case_class_rebound_and_late`, semantics.py:1919-1925
+/// `semantics.case_class_rebound_and_late`, semantics.py:1925-1931
 pub fn semantics__case_class_rebound_and_late(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_rebound_and_late", args);
@@ -1066,7 +1251,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_rebound_and_late")
 }
 
-/// `semantics.case_class_results_that_fit`, semantics.py:1829-1830
+/// `semantics.case_class_results_that_fit`, semantics.py:1835-1836
 pub fn semantics__case_class_results_that_fit(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_results_that_fit", args);
@@ -1078,7 +1263,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_results_that_fit")
 }
 
-/// `semantics.case_class_that_cannot_be_hashed`, semantics.py:1590-1591
+/// `semantics.case_class_that_cannot_be_hashed`, semantics.py:1596-1597
 pub fn semantics__case_class_that_cannot_be_hashed(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_that_cannot_be_hashed", args);
@@ -1090,7 +1275,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_that_cannot_be_hashed")
 }
 
-/// `semantics.case_class_with_a_hash_that_is_none`, semantics.py:1821-1822
+/// `semantics.case_class_with_a_hash_that_is_none`, semantics.py:1827-1828
 pub fn semantics__case_class_with_a_hash_that_is_none(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_with_a_hash_that_is_none", args);
@@ -1102,7 +1287,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_with_a_hash_that_is_none")
 }
 
-/// `semantics.case_class_with_a_length_that_is_none`, semantics.py:1817-1818
+/// `semantics.case_class_with_a_length_that_is_none`, semantics.py:1823-1824
 pub fn semantics__case_class_with_a_length_that_is_none(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_with_a_length_that_is_none", args);
@@ -1114,7 +1299,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_with_a_length_that_is_none")
 }
 
-/// `semantics.case_class_without_a_length`, semantics.py:1813-1814
+/// `semantics.case_class_without_a_length`, semantics.py:1819-1820
 pub fn semantics__case_class_without_a_length(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_without_a_length", args);
@@ -1126,7 +1311,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_without_a_length")
 }
 
-/// `semantics.case_class_without_a_truth`, semantics.py:1809-1810
+/// `semantics.case_class_without_a_truth`, semantics.py:1815-1816
 pub fn semantics__case_class_without_a_truth(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_without_a_truth", args);
@@ -1138,7 +1323,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_without_a_truth")
 }
 
-/// `semantics.case_class_without_arguments`, semantics.py:1594-1595
+/// `semantics.case_class_without_arguments`, semantics.py:1600-1601
 pub fn semantics__case_class_without_arguments(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_class_without_arguments", args);
@@ -1150,7 +1335,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_class_without_arguments")
 }
 
-/// `semantics.case_closures_share_variables`, semantics.py:142-165
+/// `semantics.case_closures_share_variables`, semantics.py:144-167
 pub fn semantics__case_closures_share_variables(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_closures_share_variables", args);
@@ -1231,7 +1416,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_closures_share_variables")
 }
 
-/// `semantics.case_comprehensions`, semantics.py:168-172
+/// `semantics.case_comprehensions`, semantics.py:170-174
 pub fn semantics__case_comprehensions(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_comprehensions", args);
@@ -1270,7 +1455,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_comprehensions")
 }
 
-/// `semantics.case_contains_is_a_function`, semantics.py:512-520
+/// `semantics.case_contains_is_a_function`, semantics.py:514-522
 pub fn semantics__case_contains_is_a_function(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_contains_is_a_function", args);
@@ -1287,7 +1472,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_contains_is_a_function")
 }
 
-/// `semantics.case_contains_of_a_number`, semantics.py:523-525
+/// `semantics.case_contains_of_a_number`, semantics.py:525-527
 pub fn semantics__case_contains_of_a_number(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_contains_of_a_number", args);
@@ -1301,7 +1486,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_contains_of_a_number")
 }
 
-/// `semantics.case_contains_of_the_values_of_a_dict`, semantics.py:528-530
+/// `semantics.case_contains_of_the_values_of_a_dict`, semantics.py:530-532
 pub fn semantics__case_contains_of_the_values_of_a_dict(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_contains_of_the_values_of_a_dict", args);
@@ -1315,7 +1500,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_contains_of_the_values_of_a_dict")
 }
 
-/// `semantics.case_contains_takes_one_argument`, semantics.py:533-534
+/// `semantics.case_contains_takes_one_argument`, semantics.py:535-536
 pub fn semantics__case_contains_takes_one_argument(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_contains_takes_one_argument", args);
@@ -1327,7 +1512,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_contains_takes_one_argument")
 }
 
-/// `semantics.case_counters`, semantics.py:213-215
+/// `semantics.case_counters`, semantics.py:215-217
 pub fn semantics__case_counters(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_counters", args);
@@ -1351,7 +1536,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_counters")
 }
 
-/// `semantics.case_date_compared_with_a_string`, semantics.py:698-699
+/// `semantics.case_date_compared_with_a_string`, semantics.py:700-701
 pub fn semantics__case_date_compared_with_a_string(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_date_compared_with_a_string", args);
@@ -1363,7 +1548,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_date_compared_with_a_string")
 }
 
-/// `semantics.case_date_order`, semantics.py:682-685
+/// `semantics.case_date_order`, semantics.py:684-687
 pub fn semantics__case_date_order(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_date_order", args);
@@ -1379,7 +1564,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_date_order")
 }
 
-/// `semantics.case_date_out_of_range`, semantics.py:694-695
+/// `semantics.case_date_out_of_range`, semantics.py:696-697
 pub fn semantics__case_date_out_of_range(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_date_out_of_range", args);
@@ -1391,7 +1576,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_date_out_of_range")
 }
 
-/// `semantics.case_date_parts`, semantics.py:673-679
+/// `semantics.case_date_parts`, semantics.py:675-681
 pub fn semantics__case_date_parts(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_date_parts", args);
@@ -1407,7 +1592,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_date_parts")
 }
 
-/// `semantics.case_dates`, semantics.py:658-670
+/// `semantics.case_dates`, semantics.py:660-672
 pub fn semantics__case_dates(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_dates", args);
@@ -1465,7 +1650,21 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_dates")
 }
 
-/// `semantics.case_decorated_within`, semantics.py:1706-1719
+/// `semantics.case_datetime_from_iso`, semantics.py:2169-2170
+pub fn semantics__case_datetime_from_iso(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_datetime_from_iso", args);
+p.finish()?;
+return Ok({ let mut x1: Vec<rt::Value> = Vec::new(); let mut it2 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::str("2024-02-29 01:02:03"), rt::Value::str("2024-02-29T01:02:03.5"), rt::Value::str("2024-02-29")]))?; let mut l_s = rt::Value::Unbound;
+while let Some(v3) = it2.next()? { l_s = v3;
+x1.push(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::builtins::call(ctx, "datetime.datetime.fromisoformat", rt::Args::new().pos(rt::call::load(&l_s, "s")?))?))?); } rt::Value::list(x1) });
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_datetime_from_iso")
+}
+
+/// `semantics.case_decorated_within`, semantics.py:1712-1725
 pub fn semantics__case_decorated_within(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_decorated_within", args);
@@ -1536,7 +1735,69 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_decorated_within")
 }
 
-/// `semantics.case_dictionary_order_and_keys`, semantics.py:89-102
+/// `semantics.case_deep_copies`, semantics.py:2146-2153
+pub fn semantics__case_deep_copies(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_deep_copies", args);
+p.finish()?;
+let mut l_given = rt::Value::Unbound;
+let mut l_inner = rt::Value::Unbound;
+let mut l_other = rt::Value::Unbound;
+l_inner = rt::Value::list(vec![rt::Value::Int(1), { let mut d1 = rt::Dict::default(); d1.insert(rt::Value::str("a"), rt::Value::tuple(vec![rt::Value::Int(2), rt::Value::list(vec![rt::Value::Int(3)])]))?; rt::Value::dict(d1) }]);
+l_given = { let mut d2 = rt::Dict::default(); d2.insert(rt::Value::str("x"), rt::call::load(&l_inner, "inner")?)?; d2.insert(rt::Value::str("y"), rt::call::load(&l_inner, "inner")?)?; d2.insert(rt::Value::str("z"), rt::builtins::call(ctx, "collections.defaultdict", rt::Args::new().pos(rt::Value::Builtin("list")))?)?; rt::Value::dict(d2) };
+l_other = rt::builtins::call(ctx, "copy.deepcopy", rt::Args::new().pos(rt::call::load(&l_given, "given")?))?;
+rt::ops::call_method(ctx, &rt::ops::getitem(ctx, &rt::call::load(&l_other, "other")?, &rt::Value::str("x"))?, "append", rt::Args::new().pos(rt::Value::Int(4)))?;
+rt::ops::call_method(ctx, &rt::ops::getitem(ctx, &rt::ops::getitem(ctx, &rt::ops::getitem(ctx, &rt::ops::getitem(ctx, &rt::call::load(&l_other, "other")?, &rt::Value::str("x"))?, &rt::Value::Int(1))?, &rt::Value::str("a"))?, &rt::Value::Int(1))?, "append", rt::Args::new().pos(rt::Value::Int(5)))?;
+rt::ops::call_method(ctx, &rt::ops::getitem(ctx, &rt::ops::getitem(ctx, &rt::call::load(&l_other, "other")?, &rt::Value::str("z"))?, &rt::Value::Int(1))?, "append", rt::Args::new().pos(rt::Value::Int(6)))?;
+return Ok(rt::Value::list(vec![rt::ops::getitem(ctx, &rt::call::load(&l_given, "given")?, &rt::Value::str("x"))?, rt::builtins::call(ctx, "dict", rt::Args::new().pos(rt::ops::getitem(ctx, &rt::call::load(&l_given, "given")?, &rt::Value::str("z"))?))?, rt::ops::getitem(ctx, &rt::call::load(&l_other, "other")?, &rt::Value::str("x"))?, rt::builtins::call(ctx, "dict", rt::Args::new().pos(rt::ops::getitem(ctx, &rt::call::load(&l_other, "other")?, &rt::Value::str("z"))?))?, rt::Value::Bool({ let c3 = rt::ops::getitem(ctx, &rt::call::load(&l_other, "other")?, &rt::Value::str("x"))?; let c4 = rt::ops::getitem(ctx, &rt::call::load(&l_other, "other")?, &rt::Value::str("y"))?; rt::ops::is(&c3, &c4) }), rt::Value::Bool({ let c5 = rt::ops::getitem(ctx, &rt::call::load(&l_other, "other")?, &rt::Value::str("x"))?; let c6 = rt::call::load(&l_inner, "inner")?; rt::ops::is(&c5, &c6) })]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_deep_copies")
+}
+
+/// `semantics.case_deep_copies_of_tuples`, semantics.py:2156-2161
+pub fn semantics__case_deep_copies_of_tuples(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_deep_copies_of_tuples", args);
+p.finish()?;
+let mut l_first = rt::Value::Unbound;
+let mut l_loop = rt::Value::Unbound;
+let mut l_looped = rt::Value::Unbound;
+let mut l_open_ = rt::Value::Unbound;
+let mut l_plain = rt::Value::Unbound;
+let mut l_second = rt::Value::Unbound;
+let mut l_third = rt::Value::Unbound;
+{
+let v1 = rt::Value::tuple(vec![rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::tuple(vec![rt::Value::str("a")])]), rt::Value::tuple(vec![rt::Value::list(vec![rt::Value::Int(1)])])]);
+let mut u2 = rt::ops::unpack(&v1.clone(), 2)?;
+let i3 = u2.next().unwrap_or(rt::Value::None);
+l_plain = i3;
+let i4 = u2.next().unwrap_or(rt::Value::None);
+l_open_ = i4;
+}
+l_loop = rt::Value::tuple(vec![rt::Value::list(vec![])]);
+rt::ops::call_method(ctx, &rt::ops::getitem(ctx, &rt::call::load(&l_loop, "loop")?, &rt::Value::Int(0))?, "append", rt::Args::new().pos(rt::call::load(&l_loop, "loop")?))?;
+{
+let v5 = rt::builtins::call(ctx, "copy.deepcopy", rt::Args::new().pos(rt::Value::list(vec![rt::call::load(&l_plain, "plain")?, rt::call::load(&l_open_, "open_")?, rt::call::load(&l_open_, "open_")?, rt::call::load(&l_loop, "loop")?])))?;
+let mut u6 = rt::ops::unpack(&v5.clone(), 4)?;
+let i7 = u6.next().unwrap_or(rt::Value::None);
+l_first = i7;
+let i8 = u6.next().unwrap_or(rt::Value::None);
+l_second = i8;
+let i9 = u6.next().unwrap_or(rt::Value::None);
+l_third = i9;
+let i10 = u6.next().unwrap_or(rt::Value::None);
+l_looped = i10;
+}
+return Ok(rt::Value::list(vec![rt::Value::Bool({ let c11 = rt::call::load(&l_first, "first")?; let c12 = rt::call::load(&l_plain, "plain")?; rt::ops::is(&c11, &c12) }), rt::Value::Bool({ let c13 = rt::call::load(&l_second, "second")?; let c14 = rt::call::load(&l_open_, "open_")?; rt::ops::is(&c13, &c14) }), rt::Value::Bool({ let c15 = rt::call::load(&l_second, "second")?; let c16 = rt::call::load(&l_third, "third")?; rt::ops::is(&c15, &c16) }), rt::call::load(&l_second, "second")?, rt::Value::Bool({ let c17 = rt::ops::getitem(ctx, &rt::ops::getitem(ctx, &rt::call::load(&l_looped, "looped")?, &rt::Value::Int(0))?, &rt::Value::Int(0))?; let c18 = rt::call::load(&l_looped, "looped")?; rt::ops::is(&c17, &c18) }), rt::Value::Bool({ let c19 = rt::call::load(&l_looped, "looped")?; let c20 = rt::call::load(&l_loop, "loop")?; rt::ops::is(&c19, &c20) })]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_deep_copies_of_tuples")
+}
+
+/// `semantics.case_dictionary_order_and_keys`, semantics.py:91-104
 pub fn semantics__case_dictionary_order_and_keys(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_dictionary_order_and_keys", args);
@@ -1579,7 +1840,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_dictionary_order_and_keys")
 }
 
-/// `semantics.case_digits_of_other_scripts`, semantics.py:1299-1300
+/// `semantics.case_digits_of_other_scripts`, semantics.py:1305-1306
 pub fn semantics__case_digits_of_other_scripts(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_digits_of_other_scripts", args);
@@ -1591,7 +1852,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_digits_of_other_scripts")
 }
 
-/// `semantics.case_division`, semantics.py:63-68
+/// `semantics.case_division`, semantics.py:65-70
 pub fn semantics__case_division(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_division", args);
@@ -1620,7 +1881,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_division")
 }
 
-/// `semantics.case_encoded_with_a_null`, semantics.py:1303-1304
+/// `semantics.case_encoded_with_a_null`, semantics.py:1309-1310
 pub fn semantics__case_encoded_with_a_null(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_encoded_with_a_null", args);
@@ -1632,7 +1893,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_encoded_with_a_null")
 }
 
-/// `semantics.case_enumeration`, semantics.py:1598-1604
+/// `semantics.case_enumeration`, semantics.py:1604-1610
 pub fn semantics__case_enumeration(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_enumeration", args);
@@ -1658,7 +1919,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_enumeration")
 }
 
-/// `semantics.case_enumeration_after_the_last`, semantics.py:1611-1612
+/// `semantics.case_enumeration_after_the_last`, semantics.py:1617-1618
 pub fn semantics__case_enumeration_after_the_last(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_enumeration_after_the_last", args);
@@ -1670,7 +1931,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_enumeration_after_the_last")
 }
 
-/// `semantics.case_enumeration_without_the_value`, semantics.py:1607-1608
+/// `semantics.case_enumeration_without_the_value`, semantics.py:1613-1614
 pub fn semantics__case_enumeration_without_the_value(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_enumeration_without_the_value", args);
@@ -1682,7 +1943,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_enumeration_without_the_value")
 }
 
-/// `semantics.case_error_name_is_gone`, semantics.py:1632-1637
+/// `semantics.case_error_name_is_gone`, semantics.py:1638-1643
 pub fn semantics__case_error_name_is_gone(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_error_name_is_gone", args);
@@ -1727,7 +1988,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_error_name_is_gone")
 }
 
-/// `semantics.case_error_name_is_gone_after_a_break`, semantics.py:1833-1839
+/// `semantics.case_error_name_is_gone_after_a_break`, semantics.py:1839-1845
 pub fn semantics__case_error_name_is_gone_after_a_break(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_error_name_is_gone_after_a_break", args);
@@ -1790,7 +2051,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_error_name_is_gone_after_a_break")
 }
 
-/// `semantics.case_errors_as_values`, semantics.py:1615-1629
+/// `semantics.case_errors_as_values`, semantics.py:1621-1635
 pub fn semantics__case_errors_as_values(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_errors_as_values", args);
@@ -1899,7 +2160,21 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_errors_as_values")
 }
 
-/// `semantics.case_filter_ends_where_its_function_stops`, semantics.py:469-474
+/// `semantics.case_escaped_patterns`, semantics.py:2105-2107
+pub fn semantics__case_escaped_patterns(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_escaped_patterns", args);
+p.finish()?;
+let mut l_text = rt::Value::Unbound;
+l_text = rt::Value::str("a.b c\nd#e-f&g~h[i]j{k}\\l%_\"'/<>=!,;:@`é\t");
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "re.escape", rt::Args::new().pos(rt::call::load(&l_text, "text")?))?, rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::builtins::call(ctx, "re.compile", rt::Args::new().pos(rt::builtins::call(ctx, "re.escape", rt::Args::new().pos(rt::call::load(&l_text, "text")?))?).pos(rt::builtins::constant("re.S")?))?, "fullmatch", rt::Args::new().pos(rt::call::load(&l_text, "text")?))?))?, rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::builtins::call(ctx, "re.compile", rt::Args::new().pos(rt::builtins::call(ctx, "re.escape", rt::Args::new().pos(rt::Value::str("a.b")))?))?, "match", rt::Args::new().pos(rt::Value::str("axb")))?))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_escaped_patterns")
+}
+
+/// `semantics.case_filter_ends_where_its_function_stops`, semantics.py:471-476
 pub fn semantics__case_filter_ends_where_its_function_stops(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_filter_ends_where_its_function_stops", args);
@@ -1929,7 +2204,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_filter_ends_where_its_function_stops")
 }
 
-/// `semantics.case_filter_is_lazy`, semantics.py:452-466
+/// `semantics.case_filter_is_lazy`, semantics.py:454-468
 pub fn semantics__case_filter_is_lazy(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_filter_is_lazy", args);
@@ -1963,7 +2238,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_filter_is_lazy")
 }
 
-/// `semantics.case_filter_may_ask_itself`, semantics.py:477-484
+/// `semantics.case_filter_may_ask_itself`, semantics.py:479-486
 pub fn semantics__case_filter_may_ask_itself(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_filter_may_ask_itself", args);
@@ -2013,7 +2288,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_filter_may_ask_itself")
 }
 
-/// `semantics.case_filter_takes_no_names`, semantics.py:494-495
+/// `semantics.case_filter_takes_no_names`, semantics.py:496-497
 pub fn semantics__case_filter_takes_no_names(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_filter_takes_no_names", args);
@@ -2025,7 +2300,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_filter_takes_no_names")
 }
 
-/// `semantics.case_finally_always_runs`, semantics.py:970-1002
+/// `semantics.case_finally_always_runs`, semantics.py:972-1004
 pub fn semantics__case_finally_always_runs(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_finally_always_runs", args);
@@ -2143,7 +2418,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_finally_always_runs")
 }
 
-/// `semantics.case_finished_iterators`, semantics.py:324-336
+/// `semantics.case_finished_iterators`, semantics.py:326-338
 pub fn semantics__case_finished_iterators(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_finished_iterators", args);
@@ -2183,7 +2458,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_finished_iterators")
 }
 
-/// `semantics.case_float_repr`, semantics.py:52-53
+/// `semantics.case_float_repr`, semantics.py:54-55
 pub fn semantics__case_float_repr(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_float_repr", args);
@@ -2195,7 +2470,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_float_repr")
 }
 
-/// `semantics.case_formats`, semantics.py:75-78
+/// `semantics.case_formats`, semantics.py:77-80
 pub fn semantics__case_formats(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_formats", args);
@@ -2211,7 +2486,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_formats")
 }
 
-/// `semantics.case_formats_an_object_with_items`, semantics.py:1664-1666
+/// `semantics.case_formats_an_object_with_items`, semantics.py:1670-1672
 pub fn semantics__case_formats_an_object_with_items(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_formats_an_object_with_items", args);
@@ -2225,7 +2500,23 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_formats_an_object_with_items")
 }
 
-/// `semantics.case_generators_that_read_what_they_feed`, semantics.py:223-233
+/// `semantics.case_functions_of_operators`, semantics.py:2034-2040
+pub fn semantics__case_functions_of_operators(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_functions_of_operators", args);
+p.finish()?;
+let mut l_pairs = rt::Value::Unbound;
+l_pairs = rt::Value::list(vec![rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::Int(1)]), rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::Int(2)]), rt::Value::tuple(vec![rt::Value::Int(2), rt::Value::Int(1)])]);
+return Ok(rt::Value::list(vec![{ let mut x1: Vec<rt::Value> = Vec::new(); let mut it2 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::Builtin("operator.lt"), rt::Value::Builtin("operator.le"), rt::Value::Builtin("operator.gt"), rt::Value::Builtin("operator.ge"), rt::Value::Builtin("operator.eq"), rt::Value::Builtin("operator.ne"), rt::Value::Builtin("operator.add"), rt::Value::Builtin("operator.sub"), rt::Value::Builtin("operator.mul")]))?; let mut l_f = rt::Value::Unbound;
+while let Some(v3) = it2.next()? { l_f = v3;
+x1.push(rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::builtins::call(ctx, "itertools.starmap", rt::Args::new().pos(rt::call::load(&l_f, "f")?).pos(rt::call::load(&l_pairs, "pairs")?))?))?); } rt::Value::list(x1) }, rt::builtins::call(ctx, "sorted", rt::Args::new().pos(rt::builtins::call(ctx, "functools.reduce", rt::Args::new().pos(rt::Value::Builtin("operator.and_")).pos(rt::Value::list(vec![rt::Value::set(rt::Set::collect(vec![rt::Value::Int(1), rt::Value::Int(2), rt::Value::Int(3)])?), rt::Value::set(rt::Set::collect(vec![rt::Value::Int(2), rt::Value::Int(3)])?), rt::Value::set(rt::Set::collect(vec![rt::Value::Int(3), rt::Value::Int(4)])?)])))?))?, rt::builtins::call(ctx, "operator.or_", rt::Args::new().pos(rt::Value::Int(1)).pos(rt::Value::Int(4)))?, rt::builtins::call(ctx, "operator.is_", rt::Args::new().pos(rt::Value::None).pos(rt::Value::None))?, rt::builtins::call(ctx, "operator.is_not", rt::Args::new().pos(rt::Value::None).pos(rt::Value::None))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::builtins::call(ctx, "map", rt::Args::new().pos(rt::Value::Builtin("operator.is_")).pos(rt::Value::list(vec![rt::Value::None, rt::Value::Int(1)])).pos(rt::Value::list(vec![rt::Value::None, rt::Value::None])))?))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_functions_of_operators")
+}
+
+/// `semantics.case_generators_that_read_what_they_feed`, semantics.py:225-235
 pub fn semantics__case_generators_that_read_what_they_feed(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_generators_that_read_what_they_feed", args);
@@ -2281,7 +2572,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_generators_that_read_what_they_feed")
 }
 
-/// `semantics.case_getattr`, semantics.py:359-361
+/// `semantics.case_getattr`, semantics.py:361-363
 pub fn semantics__case_getattr(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_getattr", args);
@@ -2295,7 +2586,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_getattr")
 }
 
-/// `semantics.case_hashes`, semantics.py:1277-1283
+/// `semantics.case_hashes`, semantics.py:1283-1289
 pub fn semantics__case_hashes(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_hashes", args);
@@ -2309,7 +2600,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_hashes")
 }
 
-/// `semantics.case_identifiers`, semantics.py:1669-1674
+/// `semantics.case_identifiers`, semantics.py:1675-1680
 pub fn semantics__case_identifiers(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_identifiers", args);
@@ -2327,7 +2618,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_identifiers")
 }
 
-/// `semantics.case_identity`, semantics.py:275-278
+/// `semantics.case_identity`, semantics.py:277-280
 pub fn semantics__case_identity(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_identity", args);
@@ -2360,7 +2651,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_identity")
 }
 
-/// `semantics.case_import_before_what_is_around`, semantics.py:1951-1952
+/// `semantics.case_import_before_what_is_around`, semantics.py:1957-1958
 pub fn semantics__case_import_before_what_is_around(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_import_before_what_is_around", args);
@@ -2372,7 +2663,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_import_before_what_is_around")
 }
 
-/// `semantics.case_import_of_another_function`, semantics.py:1842-1846
+/// `semantics.case_import_of_another_function`, semantics.py:1848-1852
 pub fn semantics__case_import_of_another_function(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_import_of_another_function", args);
@@ -2393,7 +2684,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_import_of_another_function")
 }
 
-/// `semantics.case_imports_of_its_own`, semantics.py:1640-1644
+/// `semantics.case_imports_of_its_own`, semantics.py:1646-1650
 pub fn semantics__case_imports_of_its_own(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_imports_of_its_own", args);
@@ -2414,7 +2705,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_imports_of_its_own")
 }
 
-/// `semantics.case_integer_edges`, semantics.py:285-290
+/// `semantics.case_integer_edges`, semantics.py:287-292
 pub fn semantics__case_integer_edges(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_integer_edges", args);
@@ -2428,7 +2719,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_integer_edges")
 }
 
-/// `semantics.case_inverted`, semantics.py:1264-1265
+/// `semantics.case_inverted`, semantics.py:1270-1271
 pub fn semantics__case_inverted(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_inverted", args);
@@ -2440,7 +2731,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_inverted")
 }
 
-/// `semantics.case_isinstance`, semantics.py:608-609
+/// `semantics.case_isinstance`, semantics.py:610-611
 pub fn semantics__case_isinstance(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_isinstance", args);
@@ -2452,7 +2743,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_isinstance")
 }
 
-/// `semantics.case_iter_of_an_iterator_is_the_iterator`, semantics.py:487-491
+/// `semantics.case_iter_of_an_iterator_is_the_iterator`, semantics.py:489-493
 pub fn semantics__case_iter_of_an_iterator_is_the_iterator(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_iter_of_an_iterator_is_the_iterator", args);
@@ -2477,7 +2768,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_iter_of_an_iterator_is_the_iterator")
 }
 
-/// `semantics.case_iteration_taken_back`, semantics.py:1980-1983
+/// `semantics.case_iteration_taken_back`, semantics.py:1986-1989
 pub fn semantics__case_iteration_taken_back(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_iteration_taken_back", args);
@@ -2493,7 +2784,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_iteration_taken_back")
 }
 
-/// `semantics.case_json`, semantics.py:537-541
+/// `semantics.case_json`, semantics.py:539-543
 pub fn semantics__case_json(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_json", args);
@@ -2505,7 +2796,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_json")
 }
 
-/// `semantics.case_json_as_asked`, semantics.py:1286-1292
+/// `semantics.case_json_as_asked`, semantics.py:1292-1298
 pub fn semantics__case_json_as_asked(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_json_as_asked", args);
@@ -2519,7 +2810,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_json_as_asked")
 }
 
-/// `semantics.case_json_keys_without_an_order`, semantics.py:1295-1296
+/// `semantics.case_json_keys_without_an_order`, semantics.py:1301-1302
 pub fn semantics__case_json_keys_without_an_order(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_json_keys_without_an_order", args);
@@ -2531,7 +2822,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_json_keys_without_an_order")
 }
 
-/// `semantics.case_json_of_a_date`, semantics.py:555-556
+/// `semantics.case_json_of_a_date`, semantics.py:557-558
 pub fn semantics__case_json_of_a_date(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_json_of_a_date", args);
@@ -2543,7 +2834,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_json_of_a_date")
 }
 
-/// `semantics.case_json_of_a_tuple_as_key`, semantics.py:559-560
+/// `semantics.case_json_of_a_tuple_as_key`, semantics.py:561-562
 pub fn semantics__case_json_of_a_tuple_as_key(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_json_of_a_tuple_as_key", args);
@@ -2555,7 +2846,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_json_of_a_tuple_as_key")
 }
 
-/// `semantics.case_json_of_itself`, semantics.py:544-547
+/// `semantics.case_json_of_itself`, semantics.py:546-549
 pub fn semantics__case_json_of_itself(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_json_of_itself", args);
@@ -2570,7 +2861,60 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_json_of_itself")
 }
 
-/// `semantics.case_json_twice_the_same`, semantics.py:550-552
+/// `semantics.case_json_of_what_changes_meanwhile`, semantics.py:2126-2133
+pub fn semantics__case_json_of_what_changes_meanwhile(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_json_of_what_changes_meanwhile", args);
+p.finish()?;
+let l_items = rt::unbound();
+let l_named = rt::unbound();
+let mut l_shown = rt::Value::Unbound;
+l_shown = {
+let l_items = l_items.clone();
+let l_named = l_named.clone();
+rt::func("shown", move |ctx, args| {
+let mut p = rt::Params::new("shown", args);
+let mut l_value = p.required("value")?;
+p.finish()?;
+rt::ops::call_method(ctx, &l_items.get("items")?, "append", rt::Args::new().pos(rt::Value::Int(1)))?;
+{
+let v1 = rt::Value::Int(3);
+rt::ops::setitem(ctx, &l_named.get("named")?, rt::Value::str("c"), v1.clone())?;
+}
+return Ok(rt::ops::call_method(ctx, &rt::call::load(&l_value, "value")?, "isoformat", rt::Args::new())?);
+Ok(rt::Value::None)
+})
+};
+{
+let v3 = rt::Value::tuple(vec![rt::Value::list(vec![rt::builtins::call(ctx, "datetime.date", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(1)).pos(rt::Value::Int(2)))?]), { let mut d2 = rt::Dict::default(); d2.insert(rt::Value::str("a"), rt::builtins::call(ctx, "datetime.date", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(1)).pos(rt::Value::Int(3)))?)?; d2.insert(rt::Value::str("b"), rt::Value::Int(2))?; rt::Value::dict(d2) }]);
+let mut u4 = rt::ops::unpack(&v3.clone(), 2)?;
+let i5 = u4.next().unwrap_or(rt::Value::None);
+l_items.set(i5);
+let i6 = u4.next().unwrap_or(rt::Value::None);
+l_named.set(i6);
+}
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "json.dumps", rt::Args::new().pos(l_items.get("items")?).kw("default", rt::call::load(&l_shown, "shown")?))?, rt::builtins::call(ctx, "json.dumps", rt::Args::new().pos(l_named.get("named")?).kw("default", rt::call::load(&l_shown, "shown")?))?, rt::builtins::call(ctx, "len", rt::Args::new().pos(l_items.get("items")?))?, rt::builtins::call(ctx, "len", rt::Args::new().pos(l_named.get("named")?))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_json_of_what_changes_meanwhile")
+}
+
+/// `semantics.case_json_that_is_read`, semantics.py:2110-2112
+pub fn semantics__case_json_that_is_read(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_json_that_is_read", args);
+p.finish()?;
+let mut l_text = rt::Value::Unbound;
+l_text = rt::Value::str("{\"b\": [1, 2.5, -3, 1e2, true, false, null], \"a\": {\"é\\u00e9\\n\": \"x\"}, \"b2\": [], \"z\": {}, \"big\": 9223372036854775807, \"f\": [0.1, 1.2999999999999998, 5e-324, 2.2250738585072011e-308, 123456789012345680.5, 8.41e21, 0.0, 0, -0.0, -1e-999], \"text\": \"-0 12345678901234567890 \\\\\\\" 99999999999999999999\"}");
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::call::load(&l_text, "text")?))?, rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::Value::str(" \"x\" ")))?, rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::Value::str("7")))?, rt::Value::Bool({ let c1 = rt::builtins::call(ctx, "type", rt::Args::new().pos(rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::Value::str("1.0")))?))?; let c2 = rt::Value::Builtin("float"); rt::ops::is(&c1, &c2) }), rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::Value::str("{\"b\": 1, \"a\": 2, \"b\": 3}")))?, "items", rt::Args::new())?))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_json_that_is_read")
+}
+
+/// `semantics.case_json_twice_the_same`, semantics.py:552-554
 pub fn semantics__case_json_twice_the_same(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_json_twice_the_same", args);
@@ -2584,7 +2928,100 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_json_twice_the_same")
 }
 
-/// `semantics.case_key_error`, semantics.py:612-613
+/// `semantics.case_json_with_a_default`, semantics.py:2119-2123
+pub fn semantics__case_json_with_a_default(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_json_with_a_default", args);
+p.finish()?;
+let mut l_shown = rt::Value::Unbound;
+l_shown = {
+rt::func("shown", move |ctx, args| {
+let mut p = rt::Params::new("shown", args);
+let mut l_value = p.required("value")?;
+p.finish()?;
+return Ok(if rt::ops::truth(&rt::builtins::call(ctx, "isinstance", rt::Args::new().pos(rt::call::load(&l_value, "value")?).pos(rt::Value::Builtin("datetime.date")))?)? { rt::Value::list(vec![rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_value, "value")?))?]) } else { rt::builtins::call(ctx, "sorted", rt::Args::new().pos(rt::call::load(&l_value, "value")?))? });
+Ok(rt::Value::None)
+})
+};
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "json.dumps", rt::Args::new().pos({ let mut d1 = rt::Dict::default(); d1.insert(rt::Value::str("a"), rt::builtins::call(ctx, "datetime.date", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(1)).pos(rt::Value::Int(2)))?)?; d1.insert(rt::Value::str("b"), rt::Value::list(vec![rt::Value::set(rt::Set::collect(vec![rt::Value::Int(3), rt::Value::Int(1)])?)]))?; rt::Value::dict(d1) }).kw("default", rt::call::load(&l_shown, "shown")?))?, rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::builtins::call(ctx, "json.dumps", rt::Args::new().pos(rt::Value::list(vec![rt::Value::str("é"), rt::Value::None])).kw("ensure_ascii", rt::Value::Bool(false)).kw("default", rt::Value::None))?))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_json_with_a_default")
+}
+
+/// `semantics.case_json_without_an_end`, semantics.py:2136-2143
+pub fn semantics__case_json_without_an_end(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_json_without_an_end", args);
+p.finish()?;
+let mut l_e = rt::Value::Unbound;
+let mut l_out = rt::Value::Unbound;
+let mut l_value = rt::Value::Unbound;
+l_out = rt::Value::list(vec![]);
+{
+let mut it1 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::set(rt::Set::collect(vec![rt::Value::Int(1)])?), rt::builtins::call(ctx, "datetime.date", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(1)).pos(rt::Value::Int(2)))?]))?;
+while let Some(v2) = it1.next()? {
+l_value = v2;
+{
+let flow3: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::builtins::call(ctx, "json.dumps", rt::Args::new().pos(rt::Value::list(vec![rt::call::load(&l_value, "value")?])).kw("default", {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+let mut l_x = p.required("x")?;
+p.finish()?;
+Ok(rt::call::load(&l_x, "x")?)
+})
+}))?;
+Ok(rt::Flow::Next)
+})()) };
+match flow3 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v4)) => {
+return Ok(v4);
+}
+Ok(rt::Flow::Break) => {
+break;
+}
+Ok(rt::Flow::Continue) => {
+continue;
+}
+Err(e5) if matches!(&*e5.kind, "ValueError") => {
+l_e = rt::Value::Error(std::rc::Rc::new(e5.clone()));
+let flow6: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?))?;
+Ok(rt::Flow::Next)
+})()) };
+l_e = rt::Value::Unbound;
+match flow6 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v7)) => {
+return Ok(v7);
+}
+Ok(rt::Flow::Break) => {
+break;
+}
+Ok(rt::Flow::Continue) => {
+continue;
+}
+Err(e8) => return Err(e8),
+}
+}
+Err(e5) => return Err(e5),
+}
+}
+}
+}
+return Ok(rt::call::load(&l_out, "out")?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_json_without_an_end")
+}
+
+/// `semantics.case_key_error`, semantics.py:614-615
 pub fn semantics__case_key_error(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_key_error", args);
@@ -2596,7 +3033,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_key_error")
 }
 
-/// `semantics.case_keyword_twice`, semantics.py:353-356
+/// `semantics.case_keyword_twice`, semantics.py:355-358
 pub fn semantics__case_keyword_twice(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_keyword_twice", args);
@@ -2619,7 +3056,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_keyword_twice")
 }
 
-/// `semantics.case_keywords_named_like_parameters`, semantics.py:347-350
+/// `semantics.case_keywords_named_like_parameters`, semantics.py:349-352
 pub fn semantics__case_keywords_named_like_parameters(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_keywords_named_like_parameters", args);
@@ -2634,7 +3071,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_keywords_named_like_parameters")
 }
 
-/// `semantics.case_logging_returns_nothing`, semantics.py:1150-1151
+/// `semantics.case_logging_returns_nothing`, semantics.py:1152-1153
 pub fn semantics__case_logging_returns_nothing(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_logging_returns_nothing", args);
@@ -2646,7 +3083,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_logging_returns_nothing")
 }
 
-/// `semantics.case_managers_are_equal_to_themselves`, semantics.py:1307-1312
+/// `semantics.case_managers_are_equal_to_themselves`, semantics.py:1313-1318
 pub fn semantics__case_managers_are_equal_to_themselves(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_managers_are_equal_to_themselves", args);
@@ -2668,7 +3105,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_managers_are_equal_to_themselves")
 }
 
-/// `semantics.case_map_ends_where_its_function_stops`, semantics.py:403-409
+/// `semantics.case_map_ends_where_its_function_stops`, semantics.py:405-411
 pub fn semantics__case_map_ends_where_its_function_stops(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_map_ends_where_its_function_stops", args);
@@ -2697,7 +3134,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_map_ends_where_its_function_stops")
 }
 
-/// `semantics.case_map_is_lazy`, semantics.py:379-390
+/// `semantics.case_map_is_lazy`, semantics.py:381-392
 pub fn semantics__case_map_is_lazy(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_map_is_lazy", args);
@@ -2732,7 +3169,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_map_is_lazy")
 }
 
-/// `semantics.case_map_raises_when_it_gets_there`, semantics.py:393-400
+/// `semantics.case_map_raises_when_it_gets_there`, semantics.py:395-402
 pub fn semantics__case_map_raises_when_it_gets_there(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_map_raises_when_it_gets_there", args);
@@ -2766,7 +3203,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_map_raises_when_it_gets_there")
 }
 
-/// `semantics.case_match`, semantics.py:583-596
+/// `semantics.case_match`, semantics.py:585-598
 pub fn semantics__case_match(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_match", args);
@@ -2804,7 +3241,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_match")
 }
 
-/// `semantics.case_missing_argument`, semantics.py:634-635
+/// `semantics.case_missing_argument`, semantics.py:636-637
 pub fn semantics__case_missing_argument(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_missing_argument", args);
@@ -2816,7 +3253,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_missing_argument")
 }
 
-/// `semantics.case_module_names`, semantics.py:599-600
+/// `semantics.case_module_names`, semantics.py:601-602
 pub fn semantics__case_module_names(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_module_names", args);
@@ -2828,7 +3265,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_module_names")
 }
 
-/// `semantics.case_module_state_is_shared`, semantics.py:241-244
+/// `semantics.case_module_state_is_shared`, semantics.py:243-246
 pub fn semantics__case_module_state_is_shared(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_module_state_is_shared", args);
@@ -2842,7 +3279,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_module_state_is_shared")
 }
 
-/// `semantics.case_moment_out_of_range`, semantics.py:1273-1274
+/// `semantics.case_moment_out_of_range`, semantics.py:1279-1280
 pub fn semantics__case_moment_out_of_range(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_moment_out_of_range", args);
@@ -2854,7 +3291,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_moment_out_of_range")
 }
 
-/// `semantics.case_moments`, semantics.py:1229-1236
+/// `semantics.case_moments`, semantics.py:1231-1238
 pub fn semantics__case_moments(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_moments", args);
@@ -2876,7 +3313,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_moments")
 }
 
-/// `semantics.case_moments_as_text`, semantics.py:1239-1245
+/// `semantics.case_moments_as_text`, semantics.py:1241-1247
 pub fn semantics__case_moments_as_text(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_moments_as_text", args);
@@ -2901,7 +3338,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_moments_as_text")
 }
 
-/// `semantics.case_moments_read`, semantics.py:1248-1261
+/// `semantics.case_moments_read`, semantics.py:1254-1267
 pub fn semantics__case_moments_read(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_moments_read", args);
@@ -2912,7 +3349,7 @@ let mut l_out = rt::Value::Unbound;
 let mut l_text = rt::Value::Unbound;
 l_out = rt::Value::list(vec![]);
 {
-let mut it1 = rt::builtins::iterate(ctx, &rt::Value::list(vec![rt::Value::tuple(vec![rt::Value::str("2024-02-29 23:05:07"), rt::Value::str("%Y-%m-%d %H:%M:%S")]), rt::Value::tuple(vec![rt::Value::str("2024-02-29"), rt::Value::str("%Y-%m-%d")]), rt::Value::tuple(vec![rt::Value::str("2024-2-9"), rt::Value::str("%Y-%m-%d")]), rt::Value::tuple(vec![rt::Value::str("2024-02-29 23:05"), rt::Value::str("%Y-%m-%d %H:%M")]), rt::Value::tuple(vec![rt::Value::str("20240111"), rt::Value::str("%Y%m%d")]), rt::Value::tuple(vec![rt::Value::str("2024111"), rt::Value::str("%Y%m%d")]), rt::Value::tuple(vec![rt::Value::str("2024101"), rt::Value::str("%Y%m%d")]), rt::Value::tuple(vec![rt::Value::str("2024-02-29  \t 1:5:7"), rt::Value::str("%Y-%m-%d %H:%M:%S")]), rt::Value::tuple(vec![rt::Value::str("2024-01- 5"), rt::Value::str("%Y-%m-%d")]), rt::Value::tuple(vec![rt::Value::str("2024-02-29t01"), rt::Value::str("%Y-%m-%dT%H")]), rt::Value::tuple(vec![rt::Value::str("12:30"), rt::Value::str("%H:%M")]), rt::Value::tuple(vec![rt::Value::str("2024-02-29 23:05:07 "), rt::Value::str("%Y-%m-%d %H:%M:%S")]), rt::Value::tuple(vec![rt::Value::str("2024-02-30"), rt::Value::str("%Y-%m-%d")]), rt::Value::tuple(vec![rt::Value::str("2024-13-01"), rt::Value::str("%Y-%m-%d")]), rt::Value::tuple(vec![rt::Value::str("2024-02-29 23:05:07.5"), rt::Value::str("%Y-%m-%d %H:%M:%S")]), rt::Value::tuple(vec![rt::Value::str("x"), rt::Value::str("%Y")]), rt::Value::tuple(vec![rt::Value::str(""), rt::Value::str("%Y")]), rt::Value::tuple(vec![rt::Value::str("2024-01-01 00:00:61"), rt::Value::str("%Y-%m-%d %H:%M:%S")]), rt::Value::tuple(vec![rt::Value::str("it's"), rt::Value::str("%Y")]), rt::Value::tuple(vec![rt::Value::str("2024"), rt::Value::str("%Y ")]), rt::Value::tuple(vec![rt::Value::str("2024 "), rt::Value::str("%Y ")]), rt::Value::tuple(vec![rt::Value::str("2024-01-32"), rt::Value::str("%Y-%m-%d")]), rt::Value::tuple(vec![rt::Value::str("24-01-01"), rt::Value::str("%Y-%m-%d")])]))?;
+let mut it1 = rt::builtins::iterate(ctx, &rt::Value::list(vec![rt::Value::tuple(vec![rt::Value::str("2024-02-29 23:05:07"), rt::Value::str("%Y-%m-%d %H:%M:%S")]), rt::Value::tuple(vec![rt::Value::str("2024-02-29"), rt::Value::str("%Y-%m-%d")]), rt::Value::tuple(vec![rt::Value::str("2024-2-9"), rt::Value::str("%Y-%m-%d")]), rt::Value::tuple(vec![rt::Value::str("2024-02-29 23:05"), rt::Value::str("%Y-%m-%d %H:%M")]), rt::Value::tuple(vec![rt::Value::str("20240111"), rt::Value::str("%Y%m%d")]), rt::Value::tuple(vec![rt::Value::str("2024111"), rt::Value::str("%Y%m%d")]), rt::Value::tuple(vec![rt::Value::str("2024101"), rt::Value::str("%Y%m%d")]), rt::Value::tuple(vec![rt::Value::str("2024-02-29  \t 1:5:7"), rt::Value::str("%Y-%m-%d %H:%M:%S")]), rt::Value::tuple(vec![rt::Value::str("2024-01- 5"), rt::Value::str("%Y-%m-%d")]), rt::Value::tuple(vec![rt::Value::str("2024-02-29t01"), rt::Value::str("%Y-%m-%dT%H")]), rt::Value::tuple(vec![rt::Value::str("12:30"), rt::Value::str("%H:%M")]), rt::Value::tuple(vec![rt::Value::str("2024-02-29 23:05:07 "), rt::Value::str("%Y-%m-%d %H:%M:%S")]), rt::Value::tuple(vec![rt::Value::str("2024-02-30"), rt::Value::str("%Y-%m-%d")]), rt::Value::tuple(vec![rt::Value::str("2024-13-01"), rt::Value::str("%Y-%m-%d")]), rt::Value::tuple(vec![rt::Value::str("2024-02-29 23:05:07.5"), rt::Value::str("%Y-%m-%d %H:%M:%S")]), rt::Value::tuple(vec![rt::Value::str("x"), rt::Value::str("%Y")]), rt::Value::tuple(vec![rt::Value::str(""), rt::Value::str("%Y")]), rt::Value::tuple(vec![rt::Value::str("2024-01-01 00:00:61"), rt::Value::str("%Y-%m-%d %H:%M:%S")]), rt::Value::tuple(vec![rt::Value::str("it's"), rt::Value::str("%Y")]), rt::Value::tuple(vec![rt::Value::str("2024"), rt::Value::str("%Y ")]), rt::Value::tuple(vec![rt::Value::str("2024 "), rt::Value::str("%Y ")]), rt::Value::tuple(vec![rt::Value::str("2024-01-32"), rt::Value::str("%Y-%m-%d")]), rt::Value::tuple(vec![rt::Value::str("24-01-01"), rt::Value::str("%Y-%m-%d")]), rt::Value::tuple(vec![rt::Value::str("2024\u{1c}01"), rt::Value::str("%Y %m")]), rt::Value::tuple(vec![rt::Value::str("2024\u{1f} 01"), rt::Value::str("%Y\u{1d}%m")])]))?;
 while let Some(v2) = it1.next()? {
 let mut u3 = rt::ops::unpack(&v2, 2)?;
 let i4 = u3.next().unwrap_or(rt::Value::None);
@@ -2970,7 +3407,29 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_moments_read")
 }
 
-/// `semantics.case_next_leaves_a_map_to_its_function`, semantics.py:412-418
+/// `semantics.case_names_of_functions`, semantics.py:2164-2166
+pub fn semantics__case_names_of_functions(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_names_of_functions", args);
+p.finish()?;
+let mut l_some = rt::Value::Unbound;
+l_some = rt::Value::list(vec![{ self::semantics__import(ctx)?; ctx.global("semantics.case_deep_copies", |_| Ok(rt::func("semantics.case_deep_copies", self::semantics__case_deep_copies)))? }, rt::Value::Builtin("len")]);
+return Ok(rt::Value::list(vec![{ let mut x1: Vec<rt::Value> = Vec::new(); let mut it2 = rt::builtins::iterate(ctx, &rt::call::load(&l_some, "some")?)?; let mut l_f = rt::Value::Unbound;
+while let Some(v3) = it2.next()? { l_f = v3;
+x1.push(rt::ops::attr(ctx, &rt::call::load(&l_f, "f")?, "__name__")?); } rt::Value::list(x1) }, rt::ops::attr(ctx, &{
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::Value::Int(1))
+})
+}, "__name__")?, rt::ops::attr(ctx, &rt::ops::attr(ctx, &rt::call::call(ctx, &rt::class::named(ctx, "semantics.Answering")?, rt::Args::new())?, "__call__")?, "__name__")?, rt::ops::attr(ctx, &rt::ops::attr(ctx, &rt::Value::str("abc"), "upper")?, "__name__")?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_names_of_functions")
+}
+
+/// `semantics.case_next_leaves_a_map_to_its_function`, semantics.py:414-420
 pub fn semantics__case_next_leaves_a_map_to_its_function(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_next_leaves_a_map_to_its_function", args);
@@ -3006,7 +3465,40 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_next_leaves_a_map_to_its_function")
 }
 
-/// `semantics.case_not_implemented`, semantics.py:1268-1270
+/// `semantics.case_no_first_items_after_an_error`, semantics.py:2090-2096
+pub fn semantics__case_no_first_items_after_an_error(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_no_first_items_after_an_error", args);
+p.finish()?;
+let mut l_items = rt::Value::Unbound;
+let mut l_some = rt::Value::Unbound;
+l_items = rt::builtins::call(ctx, "map", rt::Args::new().pos(rt::Value::Builtin("int")).pos(rt::Value::list(vec![rt::Value::str("bad"), rt::Value::str("7")])))?;
+l_some = rt::builtins::call(ctx, "itertools.islice", rt::Args::new().pos(rt::call::load(&l_items, "items")?).pos(rt::Value::Int(2)))?;
+{
+let flow1: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::call::load(&l_some, "some")?))?;
+Ok(rt::Flow::Next)
+})()) };
+match flow1 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v2)) => {
+return Ok(v2);
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e3) if matches!(&*e3.kind, "ValueError") => {
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_some, "some")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_items, "items")?))?]));
+}
+Err(e3) => return Err(e3),
+}
+}
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_no_first_items_after_an_error")
+}
+
+/// `semantics.case_not_implemented`, semantics.py:1274-1276
 pub fn semantics__case_not_implemented(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_not_implemented", args);
@@ -3020,12 +3512,48 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_not_implemented")
 }
 
-/// `semantics.case_not_lowered_is_a_name_bound_twice`, semantics.py:421-422. Not lowered.
-pub fn semantics__case_not_lowered_is_a_name_bound_twice(_ctx: &rt::Ctx, _args: rt::Args) -> rt::R {
-    rt::call::not_lowered("semantics.case_not_lowered_is_a_name_bound_twice: name_not_resolved (semantics.TWICE) at semantics.py:422")
+/// `semantics.case_not_lowered_is_a_digit_after_the_number_of_a_group`, semantics.py:2205-2206
+pub fn semantics__case_not_lowered_is_a_digit_after_the_number_of_a_group(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_not_lowered_is_a_digit_after_the_number_of_a_group", args);
+p.finish()?;
+return Ok(rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::builtins::call(ctx, "re.compile", rt::Args::new().pos(rt::Value::str("(a)\\1 # twice\n1")).pos(rt::builtins::constant("re.X")?))?, "match", rt::Args::new().pos(rt::Value::str("aa1")))?))?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_digit_after_the_number_of_a_group")
 }
 
-/// `semantics.case_not_lowered_is_a_nan_in_a_sequence`, semantics.py:429-431
+/// `semantics.case_not_lowered_is_a_group_with_its_own_spaces`, semantics.py:2217-2218
+pub fn semantics__case_not_lowered_is_a_group_with_its_own_spaces(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_not_lowered_is_a_group_with_its_own_spaces", args);
+p.finish()?;
+return Ok(rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::builtins::call(ctx, "re.compile", rt::Args::new().pos(rt::Value::str("(?-x:a b)")).pos(rt::builtins::constant("re.X")?))?, "match", rt::Args::new().pos(rt::Value::str("a b")))?))?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_group_with_its_own_spaces")
+}
+
+/// `semantics.case_not_lowered_is_a_large_integer_of_json`, semantics.py:2209-2210
+pub fn semantics__case_not_lowered_is_a_large_integer_of_json(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_not_lowered_is_a_large_integer_of_json", args);
+p.finish()?;
+return Ok(rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::Value::str("{\"a\": 123456789012345678901234567890}")))?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_large_integer_of_json")
+}
+
+/// `semantics.case_not_lowered_is_a_name_bound_twice`, semantics.py:423-424. Not lowered.
+pub fn semantics__case_not_lowered_is_a_name_bound_twice(_ctx: &rt::Ctx, _args: rt::Args) -> rt::R {
+    rt::call::not_lowered("semantics.case_not_lowered_is_a_name_bound_twice: name_not_resolved (semantics.TWICE) at semantics.py:424")
+}
+
+/// `semantics.case_not_lowered_is_a_nan_in_a_sequence`, semantics.py:431-433
 pub fn semantics__case_not_lowered_is_a_nan_in_a_sequence(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_not_lowered_is_a_nan_in_a_sequence", args);
@@ -3047,12 +3575,48 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_nan_in_a_sequence")
 }
 
-/// `semantics.case_not_lowered_is_an_error`, semantics.py:654-655. Not lowered.
-pub fn semantics__case_not_lowered_is_an_error(_ctx: &rt::Ctx, _args: rt::Args) -> rt::R {
-    rt::call::not_lowered("semantics.case_not_lowered_is_an_error: syntax_not_in_subset (a slice with a step) at semantics.py:655")
+/// `semantics.case_not_lowered_is_a_space_in_a_repetition`, semantics.py:2213-2214
+pub fn semantics__case_not_lowered_is_a_space_in_a_repetition(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_not_lowered_is_a_space_in_a_repetition", args);
+p.finish()?;
+return Ok(rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::builtins::call(ctx, "re.compile", rt::Args::new().pos(rt::Value::str("a{1, 2}")).pos(rt::builtins::constant("re.X")?))?, "match", rt::Args::new().pos(rt::Value::str("a")))?))?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_space_in_a_repetition")
 }
 
-/// `semantics.case_not_lowered_is_an_import_for_what_is_around`, semantics.py:1965-1966
+/// `semantics.case_not_lowered_is_a_span_of_centuries_in_seconds`, semantics.py:2221-2222
+pub fn semantics__case_not_lowered_is_a_span_of_centuries_in_seconds(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_not_lowered_is_a_span_of_centuries_in_seconds", args);
+p.finish()?;
+return Ok(rt::ops::call_method(ctx, &rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().kw("microseconds", rt::ops::binary(rt::ops::Op::Sub, &rt::ops::neg(&rt::Value::Int(9223372036854775807))?, &rt::Value::Int(1))?))?, "total_seconds", rt::Args::new())?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_span_of_centuries_in_seconds")
+}
+
+/// `semantics.case_not_lowered_is_a_zero_of_json_with_a_sign`, semantics.py:2201-2202
+pub fn semantics__case_not_lowered_is_a_zero_of_json_with_a_sign(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_not_lowered_is_a_zero_of_json_with_a_sign", args);
+p.finish()?;
+return Ok(rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::Value::str("[-0]")))?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_zero_of_json_with_a_sign")
+}
+
+/// `semantics.case_not_lowered_is_an_error`, semantics.py:656-657. Not lowered.
+pub fn semantics__case_not_lowered_is_an_error(_ctx: &rt::Ctx, _args: rt::Args) -> rt::R {
+    rt::call::not_lowered("semantics.case_not_lowered_is_an_error: syntax_not_in_subset (a slice with a step) at semantics.py:657")
+}
+
+/// `semantics.case_not_lowered_is_an_import_for_what_is_around`, semantics.py:1971-1972
 pub fn semantics__case_not_lowered_is_an_import_for_what_is_around(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_not_lowered_is_an_import_for_what_is_around", args);
@@ -3064,12 +3628,24 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_an_import_for_what_is_around")
 }
 
-/// `semantics.case_not_lowered_is_an_import_that_may_not_happen`, semantics.py:1998-2001. Not lowered.
+/// `semantics.case_not_lowered_is_an_import_that_may_not_happen`, semantics.py:2004-2007. Not lowered.
 pub fn semantics__case_not_lowered_is_an_import_that_may_not_happen(_ctx: &rt::Ctx, _args: rt::Args) -> rt::R {
-    rt::call::not_lowered("semantics.case_not_lowered_is_an_import_that_may_not_happen: syntax_not_in_subset (an import in a function) at semantics.py:2000")
+    rt::call::not_lowered("semantics.case_not_lowered_is_an_import_that_may_not_happen: syntax_not_in_subset (an import in a function) at semantics.py:2006")
 }
 
-/// `semantics.case_not_lowered_is_not_caught`, semantics.py:776-780
+/// `semantics.case_not_lowered_is_an_integer_that_json_has_beyond_64_bits`, semantics.py:2115-2116
+pub fn semantics__case_not_lowered_is_an_integer_that_json_has_beyond_64_bits(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_not_lowered_is_an_integer_that_json_has_beyond_64_bits", args);
+p.finish()?;
+return Ok(rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::Value::str("9223372036854775808")))?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_an_integer_that_json_has_beyond_64_bits")
+}
+
+/// `semantics.case_not_lowered_is_not_caught`, semantics.py:778-782
 pub fn semantics__case_not_lowered_is_not_caught(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_not_lowered_is_not_caught", args);
@@ -3098,7 +3674,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_not_caught")
 }
 
-/// `semantics.case_not_lowered_is_not_replaced_by_an_exit`, semantics.py:1323-1328
+/// `semantics.case_not_lowered_is_not_replaced_by_an_exit`, semantics.py:1329-1334
 pub fn semantics__case_not_lowered_is_not_replaced_by_an_exit(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_not_lowered_is_not_replaced_by_an_exit", args);
@@ -3142,7 +3718,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_not_replaced_by_an_exit")
 }
 
-/// `semantics.case_not_lowered_is_sorting_many_nan`, semantics.py:434-435
+/// `semantics.case_not_lowered_is_sorting_many_nan`, semantics.py:436-437
 pub fn semantics__case_not_lowered_is_sorting_many_nan(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_not_lowered_is_sorting_many_nan", args);
@@ -3154,7 +3730,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_sorting_many_nan")
 }
 
-/// `semantics.case_object_is_only_itself`, semantics.py:442-449
+/// `semantics.case_object_is_only_itself`, semantics.py:444-451
 pub fn semantics__case_object_is_only_itself(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_object_is_only_itself", args);
@@ -3170,7 +3746,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_object_is_only_itself")
 }
 
-/// `semantics.case_order_of_evaluation`, semantics.py:247-257
+/// `semantics.case_order_of_evaluation`, semantics.py:249-259
 pub fn semantics__case_order_of_evaluation(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_order_of_evaluation", args);
@@ -3206,7 +3782,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_order_of_evaluation")
 }
 
-/// `semantics.case_ordering`, semantics.py:81-86
+/// `semantics.case_ordering`, semantics.py:83-88
 pub fn semantics__case_ordering(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_ordering", args);
@@ -3248,7 +3824,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_ordering")
 }
 
-/// `semantics.case_percent_corners`, semantics.py:316-317
+/// `semantics.case_percent_corners`, semantics.py:318-319
 pub fn semantics__case_percent_corners(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_percent_corners", args);
@@ -3260,7 +3836,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_percent_corners")
 }
 
-/// `semantics.case_powers_and_logs`, semantics.py:71-72
+/// `semantics.case_powers_and_logs`, semantics.py:73-74
 pub fn semantics__case_powers_and_logs(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_powers_and_logs", args);
@@ -3272,7 +3848,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_powers_and_logs")
 }
 
-/// `semantics.case_raise_with_a_cause`, semantics.py:425-426
+/// `semantics.case_raise_with_a_cause`, semantics.py:427-428
 pub fn semantics__case_raise_with_a_cause(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_raise_with_a_cause", args);
@@ -3286,7 +3862,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_raise_with_a_cause")
 }
 
-/// `semantics.case_raises`, semantics.py:645-646
+/// `semantics.case_raises`, semantics.py:647-648
 pub fn semantics__case_raises(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_raises", args);
@@ -3299,7 +3875,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_raises")
 }
 
-/// `semantics.case_re_anchors_and_classes`, semantics.py:1088-1093
+/// `semantics.case_re_anchors_and_classes`, semantics.py:1090-1095
 pub fn semantics__case_re_anchors_and_classes(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_re_anchors_and_classes", args);
@@ -3311,7 +3887,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_re_anchors_and_classes")
 }
 
-/// `semantics.case_re_findall_and_sub`, semantics.py:1096-1102
+/// `semantics.case_re_findall_and_sub`, semantics.py:1098-1104
 pub fn semantics__case_re_findall_and_sub(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_re_findall_and_sub", args);
@@ -3330,7 +3906,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_re_findall_and_sub")
 }
 
-/// `semantics.case_re_match`, semantics.py:1078-1085
+/// `semantics.case_re_match`, semantics.py:1080-1087
 pub fn semantics__case_re_match(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_re_match", args);
@@ -3362,7 +3938,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_re_match")
 }
 
-/// `semantics.case_re_no_such_group`, semantics.py:1105-1106
+/// `semantics.case_re_no_such_group`, semantics.py:1107-1108
 pub fn semantics__case_re_no_such_group(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_re_no_such_group", args);
@@ -3374,7 +3950,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_re_no_such_group")
 }
 
-/// `semantics.case_registered_at_import`, semantics.py:1722-1723
+/// `semantics.case_registered_at_import`, semantics.py:1728-1729
 pub fn semantics__case_registered_at_import(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_registered_at_import", args);
@@ -3386,7 +3962,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_registered_at_import")
 }
 
-/// `semantics.case_relativedelta_algebra`, semantics.py:688-691
+/// `semantics.case_relativedelta_algebra`, semantics.py:690-693
 pub fn semantics__case_relativedelta_algebra(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_relativedelta_algebra", args);
@@ -3402,7 +3978,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_relativedelta_algebra")
 }
 
-/// `semantics.case_repeat_in_place`, semantics.py:307-313
+/// `semantics.case_repeat_in_place`, semantics.py:309-315
 pub fn semantics__case_repeat_in_place(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_repeat_in_place", args);
@@ -3427,7 +4003,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_repeat_in_place")
 }
 
-/// `semantics.case_repeats_without_making_them`, semantics.py:1862-1863
+/// `semantics.case_repeats_without_making_them`, semantics.py:1868-1869
 pub fn semantics__case_repeats_without_making_them(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_repeats_without_making_them", args);
@@ -3439,7 +4015,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_repeats_without_making_them")
 }
 
-/// `semantics.case_round`, semantics.py:56-60
+/// `semantics.case_round`, semantics.py:58-62
 pub fn semantics__case_round(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_round", args);
@@ -3461,7 +4037,19 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_round")
 }
 
-/// `semantics.case_set_intersection`, semantics.py:1142-1147
+/// `semantics.case_separators_are_spaces`, semantics.py:1250-1251
+pub fn semantics__case_separators_are_spaces(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_separators_are_spaces", args);
+p.finish()?;
+return Ok(rt::Value::list(vec![rt::ops::call_method(ctx, &rt::Value::str("\u{1c} a\u{1f}"), "strip", rt::Args::new())?, rt::ops::call_method(ctx, &rt::Value::str("\u{1d}a"), "lstrip", rt::Args::new())?, rt::ops::call_method(ctx, &rt::Value::str("a\u{1e}"), "rstrip", rt::Args::new())?, rt::ops::call_method(ctx, &rt::Value::str("a\u{1c}b"), "split", rt::Args::new())?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_separators_are_spaces")
+}
+
+/// `semantics.case_set_intersection`, semantics.py:1144-1149
 pub fn semantics__case_set_intersection(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_set_intersection", args);
@@ -3475,7 +4063,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_set_intersection")
 }
 
-/// `semantics.case_set_methods`, semantics.py:339-344
+/// `semantics.case_set_methods`, semantics.py:341-346
 pub fn semantics__case_set_methods(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_set_methods", args);
@@ -3493,7 +4081,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_set_methods")
 }
 
-/// `semantics.case_set_text`, semantics.py:320-321
+/// `semantics.case_set_text`, semantics.py:322-323
 pub fn semantics__case_set_text(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_set_text", args);
@@ -3505,7 +4093,56 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_set_text")
 }
 
-/// `semantics.case_short_circuits`, semantics.py:175-188
+/// `semantics.case_several_from_one_iterator`, semantics.py:2056-2067
+pub fn semantics__case_several_from_one_iterator(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_several_from_one_iterator", args);
+p.finish()?;
+let mut l_ask = rt::Value::Unbound;
+let l_asked = rt::unbound();
+let mut l_first = rt::Value::Unbound;
+let mut l_items = rt::Value::Unbound;
+let mut l_second = rt::Value::Unbound;
+let mut l_seen = rt::Value::Unbound;
+let mut l_third = rt::Value::Unbound;
+l_asked.set(rt::Value::list(vec![]));
+l_ask = {
+let l_asked = l_asked.clone();
+rt::func("ask", move |ctx, args| {
+let mut p = rt::Params::new("ask", args);
+let mut l_n = p.required("n")?;
+p.finish()?;
+rt::ops::call_method(ctx, &l_asked.get("asked")?, "append", rt::Args::new().pos(rt::call::load(&l_n, "n")?))?;
+return Ok(rt::call::load(&l_n, "n")?);
+Ok(rt::Value::None)
+})
+};
+l_items = rt::builtins::call(ctx, "map", rt::Args::new().pos(rt::call::load(&l_ask, "ask")?).pos(rt::builtins::call(ctx, "range", rt::Args::new().pos(rt::Value::Int(5)))?))?;
+{
+let v1 = rt::builtins::call(ctx, "itertools.tee", rt::Args::new().pos(rt::call::load(&l_items, "items")?))?;
+let mut u2 = rt::ops::unpack(&v1.clone(), 2)?;
+let i3 = u2.next().unwrap_or(rt::Value::None);
+l_first = i3;
+let i4 = u2.next().unwrap_or(rt::Value::None);
+l_second = i4;
+}
+l_seen = rt::Value::list(vec![rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::call::load(&l_first, "first")?))?, rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::call::load(&l_first, "first")?))?, rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::call::load(&l_second, "second")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(l_asked.get("asked")?))?]);
+{
+let v5 = rt::builtins::call(ctx, "itertools.tee", rt::Args::new().pos(rt::call::load(&l_first, "first")?))?;
+let mut u6 = rt::ops::unpack(&v5.clone(), 2)?;
+let i7 = u6.next().unwrap_or(rt::Value::None);
+l_first = i7;
+let i8 = u6.next().unwrap_or(rt::Value::None);
+l_third = i8;
+}
+return Ok(rt::Value::list(vec![rt::call::load(&l_seen, "seen")?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_third, "third")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(l_asked.get("asked")?))?, rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::call::load(&l_first, "first")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_second, "second")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_first, "first")?))?, rt::builtins::call(ctx, "len", rt::Args::new().pos(rt::builtins::call(ctx, "itertools.tee", rt::Args::new().pos(rt::Value::list(vec![rt::Value::Int(1)])).pos(rt::Value::Int(3)))?))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_several_from_one_iterator")
+}
+
+/// `semantics.case_short_circuits`, semantics.py:177-190
 pub fn semantics__case_short_circuits(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_short_circuits", args);
@@ -3546,7 +4183,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_short_circuits")
 }
 
-/// `semantics.case_slices_and_unpacking`, semantics.py:576-580
+/// `semantics.case_slices_and_unpacking`, semantics.py:578-582
 pub fn semantics__case_slices_and_unpacking(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_slices_and_unpacking", args);
@@ -3577,7 +4214,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_slices_and_unpacking")
 }
 
-/// `semantics.case_sort_is_stable_both_ways`, semantics.py:260-262
+/// `semantics.case_sort_is_stable_both_ways`, semantics.py:262-264
 pub fn semantics__case_sort_is_stable_both_ways(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_sort_is_stable_both_ways", args);
@@ -3607,7 +4244,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_sort_is_stable_both_ways")
 }
 
-/// `semantics.case_sort_of_values_without_order`, semantics.py:265-266
+/// `semantics.case_sort_of_values_without_order`, semantics.py:267-268
 pub fn semantics__case_sort_of_values_without_order(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_sort_of_values_without_order", args);
@@ -3619,7 +4256,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_sort_of_values_without_order")
 }
 
-/// `semantics.case_sorting_without_an_order`, semantics.py:498-509
+/// `semantics.case_sorting_without_an_order`, semantics.py:500-511
 pub fn semantics__case_sorting_without_an_order(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_sorting_without_an_order", args);
@@ -3690,7 +4327,35 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_sorting_without_an_order")
 }
 
-/// `semantics.case_split_at_most`, semantics.py:1730-1735
+/// `semantics.case_spans_of_time`, semantics.py:2173-2182
+pub fn semantics__case_spans_of_time(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_spans_of_time", args);
+p.finish()?;
+let mut l_at = rt::Value::Unbound;
+let mut l_day = rt::Value::Unbound;
+let mut l_second = rt::Value::Unbound;
+let mut l_spans = rt::Value::Unbound;
+{
+let v1 = rt::Value::tuple(vec![rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().kw("seconds", rt::Value::Int(1)))?, rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().kw("days", rt::Value::Int(1)))?]);
+let mut u2 = rt::ops::unpack(&v1.clone(), 2)?;
+let i3 = u2.next().unwrap_or(rt::Value::None);
+l_second = i3;
+let i4 = u2.next().unwrap_or(rt::Value::None);
+l_day = i4;
+}
+l_at = rt::builtins::call(ctx, "datetime.datetime", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(2)).pos(rt::Value::Int(29)).pos(rt::Value::Int(23)).pos(rt::Value::Int(59)).pos(rt::Value::Int(59)).pos(rt::Value::Int(5)))?;
+l_spans = rt::Value::list(vec![rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().kw("hours", rt::ops::neg(&rt::Value::Int(25))?))?, rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().kw("days", rt::Value::Int(1)).kw("minutes", rt::Value::Int(90)).kw("microseconds", rt::Value::Int(7)))?, rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().kw("weeks", rt::Value::Int(1)).kw("milliseconds", rt::Value::Int(1500)))?, rt::ops::binary(rt::ops::Op::Sub, &rt::call::load(&l_day, "day")?, &rt::call::load(&l_second, "second")?)?, rt::ops::binary(rt::ops::Op::Mul, &rt::call::load(&l_second, "second")?, &rt::Value::Int(100000))?, rt::ops::neg(&rt::call::load(&l_second, "second")?)?, rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().pos(rt::Value::Int(0)))?, rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().kw("days", rt::ops::neg(&rt::Value::Int(2))?))?]);
+return Ok(rt::Value::list(vec![{ let mut x5: Vec<rt::Value> = Vec::new(); let mut it6 = rt::builtins::iterate(ctx, &rt::call::load(&l_spans, "spans")?)?; let mut l_s = rt::Value::Unbound;
+while let Some(v7) = it6.next()? { l_s = v7;
+x5.push(rt::Value::list(vec![rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_s, "s")?))?, rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::call::load(&l_s, "s")?))?, rt::ops::attr(ctx, &rt::call::load(&l_s, "s")?, "days")?, rt::ops::attr(ctx, &rt::call::load(&l_s, "s")?, "seconds")?, rt::ops::attr(ctx, &rt::call::load(&l_s, "s")?, "microseconds")?, rt::ops::call_method(ctx, &rt::call::load(&l_s, "s")?, "total_seconds", rt::Args::new())?, rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::call::load(&l_s, "s")?))?])); } rt::Value::list(x5) }, rt::Value::list(vec![rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_at, "at")?, &rt::call::load(&l_second, "second")?)?, rt::ops::binary(rt::ops::Op::Sub, &rt::ops::binary(rt::ops::Op::Sub, &rt::call::load(&l_at, "at")?, &rt::call::load(&l_day, "day")?)?, &rt::call::load(&l_second, "second")?)?, rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_second, "second")?, &rt::call::load(&l_at, "at")?)?, rt::ops::binary(rt::ops::Op::Sub, &rt::call::load(&l_at, "at")?, &rt::builtins::call(ctx, "datetime.datetime", rt::Args::new().pos(rt::Value::Int(2023)).pos(rt::Value::Int(1)).pos(rt::Value::Int(1)))?)?, rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_at, "at")?, &rt::builtins::call(ctx, "dateutil.relativedelta.relativedelta", rt::Args::new().kw("years", rt::Value::Int(1)))?)?, rt::ops::binary(rt::ops::Op::Sub, &rt::call::load(&l_at, "at")?, &rt::builtins::call(ctx, "dateutil.relativedelta.relativedelta", rt::Args::new().kw("months", rt::Value::Int(1)).kw("day", rt::Value::Int(31)))?)?]), rt::Value::list(vec![rt::ops::binary(rt::ops::Op::Add, &rt::builtins::call(ctx, "datetime.date", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(3)).pos(rt::Value::Int(1)))?, &rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().kw("hours", rt::Value::Int(25)))?)?, rt::ops::binary(rt::ops::Op::Sub, &rt::builtins::call(ctx, "datetime.date", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(3)).pos(rt::Value::Int(1)))?, &rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().kw("hours", rt::Value::Int(25)))?)?, rt::ops::binary(rt::ops::Op::Sub, &rt::builtins::call(ctx, "datetime.date", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(3)).pos(rt::Value::Int(1)))?, &rt::call::load(&l_second, "second")?)?]), rt::Value::Bool({ let c8 = rt::call::load(&l_second, "second")?; let c9 = rt::call::load(&l_day, "day")?; rt::ops::lt(&c8, &c9)? }), rt::Value::Bool({ let c10 = rt::call::load(&l_second, "second")?; let c11 = rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().kw("microseconds", rt::Value::Int(1000000)))?; rt::ops::eq(&c10, &c11)? }), rt::ops::getitem(ctx, &{ let mut d12 = rt::Dict::default(); d12.insert(rt::call::load(&l_second, "second")?, rt::Value::Int(1))?; rt::Value::dict(d12) }, &rt::builtins::call(ctx, "datetime.timedelta", rt::Args::new().kw("milliseconds", rt::Value::Int(1000)))?)?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_spans_of_time")
+}
+
+/// `semantics.case_split_at_most`, semantics.py:1736-1741
 pub fn semantics__case_split_at_most(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_split_at_most", args);
@@ -3708,7 +4373,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_split_at_most")
 }
 
-/// `semantics.case_split_by_a_pattern`, semantics.py:1726-1727
+/// `semantics.case_split_by_a_pattern`, semantics.py:1732-1733
 pub fn semantics__case_split_by_a_pattern(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_split_by_a_pattern", args);
@@ -3720,7 +4385,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_split_by_a_pattern")
 }
 
-/// `semantics.case_starred_target_too_short`, semantics.py:218-220
+/// `semantics.case_starred_target_too_short`, semantics.py:220-222
 pub fn semantics__case_starred_target_too_short(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_starred_target_too_short", args);
@@ -3745,7 +4410,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_starred_target_too_short")
 }
 
-/// `semantics.case_starred_targets`, semantics.py:201-210
+/// `semantics.case_starred_targets`, semantics.py:203-212
 pub fn semantics__case_starred_targets(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_starred_targets", args);
@@ -3808,7 +4473,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_starred_targets")
 }
 
-/// `semantics.case_str_format`, semantics.py:1109-1114
+/// `semantics.case_str_format`, semantics.py:1111-1116
 pub fn semantics__case_str_format(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_str_format", args);
@@ -3822,7 +4487,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_str_format")
 }
 
-/// `semantics.case_str_format_missing`, semantics.py:1117-1118
+/// `semantics.case_str_format_missing`, semantics.py:1119-1120
 pub fn semantics__case_str_format_missing(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_str_format_missing", args);
@@ -3834,7 +4499,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_str_format_missing")
 }
 
-/// `semantics.case_str_format_mixed`, semantics.py:1129-1130
+/// `semantics.case_str_format_mixed`, semantics.py:1131-1132
 pub fn semantics__case_str_format_mixed(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_str_format_mixed", args);
@@ -3846,7 +4511,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_str_format_mixed")
 }
 
-/// `semantics.case_str_format_too_few`, semantics.py:1121-1122
+/// `semantics.case_str_format_too_few`, semantics.py:1123-1124
 pub fn semantics__case_str_format_too_few(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_str_format_too_few", args);
@@ -3858,7 +4523,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_str_format_too_few")
 }
 
-/// `semantics.case_str_format_unbalanced`, semantics.py:1125-1126
+/// `semantics.case_str_format_unbalanced`, semantics.py:1127-1128
 pub fn semantics__case_str_format_unbalanced(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_str_format_unbalanced", args);
@@ -3870,7 +4535,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_str_format_unbalanced")
 }
 
-/// `semantics.case_str_padding`, semantics.py:1133-1139
+/// `semantics.case_str_padding`, semantics.py:1135-1141
 pub fn semantics__case_str_padding(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_str_padding", args);
@@ -3884,7 +4549,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_str_padding")
 }
 
-/// `semantics.case_strings`, semantics.py:603-605
+/// `semantics.case_strings`, semantics.py:605-607
 pub fn semantics__case_strings(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_strings", args);
@@ -3898,7 +4563,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_strings")
 }
 
-/// `semantics.case_strings_that_are_no_numbers`, semantics.py:293-304
+/// `semantics.case_strings_that_are_no_numbers`, semantics.py:295-306
 pub fn semantics__case_strings_that_are_no_numbers(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_strings_that_are_no_numbers", args);
@@ -3965,7 +4630,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_strings_that_are_no_numbers")
 }
 
-/// `semantics.case_sum_is_compensated`, semantics.py:47-49
+/// `semantics.case_sum_is_compensated`, semantics.py:49-51
 pub fn semantics__case_sum_is_compensated(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_sum_is_compensated", args);
@@ -3979,7 +4644,23 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_sum_is_compensated")
 }
 
-/// `semantics.case_too_many_values`, semantics.py:649-651
+/// `semantics.case_the_first_items`, semantics.py:2099-2102
+pub fn semantics__case_the_first_items(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_the_first_items", args);
+p.finish()?;
+let mut l_items = rt::Value::Unbound;
+let mut l_some = rt::Value::Unbound;
+l_items = rt::builtins::call(ctx, "iter", rt::Args::new().pos(rt::builtins::call(ctx, "range", rt::Args::new().pos(rt::Value::Int(6)))?))?;
+l_some = rt::builtins::call(ctx, "itertools.islice", rt::Args::new().pos(rt::call::load(&l_items, "items")?).pos(rt::Value::Int(2)))?;
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_some, "some")?))?, rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::call::load(&l_items, "items")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_some, "some")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::builtins::call(ctx, "itertools.islice", rt::Args::new().pos(rt::call::load(&l_items, "items")?).pos(rt::Value::Int(0)))?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::builtins::call(ctx, "itertools.islice", rt::Args::new().pos(rt::call::load(&l_items, "items")?).pos(rt::Value::Int(9)))?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_items, "items")?))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_the_first_items")
+}
+
+/// `semantics.case_too_many_values`, semantics.py:651-653
 pub fn semantics__case_too_many_values(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_too_many_values", args);
@@ -4001,7 +4682,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_too_many_values")
 }
 
-/// `semantics.case_truth`, semantics.py:571-573
+/// `semantics.case_truth`, semantics.py:573-575
 pub fn semantics__case_truth(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_truth", args);
@@ -4017,7 +4698,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_truth")
 }
 
-/// `semantics.case_try`, semantics.py:702-766
+/// `semantics.case_try`, semantics.py:704-768
 pub fn semantics__case_try(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_try", args);
@@ -4250,7 +4931,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_try")
 }
 
-/// `semantics.case_tuple_defaults`, semantics.py:1994-1995
+/// `semantics.case_tuple_defaults`, semantics.py:2000-2001
 pub fn semantics__case_tuple_defaults(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_tuple_defaults", args);
@@ -4262,7 +4943,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_tuple_defaults")
 }
 
-/// `semantics.case_type_error`, semantics.py:626-627
+/// `semantics.case_type_error`, semantics.py:628-629
 pub fn semantics__case_type_error(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_type_error", args);
@@ -4274,7 +4955,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_type_error")
 }
 
-/// `semantics.case_type_of_values`, semantics.py:1647-1652
+/// `semantics.case_type_of_values`, semantics.py:1653-1658
 pub fn semantics__case_type_of_values(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_type_of_values", args);
@@ -4288,7 +4969,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_type_of_values")
 }
 
-/// `semantics.case_unbound_local`, semantics.py:620-623
+/// `semantics.case_unbound_local`, semantics.py:622-625
 pub fn semantics__case_unbound_local(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_unbound_local", args);
@@ -4304,7 +4985,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_unbound_local")
 }
 
-/// `semantics.case_unhashable`, semantics.py:630-631
+/// `semantics.case_unhashable`, semantics.py:632-633
 pub fn semantics__case_unhashable(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_unhashable", args);
@@ -4316,7 +4997,29 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_unhashable")
 }
 
-/// `semantics.case_views_and_sets_compare`, semantics.py:269-272
+/// `semantics.case_verbose_patterns`, semantics.py:2024-2031
+pub fn semantics__case_verbose_patterns(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_verbose_patterns", args);
+p.finish()?;
+let mut l_comments = rt::Value::Unbound;
+let mut l_spaced = rt::Value::Unbound;
+l_spaced = rt::builtins::call(ctx, "re.compile", rt::Args::new().pos(rt::Value::str("[ #]x \\#  # the end\n y")).pos(rt::builtins::constant("re.X")?))?;
+l_comments = rt::builtins::call(ctx, "re.compile", rt::Args::new().pos(rt::Value::str("(?# note\\n:ignored)a {1,2}  # not (?# this\n b\\{ 1")).pos(rt::builtins::constant("re.X")?))?;
+return Ok(rt::Value::list(vec![{ let mut x1: Vec<rt::Value> = Vec::new(); let mut it2 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::str("aab{1"), rt::Value::str("ignoredab{1"), rt::Value::str("ab{1")]))?; let mut l_s = rt::Value::Unbound;
+while let Some(v3) = it2.next()? { l_s = v3;
+x1.push(rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::call::load(&l_comments, "comments")?, "fullmatch", rt::Args::new().pos(rt::call::load(&l_s, "s")?))?))?); } rt::Value::list(x1) }, { let mut x4: Vec<rt::Value> = Vec::new(); let mut it5 = rt::builtins::iterate(ctx, &rt::builtins::call(ctx, "map", rt::Args::new().pos(rt::ops::attr(ctx, &{ self::semantics__import(ctx)?; self::semantics__const_ORDER(ctx)? }, "match")?).pos(rt::Value::tuple(vec![rt::Value::str("a, B desc"), rt::Value::str("a desc nulls last"), rt::Value::str("a,"), rt::Value::str("a b"), rt::Value::str("a nulls  last"), rt::Value::str("")])))?)?; let mut l_m = rt::Value::Unbound;
+while let Some(v6) = it5.next()? { l_m = v6;
+x4.push({ let b7 = rt::call::load(&l_m, "m")?; if !rt::ops::truth(&b7)? { b7 } else { rt::Value::list(vec![rt::ops::getitem(ctx, &rt::call::load(&l_m, "m")?, &rt::Value::str("field"))?, rt::ops::getitem(ctx, &rt::call::load(&l_m, "m")?, &rt::Value::str("direction"))?, rt::ops::getitem(ctx, &rt::call::load(&l_m, "m")?, &rt::Value::str("nulls"))?]) } }); } rt::Value::list(x4) }, { let mut x8: Vec<rt::Value> = Vec::new(); let mut it9 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::str(" x#y"), rt::Value::str("#x#y"), rt::Value::str("x#y"), rt::Value::str(" x #y")]))?; let mut l_s = rt::Value::Unbound;
+while let Some(v10) = it9.next()? { l_s = v10;
+x8.push(rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::call::load(&l_spaced, "spaced")?, "fullmatch", rt::Args::new().pos(rt::call::load(&l_s, "s")?))?))?); } rt::Value::list(x8) }]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_verbose_patterns")
+}
+
+/// `semantics.case_views_and_sets_compare`, semantics.py:271-274
 pub fn semantics__case_views_and_sets_compare(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_views_and_sets_compare", args);
@@ -4332,7 +5035,27 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_views_and_sets_compare")
 }
 
-/// `semantics.case_with_an_exit_stack`, semantics.py:945-962
+/// `semantics.case_what_can_be_called`, semantics.py:2048-2049
+pub fn semantics__case_what_can_be_called(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_what_can_be_called", args);
+p.finish()?;
+return Ok({ let mut x1: Vec<rt::Value> = Vec::new(); let mut it2 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::Builtin("len"), rt::Value::Builtin("str"), rt::class::named(ctx, "semantics.Answering")?, rt::call::call(ctx, &rt::class::named(ctx, "semantics.Answering")?, rt::Args::new())?, rt::call::call(ctx, &rt::class::named(ctx, "semantics.Countdown")?, rt::Args::new().pos(rt::Value::Int(1)))?, rt::Value::ErrorClass(&["ValueError"]), {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::Value::Int(1))
+})
+}, { self::semantics__import(ctx)?; ctx.global("semantics.case_verbose_patterns", |_| Ok(rt::func("semantics.case_verbose_patterns", self::semantics__case_verbose_patterns)))? }, rt::Value::Int(1), rt::Value::str("a"), rt::Value::None, rt::Value::list(vec![]), rt::Value::Builtin("datetime.date.today")]))?; let mut l_x = rt::Value::Unbound;
+while let Some(v3) = it2.next()? { l_x = v3;
+x1.push(rt::builtins::call(ctx, "callable", rt::Args::new().pos(rt::call::load(&l_x, "x")?))?); } rt::Value::list(x1) });
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_what_can_be_called")
+}
+
+/// `semantics.case_with_an_exit_stack`, semantics.py:947-964
 pub fn semantics__case_with_an_exit_stack(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_with_an_exit_stack", args);
@@ -4446,7 +5169,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_with_an_exit_stack")
 }
 
-/// `semantics.case_with_branches`, semantics.py:898-916
+/// `semantics.case_with_branches`, semantics.py:900-918
 pub fn semantics__case_with_branches(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_with_branches", args);
@@ -4561,7 +5284,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_with_branches")
 }
 
-/// `semantics.case_with_enters_some_managers_again`, semantics.py:1059-1068
+/// `semantics.case_with_enters_some_managers_again`, semantics.py:1061-1070
 pub fn semantics__case_with_enters_some_managers_again(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_with_enters_some_managers_again", args);
@@ -4633,7 +5356,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_with_enters_some_managers_again")
 }
 
-/// `semantics.case_with_evaluates_the_second_yield`, semantics.py:1172-1174
+/// `semantics.case_with_evaluates_the_second_yield`, semantics.py:1174-1176
 pub fn semantics__case_with_evaluates_the_second_yield(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_with_evaluates_the_second_yield", args);
@@ -4659,7 +5382,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_with_evaluates_the_second_yield")
 }
 
-/// `semantics.case_with_goes_on_after_a_handled_failure`, semantics.py:1043-1056
+/// `semantics.case_with_goes_on_after_a_handled_failure`, semantics.py:1045-1058
 pub fn semantics__case_with_goes_on_after_a_handled_failure(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_with_goes_on_after_a_handled_failure", args);
@@ -4740,7 +5463,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_with_goes_on_after_a_handled_failure")
 }
 
-/// `semantics.case_with_leaves_as_the_body_does`, semantics.py:854-870
+/// `semantics.case_with_leaves_as_the_body_does`, semantics.py:856-872
 pub fn semantics__case_with_leaves_as_the_body_does(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_with_leaves_as_the_body_does", args);
@@ -4816,7 +5539,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_with_leaves_as_the_body_does")
 }
 
-/// `semantics.case_with_needs_a_manager`, semantics.py:965-967
+/// `semantics.case_with_needs_a_manager`, semantics.py:967-969
 pub fn semantics__case_with_needs_a_manager(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_with_needs_a_manager", args);
@@ -4843,7 +5566,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_with_needs_a_manager")
 }
 
-/// `semantics.case_with_passes_exceptions`, semantics.py:873-895
+/// `semantics.case_with_passes_exceptions`, semantics.py:875-897
 pub fn semantics__case_with_passes_exceptions(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_with_passes_exceptions", args);
@@ -4968,7 +5691,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_with_passes_exceptions")
 }
 
-/// `semantics.case_with_raises_at_the_entry`, semantics.py:924-931
+/// `semantics.case_with_raises_at_the_entry`, semantics.py:926-933
 pub fn semantics__case_with_raises_at_the_entry(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_with_raises_at_the_entry", args);
@@ -5015,7 +5738,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_with_raises_at_the_entry")
 }
 
-/// `semantics.case_with_runs_a_manager_once`, semantics.py:934-942
+/// `semantics.case_with_runs_a_manager_once`, semantics.py:936-944
 pub fn semantics__case_with_runs_a_manager_once(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_with_runs_a_manager_once", args);
@@ -5075,7 +5798,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_with_runs_a_manager_once")
 }
 
-/// `semantics.case_with_runs_entry_body_and_exit`, semantics.py:843-851
+/// `semantics.case_with_runs_entry_body_and_exit`, semantics.py:845-853
 pub fn semantics__case_with_runs_entry_body_and_exit(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_with_runs_entry_body_and_exit", args);
@@ -5155,7 +5878,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_with_runs_entry_body_and_exit")
 }
 
-/// `semantics.case_with_yields_twice`, semantics.py:919-921
+/// `semantics.case_with_yields_twice`, semantics.py:921-923
 pub fn semantics__case_with_yields_twice(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_with_yields_twice", args);
@@ -5184,7 +5907,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_with_yields_twice")
 }
 
-/// `semantics.case_yield_from`, semantics.py:1162-1163
+/// `semantics.case_yield_from`, semantics.py:1164-1165
 pub fn semantics__case_yield_from(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_yield_from", args);
@@ -5196,7 +5919,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_yield_from")
 }
 
-/// `semantics.case_zero_division`, semantics.py:616-617
+/// `semantics.case_zero_division`, semantics.py:618-619
 pub fn semantics__case_zero_division(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_zero_division", args);
@@ -5208,7 +5931,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_zero_division")
 }
 
-/// `semantics.case_zip_longest`, semantics.py:563-568
+/// `semantics.case_zip_longest`, semantics.py:565-570
 pub fn semantics__case_zip_longest(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_zip_longest", args);
@@ -5224,7 +5947,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_zip_longest")
 }
 
-/// `semantics.chosen`, semantics.py:371-372
+/// `semantics.chosen`, semantics.py:373-374
 pub fn semantics__chosen(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("chosen", args);
@@ -5244,7 +5967,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.chosen")
 }
 
-/// `semantics.d_is`, semantics.py:281-282
+/// `semantics.d_is`, semantics.py:283-284
 pub fn semantics__d_is(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("d_is", args);
@@ -5257,11 +5980,11 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.d_is")
 }
 
-/// `semantics.default_itself`, semantics.py:1990-1991
+/// `semantics.default_itself`, semantics.py:1996-1997
 pub fn semantics__default_itself(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("default_itself", args);
-let mut l_value = p.optional("value")?.unwrap_or(ctx.global("semantics#55347", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), ctx.global("semantics#55351", |ctx| Ok(rt::Value::tuple(vec![rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
+let mut l_value = p.optional("value")?.unwrap_or(ctx.global("semantics#55553", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), ctx.global("semantics#55557", |ctx| Ok(rt::Value::tuple(vec![rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
 p.finish()?;
 return Ok(rt::call::load(&l_value, "value")?);
 Ok(rt::Value::None)
@@ -5270,7 +5993,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.default_itself")
 }
 
-/// `semantics.failing_again`, semantics.py:1166-1169
+/// `semantics.failing_again`, semantics.py:1168-1171
 pub fn semantics__failing_again(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("failing_again", args);
@@ -5291,7 +6014,7 @@ Ok(rt::Flow::Next)
     rt::call::left(run(ctx, args), "semantics.failing_again")
 }
 
-/// `semantics.flattened`, semantics.py:1154-1159
+/// `semantics.flattened`, semantics.py:1156-1161
 pub fn semantics__flattened(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("flattened", args);
@@ -5316,7 +6039,7 @@ Ok(rt::generator(yielded))
     rt::call::left(run(ctx, args), "semantics.flattened")
 }
 
-/// `semantics.grouped`, semantics.py:364-368
+/// `semantics.grouped`, semantics.py:366-370
 pub fn semantics__grouped(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("grouped", args);
@@ -5348,7 +6071,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.grouped")
 }
 
-/// `semantics.guarded`, semantics.py:792-807
+/// `semantics.guarded`, semantics.py:794-809
 pub fn semantics__guarded(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("guarded", args);
@@ -5444,7 +6167,7 @@ Ok(rt::Flow::Next)
     rt::call::left(run(ctx, args), "semantics.guarded")
 }
 
-/// `semantics.handle_double`, semantics.py:1700-1703
+/// `semantics.handle_double`, semantics.py:1706-1709
 pub fn semantics__handle_double(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("handle_double", args);
@@ -5457,7 +6180,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.handle_double")
 }
 
-/// `semantics.handle_some`, semantics.py:1695-1697
+/// `semantics.handle_some`, semantics.py:1701-1703
 pub fn semantics__handle_some(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("handle_some", args);
@@ -5470,7 +6193,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.handle_some")
 }
 
-/// `semantics.handles`, semantics.py:1681-1688
+/// `semantics.handles`, semantics.py:1687-1694
 pub fn semantics__handles(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("handles", args);
@@ -5507,12 +6230,12 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.handles")
 }
 
-/// `semantics.import_for_what_is_around`, semantics.py:1955-1962. Not lowered.
+/// `semantics.import_for_what_is_around`, semantics.py:1961-1968. Not lowered.
 pub fn semantics__import_for_what_is_around(_ctx: &rt::Ctx, _args: rt::Args) -> rt::R {
-    rt::call::not_lowered("semantics.import_for_what_is_around: syntax_not_in_subset (an import in a function) at semantics.py:1960")
+    rt::call::not_lowered("semantics.import_for_what_is_around: syntax_not_in_subset (an import in a function) at semantics.py:1966")
 }
 
-/// `semantics.is_unset`, semantics.py:438-439
+/// `semantics.is_unset`, semantics.py:440-441
 pub fn semantics__is_unset(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("is_unset", args);
@@ -5525,7 +6248,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.is_unset")
 }
 
-/// `semantics.noted`, semantics.py:783-789
+/// `semantics.noted`, semantics.py:785-791
 pub fn semantics__noted(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("noted", args);
@@ -5559,7 +6282,7 @@ Ok(rt::Flow::Next)
     rt::call::left(run(ctx, args), "semantics.noted")
 }
 
-/// `semantics.numbers`, semantics.py:36-44
+/// `semantics.numbers`, semantics.py:38-46
 pub fn semantics__numbers(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("numbers", args);
@@ -5588,7 +6311,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.numbers")
 }
 
-/// `semantics.outer_and_own`, semantics.py:1942-1948
+/// `semantics.outer_and_own`, semantics.py:1948-1954
 pub fn semantics__outer_and_own(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("outer_and_own", args);
@@ -5617,7 +6340,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.outer_and_own")
 }
 
-/// `semantics.recovering`, semantics.py:1005-1027
+/// `semantics.recovering`, semantics.py:1007-1029
 pub fn semantics__recovering(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("recovering", args);
@@ -5791,7 +6514,7 @@ Ok(rt::Flow::Next)
     rt::call::left(run(ctx, args), "semantics.recovering")
 }
 
-/// `semantics.refusing`, semantics.py:834-840
+/// `semantics.refusing`, semantics.py:836-842
 pub fn semantics__refusing(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("refusing", args);
@@ -5859,7 +6582,7 @@ Ok(rt::Flow::Next)
     rt::call::left(run(ctx, args), "semantics.refusing")
 }
 
-/// `semantics.remember`, semantics.py:236-238
+/// `semantics.remember`, semantics.py:238-240
 pub fn semantics__remember(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("remember", args);
@@ -5873,7 +6596,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.remember")
 }
 
-/// `semantics.replacing`, semantics.py:1315-1320
+/// `semantics.replacing`, semantics.py:1321-1326
 pub fn semantics__replacing(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("replacing", args);
@@ -5937,7 +6660,7 @@ Ok(rt::Flow::Next)
     rt::call::left(run(ctx, args), "semantics.replacing")
 }
 
-/// `semantics.returning`, semantics.py:1030-1040
+/// `semantics.returning`, semantics.py:1032-1042
 pub fn semantics__returning(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("returning", args);
@@ -6034,7 +6757,7 @@ Ok(rt::Flow::Next)
     rt::call::left(run(ctx, args), "semantics.returning")
 }
 
-/// `semantics.shouting`, semantics.py:1691-1692
+/// `semantics.shouting`, semantics.py:1697-1698
 pub fn semantics__shouting(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("shouting", args);
@@ -6056,7 +6779,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.shouting")
 }
 
-/// `semantics.twice`, semantics.py:828-831
+/// `semantics.twice`, semantics.py:830-833
 pub fn semantics__twice(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("twice", args);
@@ -6077,13 +6800,13 @@ Ok(rt::Flow::Next)
     rt::call::left(run(ctx, args), "semantics.twice")
 }
 
-/// `semantics.with_tuple_defaults`, semantics.py:1986-1987
+/// `semantics.with_tuple_defaults`, semantics.py:1992-1993
 pub fn semantics__with_tuple_defaults(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("with_tuple_defaults", args);
 let mut l_given = p.required("given")?;
-let mut l_among = p.optional("among")?.unwrap_or(ctx.global("semantics#55236", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::str("a"), ctx.global("semantics#55245", |ctx| Ok(rt::Value::tuple(vec![rt::Value::None, rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
-let mut l_also = p.keyword_only("also").unwrap_or(ctx.global("semantics#55266", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Bool(true)])))?);
+let mut l_among = p.optional("among")?.unwrap_or(ctx.global("semantics#55442", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::str("a"), ctx.global("semantics#55451", |ctx| Ok(rt::Value::tuple(vec![rt::Value::None, rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
+let mut l_also = p.keyword_only("also").unwrap_or(ctx.global("semantics#55472", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Bool(true)])))?);
 p.finish()?;
 return Ok(rt::Value::list(vec![rt::Value::Bool({ let c1 = rt::call::load(&l_given, "given")?; let c2 = rt::call::load(&l_among, "among")?; rt::ops::contains(ctx, &c2, &c1)? }), rt::ops::getitem(ctx, &rt::call::load(&l_among, "among")?, &rt::Value::Int(2))?, rt::call::load(&l_also, "also")?]));
 Ok(rt::Value::None)
@@ -6092,47 +6815,52 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.with_tuple_defaults")
 }
 
-/// `semantics.HANDLERS`, semantics.py:1677-1677
+/// `semantics.HANDLERS`, semantics.py:1683-1683
 pub fn semantics__const_HANDLERS(ctx: &rt::Ctx) -> rt::R {
     ctx.global("semantics.HANDLERS", |ctx| Ok({ let mut d1 = rt::Dict::default(); d1.insert(rt::Value::str("plain"), rt::Value::None)?; rt::Value::dict(d1) }))
 }
 
-/// `semantics.LIMITS`, semantics.py:26-26
+/// `semantics.LIMITS`, semantics.py:28-28
 pub fn semantics__const_LIMITS(ctx: &rt::Ctx) -> rt::R {
     ctx.global("semantics.LIMITS", |ctx| Ok({ let mut d1 = rt::Dict::default(); d1.insert(rt::Value::str("low"), rt::Value::Float(0.1f64))?; d1.insert(rt::Value::str("high"), rt::Value::Float(9.5f64))?; rt::Value::dict(d1) }))
 }
 
-/// `semantics.LOG`, semantics.py:27-27
+/// `semantics.LOG`, semantics.py:29-29
 pub fn semantics__const_LOG(ctx: &rt::Ctx) -> rt::R {
     ctx.global("semantics.LOG", |ctx| Ok(rt::Value::list(vec![])))
 }
 
-/// `semantics.NAMES_SEEN`, semantics.py:1678-1678
+/// `semantics.NAMES_SEEN`, semantics.py:1684-1684
 pub fn semantics__const_NAMES_SEEN(ctx: &rt::Ctx) -> rt::R {
     ctx.global("semantics.NAMES_SEEN", |ctx| Ok(rt::Value::set(rt::Set::collect(vec![rt::Value::str("none")])?)))
 }
 
-/// `semantics.NO_SHAPE`, semantics.py:1453-1453
+/// `semantics.NO_SHAPE`, semantics.py:1459-1459
 pub fn semantics__const_NO_SHAPE(ctx: &rt::Ctx) -> rt::R {
     ctx.global("semantics.NO_SHAPE", |ctx| Ok(rt::call::call(ctx, &rt::class::named(ctx, "semantics.Shape")?, rt::Args::new())?))
 }
 
-/// `semantics.NUMBERS`, semantics.py:1071-1075
+/// `semantics.NUMBERS`, semantics.py:1073-1077
 pub fn semantics__const_NUMBERS(ctx: &rt::Ctx) -> rt::R {
     ctx.global("semantics.NUMBERS", |ctx| Ok(rt::Value::tuple(vec![rt::Value::str("^(?P<prefix1>.*?)(?P<year>((?<=\\D)|(?<=^))((19|20|21)?\\d{2}))(?P<prefix2>\\D+?)(?P<seq>\\d*)(?P<suffix>\\D*?)$"), rt::Value::str("^(?P<prefix1>.*?)(?P<seq>\\d{0,9})(?P<suffix>\\D*?)$"), rt::Value::str("^(?P<prefix1>.*?)(?P<year>((?<=\\D)|(?<=^))((19|20|21)\\d{2}|(\\d{2}(?=\\D))))(?P<prefix2>\\D*?)(?P<month>(0[1-9]|1[0-2]))(?P<prefix3>\\D+?)(?P<seq>\\d*)$")])))
 }
 
-/// `semantics.UNSET`, semantics.py:30-30
+/// `semantics.ORDER`, semantics.py:2010-2021
+pub fn semantics__const_ORDER(ctx: &rt::Ctx) -> rt::R {
+    ctx.global("semantics.ORDER", |ctx| Ok(rt::builtins::call(ctx, "re.compile", rt::Args::new().pos(rt::Value::str("\n    ^\n    (\\s*                              # a part, ( or [ in a comment\n        (?P<field>[a-z0-9_]+)\n        (\\s+(?P<direction>desc|asc))?\n        (\\s+(?P<nulls>nulls\\ first|nulls\\ last))?\n        \\s*\n        (,|$)\n    )+\n    (?<!,)\n    $\n")).pos(rt::ops::binary(rt::ops::Op::BitOr, &rt::builtins::constant("re.IGNORECASE")?, &rt::builtins::constant("re.VERBOSE")?)?))?))
+}
+
+/// `semantics.UNSET`, semantics.py:32-32
 pub fn semantics__const_UNSET(ctx: &rt::Ctx) -> rt::R {
     ctx.global("semantics.UNSET", |ctx| Ok(rt::builtins::call(ctx, "object", rt::Args::new())?))
 }
 
-/// `semantics.WORD`, semantics.py:28-28
+/// `semantics.WORD`, semantics.py:30-30
 pub fn semantics__const_WORD(ctx: &rt::Ctx) -> rt::R {
     ctx.global("semantics.WORD", |ctx| Ok(rt::builtins::call(ctx, "re.compile", rt::Args::new().pos(rt::Value::str("\\w+")))?))
 }
 
-/// `semantics._logger`, semantics.py:29-29
+/// `semantics._logger`, semantics.py:31-31
 pub fn semantics__const__logger(ctx: &rt::Ctx) -> rt::R {
     ctx.global("semantics._logger", |ctx| Ok(rt::builtins::call(ctx, "logging.getLogger", rt::Args::new().pos(rt::Value::str("semantics")))?))
 }
@@ -6157,7 +6885,20 @@ Ok(())
 Ok(rt::Value::None)
 }
 
-/// `semantics.Bag.__call__`, semantics.py:1480-1482
+/// `semantics.Answering.__call__`, semantics.py:2044-2045
+pub fn semantics_Answering____call__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("__call__", args);
+let mut l_self = p.required("self")?;
+p.finish()?;
+return Ok(rt::Value::Int(1));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.Answering.__call__")
+}
+
+/// `semantics.Bag.__call__`, semantics.py:1486-1488
 pub fn semantics_Bag____call__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__call__", args);
@@ -6177,7 +6918,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Bag.__call__")
 }
 
-/// `semantics.Bag.__delitem__`, semantics.py:1474-1475
+/// `semantics.Bag.__delitem__`, semantics.py:1480-1481
 pub fn semantics_Bag____delitem__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__delitem__", args);
@@ -6191,7 +6932,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Bag.__delitem__")
 }
 
-/// `semantics.Bag.__getitem__`, semantics.py:1466-1469
+/// `semantics.Bag.__getitem__`, semantics.py:1472-1475
 pub fn semantics_Bag____getitem__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__getitem__", args);
@@ -6209,7 +6950,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Bag.__getitem__")
 }
 
-/// `semantics.Bag.__iadd__`, semantics.py:1484-1486
+/// `semantics.Bag.__iadd__`, semantics.py:1490-1492
 pub fn semantics_Bag____iadd__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__iadd__", args);
@@ -6227,12 +6968,12 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Bag.__iadd__")
 }
 
-/// `semantics.Bag.__init__`, semantics.py:1461-1464
+/// `semantics.Bag.__init__`, semantics.py:1467-1470
 pub fn semantics_Bag____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__init__", args);
 let mut l_self = p.required("self")?;
-let mut l_items = p.optional("items")?.unwrap_or(ctx.global("semantics#41523", |ctx| Ok(rt::Value::tuple(vec![])))?);
+let mut l_items = p.optional("items")?.unwrap_or(ctx.global("semantics#41729", |ctx| Ok(rt::Value::tuple(vec![])))?);
 let mut l_level = p.optional("level")?.unwrap_or(rt::ops::attr(ctx, &rt::class::named(ctx, "semantics.Level")?, "LOW")?);
 let mut l_error = p.optional("error")?.unwrap_or(rt::Value::ErrorClass(&["KeyError"]));
 p.finish()?;
@@ -6256,7 +6997,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Bag.__init__")
 }
 
-/// `semantics.Bag.__len__`, semantics.py:1477-1478
+/// `semantics.Bag.__len__`, semantics.py:1483-1484
 pub fn semantics_Bag____len__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__len__", args);
@@ -6269,7 +7010,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Bag.__len__")
 }
 
-/// `semantics.Bag.__setitem__`, semantics.py:1471-1472
+/// `semantics.Bag.__setitem__`, semantics.py:1477-1478
 pub fn semantics_Bag____setitem__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__setitem__", args);
@@ -6287,14 +7028,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Bag.__setitem__")
 }
 
-/// `semantics.Bag.size`, semantics.py:1459-1459
+/// `semantics.Bag.size`, semantics.py:1465-1465
 pub fn semantics_Bag__size(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Bag.size#0.41484", |ctx| {
+ctx.global("semantics.Bag.size#0.41690", |ctx| {
 Ok(rt::Value::Int(2))
 })
 }
 
-/// `semantics.Comparable.__eq__`, semantics.py:1511-1514
+/// `semantics.Comparable.__eq__`, semantics.py:1517-1520
 pub fn semantics_Comparable____eq__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__eq__", args);
@@ -6312,7 +7053,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Comparable.__eq__")
 }
 
-/// `semantics.Comparable.__init__`, semantics.py:1508-1509
+/// `semantics.Comparable.__init__`, semantics.py:1514-1515
 pub fn semantics_Comparable____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__init__", args);
@@ -6329,7 +7070,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Comparable.__init__")
 }
 
-/// `semantics.Countdown.__init__`, semantics.py:1882-1883
+/// `semantics.Countdown.__init__`, semantics.py:1888-1889
 pub fn semantics_Countdown____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__init__", args);
@@ -6346,7 +7087,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Countdown.__init__")
 }
 
-/// `semantics.Countdown.__iter__`, semantics.py:1885-1886
+/// `semantics.Countdown.__iter__`, semantics.py:1891-1892
 pub fn semantics_Countdown____iter__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__iter__", args);
@@ -6359,7 +7100,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Countdown.__iter__")
 }
 
-/// `semantics.Countdown.__next__`, semantics.py:1888-1892
+/// `semantics.Countdown.__next__`, semantics.py:1894-1898
 pub fn semantics_Countdown____next__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__next__", args);
@@ -6381,21 +7122,21 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Countdown.__next__")
 }
 
-/// `semantics.Defaults.LIMIT`, semantics.py:1499-1499
+/// `semantics.Defaults.LIMIT`, semantics.py:1505-1505
 pub fn semantics_Defaults__LIMIT(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Defaults.LIMIT#0.42344", |ctx| {
+ctx.global("semantics.Defaults.LIMIT#0.42550", |ctx| {
 Ok(rt::Value::Int(3))
 })
 }
 
-/// `semantics.Defaults._Defaults__unset`, semantics.py:1498-1498
+/// `semantics.Defaults._Defaults__unset`, semantics.py:1504-1504
 pub fn semantics_Defaults___Defaults__unset(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Defaults._Defaults__unset#0.42321", |ctx| {
+ctx.global("semantics.Defaults._Defaults__unset#0.42527", |ctx| {
 Ok(rt::builtins::call(ctx, "object", rt::Args::new())?)
 })
 }
 
-/// `semantics.Defaults.again`, semantics.py:1501-1502
+/// `semantics.Defaults.again`, semantics.py:1507-1508
 pub fn semantics_Defaults__again(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("given", args);
@@ -6411,7 +7152,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Defaults.again")
 }
 
-/// `semantics.Defaults.given`, semantics.py:1501-1502
+/// `semantics.Defaults.given`, semantics.py:1507-1508
 pub fn semantics_Defaults__given(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("given", args);
@@ -6427,37 +7168,37 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Defaults.given")
 }
 
-/// `semantics.Late.A`, semantics.py:1876-1876
+/// `semantics.Late.A`, semantics.py:1882-1882
 pub fn semantics_Late__A(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
 ctx.global("semantics.Late.A", |ctx| rt::class::enum_item(ctx, "semantics.Late", "A", rt::Value::Int(10)))
 }
 
-/// `semantics.Late.B`, semantics.py:1877-1877
+/// `semantics.Late.B`, semantics.py:1883-1883
 pub fn semantics_Late__B(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
 ctx.global("semantics.Late.B", |ctx| rt::class::enum_item(ctx, "semantics.Late", "B", rt::Value::Int(1)))
 }
 
-/// `semantics.Late.C`, semantics.py:1878-1878
+/// `semantics.Late.C`, semantics.py:1884-1884
 pub fn semantics_Late__C(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
 ctx.global("semantics.Late.C", |ctx| rt::class::enum_item(ctx, "semantics.Late", "C", rt::Value::Int(11)))
 }
 
-/// `semantics.Level.HIGH`, semantics.py:1334-1334
+/// `semantics.Level.HIGH`, semantics.py:1340-1340
 pub fn semantics_Level__HIGH(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
 ctx.global("semantics.Level.HIGH", |ctx| rt::class::enum_item(ctx, "semantics.Level", "HIGH", rt::Value::Int(2)))
 }
 
-/// `semantics.Level.LOW`, semantics.py:1332-1332
+/// `semantics.Level.LOW`, semantics.py:1338-1338
 pub fn semantics_Level__LOW(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
 ctx.global("semantics.Level.LOW", |ctx| rt::class::enum_item(ctx, "semantics.Level", "LOW", rt::Value::Int(0)))
 }
 
-/// `semantics.Level.MIDDLE`, semantics.py:1333-1333
+/// `semantics.Level.MIDDLE`, semantics.py:1339-1339
 pub fn semantics_Level__MIDDLE(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
 ctx.global("semantics.Level.MIDDLE", |ctx| rt::class::enum_item(ctx, "semantics.Level", "MIDDLE", rt::Value::Int(1)))
 }
 
-/// `semantics.Level.after`, semantics.py:1336-1339
+/// `semantics.Level.after`, semantics.py:1342-1345
 pub fn semantics_Level__after(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("after", args);
@@ -6473,7 +7214,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Level.after")
 }
 
-/// `semantics.Level.shown`, semantics.py:1341-1342
+/// `semantics.Level.shown`, semantics.py:1347-1348
 pub fn semantics_Level__shown(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("shown", args);
@@ -6486,7 +7227,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Level.shown")
 }
 
-/// `semantics.LikeOne.__eq__`, semantics.py:1912-1913
+/// `semantics.LikeOne.__eq__`, semantics.py:1918-1919
 pub fn semantics_LikeOne____eq__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__eq__", args);
@@ -6500,7 +7241,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.LikeOne.__eq__")
 }
 
-/// `semantics.LikeOne.__hash__`, semantics.py:1915-1916
+/// `semantics.LikeOne.__hash__`, semantics.py:1921-1922
 pub fn semantics_LikeOne____hash__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__hash__", args);
@@ -6513,7 +7254,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.LikeOne.__hash__")
 }
 
-/// `semantics.LikeOne.__init__`, semantics.py:1909-1910
+/// `semantics.LikeOne.__init__`, semantics.py:1915-1916
 pub fn semantics_LikeOne____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__init__", args);
@@ -6530,7 +7271,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.LikeOne.__init__")
 }
 
-/// `semantics.Long.__init__`, semantics.py:1793-1794
+/// `semantics.Long.__init__`, semantics.py:1799-1800
 pub fn semantics_Long____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__init__", args);
@@ -6547,7 +7288,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Long.__init__")
 }
 
-/// `semantics.Long.__len__`, semantics.py:1796-1797
+/// `semantics.Long.__len__`, semantics.py:1802-1803
 pub fn semantics_Long____len__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__len__", args);
@@ -6560,7 +7301,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Long.__len__")
 }
 
-/// `semantics.Meddling.__eq__`, semantics.py:1903-1905
+/// `semantics.Meddling.__eq__`, semantics.py:1909-1911
 pub fn semantics_Meddling____eq__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__eq__", args);
@@ -6575,7 +7316,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Meddling.__eq__")
 }
 
-/// `semantics.Meddling.__init__`, semantics.py:1896-1897
+/// `semantics.Meddling.__init__`, semantics.py:1902-1903
 pub fn semantics_Meddling____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__init__", args);
@@ -6592,7 +7333,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Meddling.__init__")
 }
 
-/// `semantics.Meddling.__repr__`, semantics.py:1899-1901
+/// `semantics.Meddling.__repr__`, semantics.py:1905-1907
 pub fn semantics_Meddling____repr__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__repr__", args);
@@ -6606,14 +7347,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Meddling.__repr__")
 }
 
-/// `semantics.Named.KIND`, semantics.py:1429-1429
+/// `semantics.Named.KIND`, semantics.py:1435-1435
 pub fn semantics_Named__KIND(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Named.KIND#0.40873", |ctx| {
+ctx.global("semantics.Named.KIND#0.41079", |ctx| {
 Ok(rt::Value::str("named"))
 })
 }
 
-/// `semantics.Named.__getattr__`, semantics.py:1434-1437
+/// `semantics.Named.__getattr__`, semantics.py:1440-1443
 pub fn semantics_Named____getattr__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__getattr__", args);
@@ -6631,7 +7372,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Named.__getattr__")
 }
 
-/// `semantics.Named._describe`, semantics.py:1431-1432
+/// `semantics.Named._describe`, semantics.py:1437-1438
 pub fn semantics_Named___describe(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("_describe", args);
@@ -6644,14 +7385,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Named._describe")
 }
 
-/// `semantics.NoLongerIterable.__iter__`, semantics.py:1970-1970
+/// `semantics.NoLongerIterable.__iter__`, semantics.py:1976-1976
 pub fn semantics_NoLongerIterable____iter__(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.NoLongerIterable.__iter__#0.54879", |ctx| {
+ctx.global("semantics.NoLongerIterable.__iter__#0.55085", |ctx| {
 Ok(rt::Value::None)
 })
 }
 
-/// `semantics.NoNext.__iter__`, semantics.py:1976-1977
+/// `semantics.NoNext.__iter__`, semantics.py:1982-1983
 pub fn semantics_NoNext____iter__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__iter__", args);
@@ -6664,14 +7405,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.NoNext.__iter__")
 }
 
-/// `semantics.NoNext.__next__`, semantics.py:1974-1974
+/// `semantics.NoNext.__next__`, semantics.py:1980-1980
 pub fn semantics_NoNext____next__(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.NoNext.__next__#0.54915", |ctx| {
+ctx.global("semantics.NoNext.__next__#0.55121", |ctx| {
 Ok(rt::Value::None)
 })
 }
 
-/// `semantics.Odd.__bool__`, semantics.py:1782-1783
+/// `semantics.Odd.__bool__`, semantics.py:1788-1789
 pub fn semantics_Odd____bool__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__bool__", args);
@@ -6684,7 +7425,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Odd.__bool__")
 }
 
-/// `semantics.Odd.__hash__`, semantics.py:1788-1789
+/// `semantics.Odd.__hash__`, semantics.py:1794-1795
 pub fn semantics_Odd____hash__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__hash__", args);
@@ -6697,7 +7438,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Odd.__hash__")
 }
 
-/// `semantics.Odd.__init__`, semantics.py:1778-1780
+/// `semantics.Odd.__init__`, semantics.py:1784-1786
 pub fn semantics_Odd____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__init__", args);
@@ -6716,7 +7457,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Odd.__init__")
 }
 
-/// `semantics.Odd.__len__`, semantics.py:1785-1786
+/// `semantics.Odd.__len__`, semantics.py:1791-1792
 pub fn semantics_Odd____len__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__len__", args);
@@ -6729,7 +7470,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Odd.__len__")
 }
 
-/// `semantics.Pairs.__getitem__`, semantics.py:1493-1494
+/// `semantics.Pairs.__getitem__`, semantics.py:1499-1500
 pub fn semantics_Pairs____getitem__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__getitem__", args);
@@ -6743,7 +7484,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Pairs.__getitem__")
 }
 
-/// `semantics.Pairs.keys`, semantics.py:1490-1491
+/// `semantics.Pairs.keys`, semantics.py:1496-1497
 pub fn semantics_Pairs__keys(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("keys", args);
@@ -6756,7 +7497,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Pairs.keys")
 }
 
-/// `semantics.Positions.__getitem__`, semantics.py:1659-1661
+/// `semantics.Positions.__getitem__`, semantics.py:1665-1667
 pub fn semantics_Positions____getitem__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__getitem__", args);
@@ -6771,7 +7512,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Positions.__getitem__")
 }
 
-/// `semantics.Positions.__init__`, semantics.py:1656-1657
+/// `semantics.Positions.__init__`, semantics.py:1662-1663
 pub fn semantics_Positions____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__init__", args);
@@ -6792,14 +7533,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Positions.__init__")
 }
 
-/// `semantics.Rebinding.LIMIT`, semantics.py:1872-1872
+/// `semantics.Rebinding.LIMIT`, semantics.py:1878-1878
 pub fn semantics_Rebinding__LIMIT(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Rebinding.LIMIT#0.52828", |ctx| {
+ctx.global("semantics.Rebinding.LIMIT#0.53034", |ctx| {
 Ok(rt::Value::Int(2))
 })
 }
 
-/// `semantics.Rebinding.again`, semantics.py:1870-1871
+/// `semantics.Rebinding.again`, semantics.py:1876-1877
 pub fn semantics_Rebinding__again(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("again", args);
@@ -6812,7 +7553,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Rebinding.again")
 }
 
-/// `semantics.Reflecting.__add__`, semantics.py:1746-1747
+/// `semantics.Reflecting.__add__`, semantics.py:1752-1753
 pub fn semantics_Reflecting____add__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__add__", args);
@@ -6826,7 +7567,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Reflecting.__add__")
 }
 
-/// `semantics.Reflecting.__gt__`, semantics.py:1761-1762
+/// `semantics.Reflecting.__gt__`, semantics.py:1767-1768
 pub fn semantics_Reflecting____gt__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__gt__", args);
@@ -6840,7 +7581,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Reflecting.__gt__")
 }
 
-/// `semantics.Reflecting.__init__`, semantics.py:1743-1744
+/// `semantics.Reflecting.__init__`, semantics.py:1749-1750
 pub fn semantics_Reflecting____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__init__", args);
@@ -6857,7 +7598,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Reflecting.__init__")
 }
 
-/// `semantics.Reflecting.__lt__`, semantics.py:1758-1759
+/// `semantics.Reflecting.__lt__`, semantics.py:1764-1765
 pub fn semantics_Reflecting____lt__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__lt__", args);
@@ -6871,7 +7612,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Reflecting.__lt__")
 }
 
-/// `semantics.Reflecting.__radd__`, semantics.py:1749-1750
+/// `semantics.Reflecting.__radd__`, semantics.py:1755-1756
 pub fn semantics_Reflecting____radd__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__radd__", args);
@@ -6885,7 +7626,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Reflecting.__radd__")
 }
 
-/// `semantics.Reflecting.__rsub__`, semantics.py:1755-1756
+/// `semantics.Reflecting.__rsub__`, semantics.py:1761-1762
 pub fn semantics_Reflecting____rsub__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__rsub__", args);
@@ -6899,7 +7640,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Reflecting.__rsub__")
 }
 
-/// `semantics.Reflecting.__sub__`, semantics.py:1752-1753
+/// `semantics.Reflecting.__sub__`, semantics.py:1758-1759
 pub fn semantics_Reflecting____sub__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__sub__", args);
@@ -6913,7 +7654,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Reflecting.__sub__")
 }
 
-/// `semantics.ReflectingOtherwise.__radd__`, semantics.py:1770-1771
+/// `semantics.ReflectingOtherwise.__radd__`, semantics.py:1776-1777
 pub fn semantics_ReflectingOtherwise____radd__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__radd__", args);
@@ -6927,7 +7668,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.ReflectingOtherwise.__radd__")
 }
 
-/// `semantics.ReflectingOtherwise.__rsub__`, semantics.py:1773-1774
+/// `semantics.ReflectingOtherwise.__rsub__`, semantics.py:1779-1780
 pub fn semantics_ReflectingOtherwise____rsub__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__rsub__", args);
@@ -6941,22 +7682,22 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.ReflectingOtherwise.__rsub__")
 }
 
-/// `semantics.Shape.KIND`, semantics.py:1346-1346
+/// `semantics.Shape.KIND`, semantics.py:1352-1352
 pub fn semantics_Shape__KIND(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Shape.KIND#0.38911", |ctx| {
+ctx.global("semantics.Shape.KIND#0.39117", |ctx| {
 Ok(rt::Value::str("shape"))
 })
 }
 
-/// `semantics.Shape.KINDS`, semantics.py:1347-1347
+/// `semantics.Shape.KINDS`, semantics.py:1353-1353
 pub fn semantics_Shape__KINDS(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Shape.KINDS#0.38930", |ctx| {
+ctx.global("semantics.Shape.KINDS#0.39136", |ctx| {
 let l_KIND = self::semantics_Shape__KIND(ctx, rt::Args::new())?;
 Ok(rt::Value::tuple(vec![rt::call::load(&l_KIND, "KIND")?, rt::Value::str("other")]))
 })
 }
 
-/// `semantics.Shape.__add__`, semantics.py:1400-1403
+/// `semantics.Shape.__add__`, semantics.py:1406-1409
 pub fn semantics_Shape____add__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__add__", args);
@@ -6973,7 +7714,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.__add__")
 }
 
-/// `semantics.Shape.__bool__`, semantics.py:1411-1412
+/// `semantics.Shape.__bool__`, semantics.py:1417-1418
 pub fn semantics_Shape____bool__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__bool__", args);
@@ -6986,7 +7727,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.__bool__")
 }
 
-/// `semantics.Shape.__contains__`, semantics.py:1421-1422
+/// `semantics.Shape.__contains__`, semantics.py:1427-1428
 pub fn semantics_Shape____contains__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__contains__", args);
@@ -7000,7 +7741,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.__contains__")
 }
 
-/// `semantics.Shape.__eq__`, semantics.py:1389-1392
+/// `semantics.Shape.__eq__`, semantics.py:1395-1398
 pub fn semantics_Shape____eq__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__eq__", args);
@@ -7017,7 +7758,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.__eq__")
 }
 
-/// `semantics.Shape.__hash__`, semantics.py:1394-1395
+/// `semantics.Shape.__hash__`, semantics.py:1400-1401
 pub fn semantics_Shape____hash__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__hash__", args);
@@ -7030,7 +7771,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.__hash__")
 }
 
-/// `semantics.Shape.__init__`, semantics.py:1357-1359
+/// `semantics.Shape.__init__`, semantics.py:1363-1365
 pub fn semantics_Shape____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__init__", args);
@@ -7049,7 +7790,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.__init__")
 }
 
-/// `semantics.Shape.__invert__`, semantics.py:1408-1409
+/// `semantics.Shape.__invert__`, semantics.py:1414-1415
 pub fn semantics_Shape____invert__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__invert__", args);
@@ -7062,7 +7803,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.__invert__")
 }
 
-/// `semantics.Shape.__iter__`, semantics.py:1417-1419
+/// `semantics.Shape.__iter__`, semantics.py:1423-1425
 pub fn semantics_Shape____iter__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__iter__", args);
@@ -7077,7 +7818,7 @@ Ok(rt::generator(yielded))
     rt::call::left(run(ctx, args), "semantics.Shape.__iter__")
 }
 
-/// `semantics.Shape.__len__`, semantics.py:1414-1415
+/// `semantics.Shape.__len__`, semantics.py:1420-1421
 pub fn semantics_Shape____len__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__len__", args);
@@ -7090,7 +7831,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.__len__")
 }
 
-/// `semantics.Shape.__lt__`, semantics.py:1397-1398
+/// `semantics.Shape.__lt__`, semantics.py:1403-1404
 pub fn semantics_Shape____lt__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__lt__", args);
@@ -7104,7 +7845,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.__lt__")
 }
 
-/// `semantics.Shape.__new__`, semantics.py:1350-1355
+/// `semantics.Shape.__new__`, semantics.py:1356-1361
 pub fn semantics_Shape____new__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__new__", args);
@@ -7125,7 +7866,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.__new__")
 }
 
-/// `semantics.Shape.__radd__`, semantics.py:1405-1406
+/// `semantics.Shape.__radd__`, semantics.py:1411-1412
 pub fn semantics_Shape____radd__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__radd__", args);
@@ -7139,7 +7880,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.__radd__")
 }
 
-/// `semantics.Shape.__repr__`, semantics.py:1424-1425
+/// `semantics.Shape.__repr__`, semantics.py:1430-1431
 pub fn semantics_Shape____repr__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__repr__", args);
@@ -7152,7 +7893,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.__repr__")
 }
 
-/// `semantics.Shape.__setattr__`, semantics.py:1361-1364
+/// `semantics.Shape.__setattr__`, semantics.py:1367-1370
 pub fn semantics_Shape____setattr__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__setattr__", args);
@@ -7171,7 +7912,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.__setattr__")
 }
 
-/// `semantics.Shape._describe`, semantics.py:1386-1387
+/// `semantics.Shape._describe`, semantics.py:1392-1393
 pub fn semantics_Shape___describe(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("_describe", args);
@@ -7184,14 +7925,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape._describe")
 }
 
-/// `semantics.Shape.made`, semantics.py:1348-1348
+/// `semantics.Shape.made`, semantics.py:1354-1354
 pub fn semantics_Shape__made(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Shape.made#0.38958", |ctx| {
+ctx.global("semantics.Shape.made#0.39164", |ctx| {
 Ok(rt::Value::list(vec![]))
 })
 }
 
-/// `semantics.Shape.names`, semantics.py:1382-1384
+/// `semantics.Shape.names`, semantics.py:1388-1390
 pub fn semantics_Shape__names(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("names", args);
@@ -7205,7 +7946,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.names")
 }
 
-/// `semantics.Shape.of`, semantics.py:1378-1380
+/// `semantics.Shape.of`, semantics.py:1384-1386
 pub fn semantics_Shape__of(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("of", args);
@@ -7220,7 +7961,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.of")
 }
 
-/// `semantics.Shape.secret`, semantics.py:1374-1376
+/// `semantics.Shape.secret`, semantics.py:1380-1382
 pub fn semantics_Shape__secret(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("secret", args);
@@ -7233,7 +7974,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.secret")
 }
 
-/// `semantics.Shape.sides`, semantics.py:1366-1368
+/// `semantics.Shape.sides`, semantics.py:1372-1374
 pub fn semantics_Shape__sides(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("sides", args);
@@ -7246,7 +7987,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.sides")
 }
 
-/// `semantics.Shape.sides`, semantics.py:1370-1372
+/// `semantics.Shape.sides`, semantics.py:1376-1378
 pub fn semantics_Shape__sides_set(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("sides", args);
@@ -7263,14 +8004,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Shape.sides")
 }
 
-/// `semantics.Square.KIND`, semantics.py:1441-1441
+/// `semantics.Square.KIND`, semantics.py:1447-1447
 pub fn semantics_Square__KIND(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Square.KIND#0.41131", |ctx| {
+ctx.global("semantics.Square.KIND#0.41337", |ctx| {
 Ok(rt::ops::binary(rt::ops::Op::Add, &rt::ops::attr(ctx, &rt::class::named(ctx, "semantics.Shape")?, "KIND")?, &rt::Value::str(" of four"))?)
 })
 }
 
-/// `semantics.Square.__radd__`, semantics.py:1446-1447
+/// `semantics.Square.__radd__`, semantics.py:1452-1453
 pub fn semantics_Square____radd__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__radd__", args);
@@ -7284,7 +8025,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Square.__radd__")
 }
 
-/// `semantics.Square.__str__`, semantics.py:1449-1450
+/// `semantics.Square.__str__`, semantics.py:1455-1456
 pub fn semantics_Square____str__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__str__", args);
@@ -7297,7 +8038,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Square.__str__")
 }
 
-/// `semantics.Square._describe`, semantics.py:1443-1444
+/// `semantics.Square._describe`, semantics.py:1449-1450
 pub fn semantics_Square___describe(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("_describe", args);
@@ -7321,10 +8062,15 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_a_loop_sees_what_it_appends", semantics__case_a_loop_sees_what_it_appends),
     ("semantics.case_a_raise_in_finally_may_come_twice", semantics__case_a_raise_in_finally_may_come_twice),
     ("semantics.case_a_raise_in_finally_raises_what_is_pending", semantics__case_a_raise_in_finally_raises_what_is_pending),
+    ("semantics.case_a_span_without_an_opposite", semantics__case_a_span_without_an_opposite),
+    ("semantics.case_a_tee_is_asked_while_it_asks", semantics__case_a_tee_is_asked_while_it_asks),
+    ("semantics.case_a_tee_that_is_far_ahead", semantics__case_a_tee_that_is_far_ahead),
+    ("semantics.case_a_time_after_the_last", semantics__case_a_time_after_the_last),
     ("semantics.case_aliasing", semantics__case_aliasing),
     ("semantics.case_an_empty_match_before_characters", semantics__case_an_empty_match_before_characters),
     ("semantics.case_an_except_lets_others_pass", semantics__case_an_except_lets_others_pass),
     ("semantics.case_assignment_expressions", semantics__case_assignment_expressions),
+    ("semantics.case_bytes", semantics__case_bytes),
     ("semantics.case_changed_while_iterating", semantics__case_changed_while_iterating),
     ("semantics.case_class_attribute_that_is_missing", semantics__case_class_attribute_that_is_missing),
     ("semantics.case_class_attribute_that_is_refused", semantics__case_class_attribute_that_is_refused),
@@ -7361,7 +8107,10 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_date_out_of_range", semantics__case_date_out_of_range),
     ("semantics.case_date_parts", semantics__case_date_parts),
     ("semantics.case_dates", semantics__case_dates),
+    ("semantics.case_datetime_from_iso", semantics__case_datetime_from_iso),
     ("semantics.case_decorated_within", semantics__case_decorated_within),
+    ("semantics.case_deep_copies", semantics__case_deep_copies),
+    ("semantics.case_deep_copies_of_tuples", semantics__case_deep_copies_of_tuples),
     ("semantics.case_dictionary_order_and_keys", semantics__case_dictionary_order_and_keys),
     ("semantics.case_digits_of_other_scripts", semantics__case_digits_of_other_scripts),
     ("semantics.case_division", semantics__case_division),
@@ -7372,6 +8121,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_error_name_is_gone", semantics__case_error_name_is_gone),
     ("semantics.case_error_name_is_gone_after_a_break", semantics__case_error_name_is_gone_after_a_break),
     ("semantics.case_errors_as_values", semantics__case_errors_as_values),
+    ("semantics.case_escaped_patterns", semantics__case_escaped_patterns),
     ("semantics.case_filter_ends_where_its_function_stops", semantics__case_filter_ends_where_its_function_stops),
     ("semantics.case_filter_is_lazy", semantics__case_filter_is_lazy),
     ("semantics.case_filter_may_ask_itself", semantics__case_filter_may_ask_itself),
@@ -7381,6 +8131,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_float_repr", semantics__case_float_repr),
     ("semantics.case_formats", semantics__case_formats),
     ("semantics.case_formats_an_object_with_items", semantics__case_formats_an_object_with_items),
+    ("semantics.case_functions_of_operators", semantics__case_functions_of_operators),
     ("semantics.case_generators_that_read_what_they_feed", semantics__case_generators_that_read_what_they_feed),
     ("semantics.case_getattr", semantics__case_getattr),
     ("semantics.case_hashes", semantics__case_hashes),
@@ -7400,7 +8151,11 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_json_of_a_date", semantics__case_json_of_a_date),
     ("semantics.case_json_of_a_tuple_as_key", semantics__case_json_of_a_tuple_as_key),
     ("semantics.case_json_of_itself", semantics__case_json_of_itself),
+    ("semantics.case_json_of_what_changes_meanwhile", semantics__case_json_of_what_changes_meanwhile),
+    ("semantics.case_json_that_is_read", semantics__case_json_that_is_read),
     ("semantics.case_json_twice_the_same", semantics__case_json_twice_the_same),
+    ("semantics.case_json_with_a_default", semantics__case_json_with_a_default),
+    ("semantics.case_json_without_an_end", semantics__case_json_without_an_end),
     ("semantics.case_key_error", semantics__case_key_error),
     ("semantics.case_keyword_twice", semantics__case_keyword_twice),
     ("semantics.case_keywords_named_like_parameters", semantics__case_keywords_named_like_parameters),
@@ -7417,13 +8172,22 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_moments", semantics__case_moments),
     ("semantics.case_moments_as_text", semantics__case_moments_as_text),
     ("semantics.case_moments_read", semantics__case_moments_read),
+    ("semantics.case_names_of_functions", semantics__case_names_of_functions),
     ("semantics.case_next_leaves_a_map_to_its_function", semantics__case_next_leaves_a_map_to_its_function),
+    ("semantics.case_no_first_items_after_an_error", semantics__case_no_first_items_after_an_error),
     ("semantics.case_not_implemented", semantics__case_not_implemented),
+    ("semantics.case_not_lowered_is_a_digit_after_the_number_of_a_group", semantics__case_not_lowered_is_a_digit_after_the_number_of_a_group),
+    ("semantics.case_not_lowered_is_a_group_with_its_own_spaces", semantics__case_not_lowered_is_a_group_with_its_own_spaces),
+    ("semantics.case_not_lowered_is_a_large_integer_of_json", semantics__case_not_lowered_is_a_large_integer_of_json),
     ("semantics.case_not_lowered_is_a_name_bound_twice", semantics__case_not_lowered_is_a_name_bound_twice),
     ("semantics.case_not_lowered_is_a_nan_in_a_sequence", semantics__case_not_lowered_is_a_nan_in_a_sequence),
+    ("semantics.case_not_lowered_is_a_space_in_a_repetition", semantics__case_not_lowered_is_a_space_in_a_repetition),
+    ("semantics.case_not_lowered_is_a_span_of_centuries_in_seconds", semantics__case_not_lowered_is_a_span_of_centuries_in_seconds),
+    ("semantics.case_not_lowered_is_a_zero_of_json_with_a_sign", semantics__case_not_lowered_is_a_zero_of_json_with_a_sign),
     ("semantics.case_not_lowered_is_an_error", semantics__case_not_lowered_is_an_error),
     ("semantics.case_not_lowered_is_an_import_for_what_is_around", semantics__case_not_lowered_is_an_import_for_what_is_around),
     ("semantics.case_not_lowered_is_an_import_that_may_not_happen", semantics__case_not_lowered_is_an_import_that_may_not_happen),
+    ("semantics.case_not_lowered_is_an_integer_that_json_has_beyond_64_bits", semantics__case_not_lowered_is_an_integer_that_json_has_beyond_64_bits),
     ("semantics.case_not_lowered_is_not_caught", semantics__case_not_lowered_is_not_caught),
     ("semantics.case_not_lowered_is_not_replaced_by_an_exit", semantics__case_not_lowered_is_not_replaced_by_an_exit),
     ("semantics.case_not_lowered_is_sorting_many_nan", semantics__case_not_lowered_is_sorting_many_nan),
@@ -7443,14 +8207,17 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_repeat_in_place", semantics__case_repeat_in_place),
     ("semantics.case_repeats_without_making_them", semantics__case_repeats_without_making_them),
     ("semantics.case_round", semantics__case_round),
+    ("semantics.case_separators_are_spaces", semantics__case_separators_are_spaces),
     ("semantics.case_set_intersection", semantics__case_set_intersection),
     ("semantics.case_set_methods", semantics__case_set_methods),
     ("semantics.case_set_text", semantics__case_set_text),
+    ("semantics.case_several_from_one_iterator", semantics__case_several_from_one_iterator),
     ("semantics.case_short_circuits", semantics__case_short_circuits),
     ("semantics.case_slices_and_unpacking", semantics__case_slices_and_unpacking),
     ("semantics.case_sort_is_stable_both_ways", semantics__case_sort_is_stable_both_ways),
     ("semantics.case_sort_of_values_without_order", semantics__case_sort_of_values_without_order),
     ("semantics.case_sorting_without_an_order", semantics__case_sorting_without_an_order),
+    ("semantics.case_spans_of_time", semantics__case_spans_of_time),
     ("semantics.case_split_at_most", semantics__case_split_at_most),
     ("semantics.case_split_by_a_pattern", semantics__case_split_by_a_pattern),
     ("semantics.case_starred_target_too_short", semantics__case_starred_target_too_short),
@@ -7464,6 +8231,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_strings", semantics__case_strings),
     ("semantics.case_strings_that_are_no_numbers", semantics__case_strings_that_are_no_numbers),
     ("semantics.case_sum_is_compensated", semantics__case_sum_is_compensated),
+    ("semantics.case_the_first_items", semantics__case_the_first_items),
     ("semantics.case_too_many_values", semantics__case_too_many_values),
     ("semantics.case_truth", semantics__case_truth),
     ("semantics.case_try", semantics__case_try),
@@ -7472,7 +8240,9 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_type_of_values", semantics__case_type_of_values),
     ("semantics.case_unbound_local", semantics__case_unbound_local),
     ("semantics.case_unhashable", semantics__case_unhashable),
+    ("semantics.case_verbose_patterns", semantics__case_verbose_patterns),
     ("semantics.case_views_and_sets_compare", semantics__case_views_and_sets_compare),
+    ("semantics.case_what_can_be_called", semantics__case_what_can_be_called),
     ("semantics.case_with_an_exit_stack", semantics__case_with_an_exit_stack),
     ("semantics.case_with_branches", semantics__case_with_branches),
     ("semantics.case_with_enters_some_managers_again", semantics__case_with_enters_some_managers_again),
@@ -7516,6 +8286,9 @@ pub static FUNCTIONS: &[rt::Function] = &[
 /// Every class that is no model and that the program reaches, sorted by name.
 pub static CLASSES: &[rt::Class] = &[
     rt::Class { name: "collections.abc.Iterable", mro: &["collections.abc.Iterable"], root: rt::Root::Object, missing: &[], items: &[], members: &[
+    ] },
+    rt::Class { name: "semantics.Answering", mro: &["semantics.Answering"], root: rt::Root::Object, missing: &[], items: &[], members: &[
+        rt::Member { name: "__call__", bind: rt::Bind::Method, f: semantics_Answering____call__ },
     ] },
     rt::Class { name: "semantics.Bag", mro: &["semantics.Bag"], root: rt::Root::Object, missing: &[], items: &[], members: &[
         rt::Member { name: "__call__", bind: rt::Bind::Method, f: semantics_Bag____call__ },

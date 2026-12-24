@@ -1506,3 +1506,91 @@ class Shape(Model):
         "{facts}"
     );
 }
+
+/// The host can answer for a member of a class that is no model, also where one
+/// that derives from it defines the member again.
+#[test]
+fn the_boundary_cuts_members_of_a_class() {
+    let text = "class Top:\n    def kept(self):\n        return self.cell(1)\n    def cell(self, x):\n        return x\n    \
+                @property\n    def size(self):\n        return 1\n    @size.setter\n    def size(self, x):\n        pass\n\
+                class Low(Top):\n    def cell(self, x):\n        return 2\n    def own(self):\n        return 3\n\
+                class M(Model):\n    _name = 'm'\n    def f(self):\n        return [Low().kept(), Low().own(), Low().size]\n";
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let with = |members: &str| {
+        let mut config = self::config(&["m.f"], &format!("[boundary.members]\n{members}"));
+        config.slice.classes = vec!["base.Top".into(), "base.Low".into()];
+        compile(&config, &read).map(|compiled| {
+            let slag = report::report(&config, &compiled).slag;
+            (
+                report::files(&config, &compiled),
+                slag,
+                emit::lib_rs(&config, &compiled),
+            )
+        })
+    };
+    let (_, _, code) = with("").unwrap();
+    assert!(
+        code.contains("fn base_Low__cell(") && code.contains("fn base_Top__cell("),
+        "{code}"
+    );
+    let cut = "'base.Top' = { cell = 'kept elsewhere', size = 'measured' }";
+    let (files, slag, code) = with(cut).unwrap();
+    assert!(slag.is_empty(), "{slag:?}");
+    assert!(
+        !code.contains("__cell(") && !code.contains("__size"),
+        "{code}"
+    );
+    assert!(
+        code.contains("fn base_Low__own(") && code.contains("fn base_Top__kept("),
+        "{code}"
+    );
+    assert!(code.contains("missing: &[\"cell\"]"), "{code}");
+    let ledger = &files["demo.boundary.tsv"];
+    let row = "base.Top.cell\tINSTEAD\t-\tbase.py:13,base.py:4\tkept elsewhere\n";
+    assert!(ledger.contains(row), "{ledger}");
+    assert!(ledger.contains("cell\tNOT_FOUND\t1\t-\t-\n"), "{ledger}");
+    let facts = &files["demo.boundary.spo.ndjson"];
+    assert!(facts.contains("demo:base_Top.cell"), "{facts}");
+    // Also where one of them is the heir of the other.
+    let both = "'base.Low' = { cell = 'here' }\n'base.Top' = { cell = 'there' }";
+    let (_, slag, code) = with(both).unwrap();
+    assert!(slag.is_empty() && !code.contains("__cell("), "{code}");
+    for (members, why) in [
+        ("'base.Low' = { kept = 'x' }", "names base.Low.kept"),
+        ("'base.No' = { cell = 'x' }", "names base.No.cell"),
+        ("'base.Top' = { cell = ' ' }", "the reason of base.Top.cell"),
+    ] {
+        let error = with(members).err().unwrap().to_string();
+        assert!(error.contains(why), "{error}");
+    }
+}
+
+/// A name that the host answers for of a class that is no model says nothing
+/// about the records of a model.
+#[test]
+fn a_member_that_is_cut_is_no_method_of_a_model() {
+    let text = "class Top:\n    def cell(self):\n        return 1\n\
+                class M(Model):\n    _name = 'm'\n    def f(self):\n        return self.cell()\n";
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let mut config = self::config(&["m.f"], "[boundary.members]\n'base.Top' = { cell = 'x' }");
+    config.slice.classes = vec!["base.Top".into()];
+    let compiled = compile(&config, &read).unwrap();
+    let slag = report::report(&config, &compiled).slag;
+    assert!(!slag.is_empty());
+}
+
+/// What a class body reads of itself is not known where the host answers it.
+#[test]
+fn a_class_does_not_copy_what_the_host_answers() {
+    let text = "class Top:\n    size = 1\n    of = size\n    def f(self):\n        return self.of\n\
+                class M(Model):\n    _name = 'm'\n    def f(self):\n        return Top().f()\n";
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let slag = |members: &str| {
+        let mut config = self::config(&["m.f"], &format!("[boundary.members]\n{members}"));
+        config.slice.classes = vec!["base.Top".into()];
+        let compiled = compile(&config, &read).unwrap();
+        report::report(&config, &compiled).slag.len()
+    };
+    assert_eq!(slag(""), 0);
+    assert_ne!(slag("'base.Top' = { size = 'x' }"), 0);
+}

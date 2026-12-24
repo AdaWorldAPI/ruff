@@ -6,7 +6,7 @@ use std::rc::Rc;
 use crate::call::{Args, Ctx, call};
 use crate::class;
 use crate::iter::Part;
-use crate::value::{Dict, Exc, Key, R, Records, Set, Value};
+use crate::value::{Dict, Exc, Key, R, Set, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Op {
@@ -412,7 +412,7 @@ pub fn neg(value: &Value) -> R {
     match num(value) {
         Some(Num::Int(i)) => i.checked_neg().map(Value::Int).ok_or_else(overflow),
         Some(Num::Float(f)) => Ok(Value::Float(-f)),
-        None => crate::date::neg(value).ok_or_else(|| {
+        None => crate::date::neg(value)?.ok_or_else(|| {
             Exc::type_error(format!(
                 "bad operand type for unary -: '{}'",
                 value.type_name()
@@ -484,7 +484,7 @@ fn order(a: &Value, b: &Value) -> R<Option<Ordering>> {
         (Value::Str(x), Value::Str(y)) => Ok(Some(x.cmp(y))),
         (Value::Date(x), Value::Date(y)) => Ok(Some(x.cmp(y))),
         (Value::DateTime(x), Value::DateTime(y)) => Ok(Some(x.cmp(y))),
-        (Value::Days(x), Value::Days(y)) => Ok(Some(x.cmp(y))),
+        (Value::Span(x), Value::Span(y)) => Ok(Some(x.cmp(y))),
         (Value::Tuple(x), Value::Tuple(y)) => sequence(x, y),
         (Value::List(x), Value::List(y)) => sequence(&x.borrow(), &y.borrow()),
         (Value::Set(_) | Value::FrozenSet(_), Value::Set(_) | Value::FrozenSet(_)) => {
@@ -862,15 +862,21 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
         Value::Builtin(of) if name == "__name__" => {
             Ok(Value::str(of.rsplit('.').next().unwrap_or(of)))
         }
+        Value::Func(f) if name == "__name__" => {
+            Ok(Value::str(f.name.rsplit('.').next().unwrap_or(&f.name)))
+        }
         Value::Records(r) => crate::recordset::attr(ctx, r, name),
-        Value::Field(field) => ctx.host.field_attr(&field.0, &field.1, name),
+        Value::Field(field) => match class::field_member(ctx, value, field, name)? {
+            Some(value) => Ok(value),
+            None => ctx.host.field_attr(&field.0, &field.1, name),
+        },
         Value::Env(env) => match name {
             "context" => Ok(Value::FrozenDict(Rc::clone(&env.context))),
             "su" => Ok(Value::Bool(env.su)),
             "_" => Ok(Value::Builtin("odoo.translate")),
             _ => ctx.host.env_attr(env, name),
         },
-        Value::Date(_) | Value::DateTime(_) | Value::Days(_) | Value::Delta(_)
+        Value::Date(_) | Value::DateTime(_) | Value::Span(_) | Value::Delta(_)
             if let Some(part) = crate::date::attr(value, name) =>
         {
             Ok(part)
@@ -916,15 +922,10 @@ pub fn setattr(ctx: &Ctx, target: &Value, name: &str, value: Value) -> R<()> {
         Value::Class(_) | Value::Instance(_) => return class::setattr(ctx, target, name, value),
         _ => return Err(no_attribute(target, name)),
     };
-    for id in r.ids.iter() {
-        let one = Records {
-            model: Rc::clone(&r.model),
-            ids: vec![*id].into(),
-            env: Rc::clone(&r.env),
-        };
-        ctx.host.set_field(ctx, &one, name, value.clone())?;
+    if r.ids.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    ctx.host.set_field(ctx, r, name, value)
 }
 
 /// `value.name(...)`.
@@ -932,7 +933,7 @@ pub fn call_method(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> 
     match value {
         Value::Records(r) => crate::recordset::call(ctx, r, name, args),
         Value::Env(_) => call(ctx, &attr(ctx, value, name)?, args),
-        Value::Field(field) => ctx.host.field_call(ctx, &field.0, &field.1, name, args),
+        Value::Field(_) => class::call_field(ctx, value, name, args),
         Value::Class(_) | Value::Instance(_) => class::call_method(ctx, value, name, args),
         other => crate::call::settled(crate::methods::call(ctx, other, name, args)),
     }

@@ -79,6 +79,7 @@ pub const NAMES: &[&str] = &[
     "strip",
     "sub",
     "toordinal",
+    "total_seconds",
     "union",
     "update",
     "upper",
@@ -88,16 +89,20 @@ pub const NAMES: &[&str] = &[
     "zfill",
 ];
 
+/// `str.isspace` of a character, and what `\s` of a pattern takes.
+pub(crate) fn is_space(c: char) -> bool {
+    c.is_whitespace() || ('\x1c'..='\x1f').contains(&c)
+}
+
 /// The words of a text, of which the last of `most + 1` is all that is left; from
 /// its end when `backwards`.
 fn words(text: &str, most: usize, backwards: bool) -> Vec<&str> {
-    let space = |c: char| c.is_whitespace() || ('\x1c'..='\x1f').contains(&c);
     let (mut rest, mut out) = (text, Vec::new());
     loop {
         rest = if backwards {
-            rest.trim_end_matches(space)
+            rest.trim_end_matches(is_space)
         } else {
-            rest.trim_start_matches(space)
+            rest.trim_start_matches(is_space)
         };
         if rest.is_empty() {
             return out;
@@ -105,9 +110,9 @@ fn words(text: &str, most: usize, backwards: bool) -> Vec<&str> {
         let end = if out.len() == most {
             None
         } else if backwards {
-            rest.char_indices().rev().find(|(_, c)| space(*c))
+            rest.char_indices().rev().find(|(_, c)| is_space(*c))
         } else {
-            rest.char_indices().find(|(_, c)| space(*c))
+            rest.char_indices().find(|(_, c)| is_space(*c))
         };
         let Some((at, c)) = end else {
             out.push(rest);
@@ -170,6 +175,18 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
         return ops::contains(ctx, value, &item).map(Value::Bool);
     }
     let out = match value {
+        Value::Fields(_) => match name {
+            "get" => {
+                let key = p.required("key")?;
+                let default = p.optional("default")?.unwrap_or(Value::None);
+                if ops::contains(ctx, value, &key)? {
+                    ops::getitem(ctx, value, &key)?
+                } else {
+                    default
+                }
+            }
+            _ => return Err(Exc::not_lowered(format!("_fields.{name}()"))),
+        },
         Value::Dict(d) => match name {
             "get" => {
                 let key = Key::new(p.required("key")?)?;
@@ -492,7 +509,7 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             "strip" | "lstrip" | "rstrip" => {
                 let chars = p.optional("chars")?.filter(|v| !v.is_none());
                 let set = chars.map(|c| text(&c)).transpose()?;
-                let drop = |c: char| set.as_ref().map_or(c.is_whitespace(), |s| s.contains(c));
+                let drop = |c: char| set.as_ref().map_or(is_space(c), |s| s.contains(c));
                 Value::str(match name {
                     "strip" => s.trim_matches(drop),
                     "lstrip" => s.trim_start_matches(drop),
@@ -573,6 +590,9 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 let _ = write!(text, "{byte:02x}");
             }
             Value::str(text)
+        }
+        Value::Span(span) if name == "total_seconds" => {
+            Value::Float(crate::date::total_seconds(*span)?)
         }
         Value::Float(f) if name == "is_integer" => Value::Bool(f.is_finite() && f.fract() == 0.0),
         Value::Int(_) if name == "is_integer" => Value::Bool(true),

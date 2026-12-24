@@ -2,10 +2,8 @@
 
 use std::fmt::Write as _;
 
-use std::rc::Rc;
-
 use crate::call::Args;
-use crate::value::{Exc, R, Value};
+use crate::value::{Dict, Exc, R, Value};
 
 /// `repr` of a float: the shortest digits that read back, in Python's layout.
 pub fn float_repr(f: f64) -> String {
@@ -40,7 +38,7 @@ pub fn str(value: &Value) -> String {
         Value::Str(s) => s.to_string(),
         Value::Date(d) => d.to_string(),
         Value::DateTime(d) => d.to_string(),
-        Value::Days(n) => crate::date::span_str(*n),
+        Value::Span(n) => crate::date::span_str(*n),
         Value::Instance(_) => crate::class::text(value, "__str__"),
         Value::Error(e) => e.message.clone(),
         value => repr(value),
@@ -127,7 +125,7 @@ pub fn repr(value: &Value) -> String {
         Value::Date(d) => d.repr(),
         Value::DateTime(d) => d.repr(),
         Value::Bytes(b) => bytes_repr(b),
-        Value::Days(n) => crate::date::span_repr(*n),
+        Value::Span(n) => crate::date::span_repr(*n),
         Value::Delta(r) => r.repr(),
         Value::Sql(s) => s.repr(),
         Value::Domain(d) => repr(&Value::list(d.items())),
@@ -202,6 +200,8 @@ pub(crate) struct Json<'a> {
     pub ascii: bool,
     pub between_items: &'a str,
     pub after_key: &'a str,
+    /// What makes something else of a value that JSON does not have.
+    pub default: Option<(&'a crate::Ctx, &'a Value)>,
 }
 
 impl Default for Json<'_> {
@@ -211,6 +211,7 @@ impl Default for Json<'_> {
             ascii: true,
             between_items: ", ",
             after_key: ": ",
+            default: None,
         }
     }
 }
@@ -221,37 +222,44 @@ impl Json<'_> {
     }
 }
 
-/// `outer` are the lists and dictionaries that the value is in, by address: one
-/// that is in itself has no end.
-fn json_within(value: &Value, outer: &mut Vec<usize>, how: &Json) -> R<String> {
-    let address = match value {
-        Value::List(l) => Some(Rc::as_ptr(l) as usize),
-        Value::Dict(d) => Some(Rc::as_ptr(d) as usize),
-        _ => None,
-    };
-    if let Some(address) = address {
-        if outer.contains(&address) {
-            return Err(Exc::new("ValueError", "Circular reference detected"));
-        }
-        outer.push(address);
-        let text = json_text(value, outer, how);
-        outer.pop();
-        return text;
+/// `outer` are the lists and dictionaries that the value is in, and what
+/// `default` was asked for: one that is in itself has no end.
+fn json_within(value: &Value, outer: &mut Vec<Value>, how: &Json) -> R<String> {
+    let has_own = matches!(
+        value,
+        Value::None
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Str(_)
+            | Value::Tuple(_)
+    );
+    if has_own {
+        return json_text(value, outer, how);
     }
-    json_text(value, outer, how)
+    let same = |other: &Value| match (value, other) {
+        // These are the same when they are equal.
+        (Value::Date(_), Value::Date(_)) | (Value::Span(_), Value::Span(_)) => value.py_eq(other),
+        _ => crate::ops::is(value, other),
+    };
+    if outer.iter().any(same) {
+        return Err(Exc::new("ValueError", "Circular reference detected"));
+    }
+    if outer.len() == 500 {
+        return Err(Exc::not_lowered("JSON of 500 levels"));
+    }
+    outer.push(value.clone());
+    let text = json_text(value, outer, how);
+    outer.pop();
+    text
 }
 
-fn json_text(value: &Value, outer: &mut Vec<usize>, how: &Json) -> R<String> {
+fn json_text(value: &Value, outer: &mut Vec<Value>, how: &Json) -> R<String> {
     let number = |f: f64| match f {
         f if f.is_nan() => "NaN".into(),
         f64::INFINITY => "Infinity".into(),
         f64::NEG_INFINITY => "-Infinity".into(),
         f => float_repr(f),
-    };
-    let mut list = |items: &[Value]| -> R<String> {
-        let items = items.iter().map(|item| json_within(item, outer, how));
-        let items = items.collect::<R<Vec<_>>>()?;
-        Ok(format!("[{}]", items.join(how.between_items)))
     };
     Ok(match value {
         Value::None => "null".into(),
@@ -260,10 +268,24 @@ fn json_text(value: &Value, outer: &mut Vec<usize>, how: &Json) -> R<String> {
         Value::Instance(i) if let Some(n) = i.number => n.to_string(),
         Value::Float(f) => number(*f),
         Value::Str(s) => json_quoted(s, how.ascii),
-        Value::Tuple(t) => list(t)?,
-        Value::List(l) => list(&l.borrow())?,
+        Value::Tuple(_) | Value::List(_) => {
+            // `default` may change a list, so it is asked again for each item.
+            let item = |at: usize| match value {
+                Value::List(l) => l.borrow().get(at).cloned(),
+                Value::Tuple(t) => t.get(at).cloned(),
+                _ => None,
+            };
+            let mut items = Vec::new();
+            while let Some(item) = item(items.len()) {
+                items.push(json_within(&item, outer, how)?);
+            }
+            format!("[{}]", items.join(how.between_items))
+        }
         Value::Dict(_) | Value::FrozenDict(_) => {
-            let items = value.with_dict(|d| -> R<Vec<String>> {
+            // The items as they are now, as Python takes them.
+            let now = value.with_dict(Dict::clone);
+            let items = {
+                let d = &now;
                 let item = |(key, value): (&crate::value::Key, &Value)| {
                     let key = match &key.0 {
                         Value::Str(s) => json_quoted(s, how.ascii),
@@ -296,9 +318,13 @@ fn json_text(value: &Value, outer: &mut Vec<usize>, how: &Json) -> R<String> {
                         return Err(refused);
                     }
                 }
-                items.into_iter().map(item).collect()
-            })?;
+                items.into_iter().map(item).collect::<R<Vec<String>>>()?
+            };
             format!("{{{}}}", items.join(how.between_items))
+        }
+        other if let Some((ctx, default)) = how.default => {
+            let made = crate::call::call(ctx, default, Args::new().pos(other.clone()))?;
+            json_within(&made, outer, how)?
         }
         other => {
             return Err(Exc::type_error(format!(
@@ -627,4 +653,96 @@ pub fn percent(template: &str, args: &Value) -> R {
         ));
     }
     Ok(Value::str(out))
+}
+/// A value as it is read from JSON, a dictionary in the order of the text.
+struct Read(Value);
+
+impl<'de> serde::Deserialize<'de> for Read {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        from.deserialize_any(Reader).map(Read)
+    }
+}
+
+struct Reader;
+
+impl<'de> serde::de::Visitor<'de> for Reader {
+    type Value = Value;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("JSON")
+    }
+
+    fn visit_unit<E>(self) -> Result<Value, E> {
+        Ok(Value::None)
+    }
+
+    fn visit_bool<E>(self, v: bool) -> Result<Value, E> {
+        Ok(Value::Bool(v))
+    }
+
+    fn visit_i64<E>(self, v: i64) -> Result<Value, E> {
+        Ok(Value::Int(v))
+    }
+
+    fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Value, E> {
+        let v = i64::try_from(v).map_err(|_| E::custom("an integer beyond 64 bits"))?;
+        Ok(Value::Int(v))
+    }
+
+    fn visit_f64<E>(self, v: f64) -> Result<Value, E> {
+        Ok(Value::Float(v))
+    }
+
+    fn visit_str<E>(self, v: &str) -> Result<Value, E> {
+        Ok(Value::str(v))
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut all: A) -> Result<Value, A::Error> {
+        let mut out = Vec::new();
+        while let Some(Read(item)) = all.next_element()? {
+            out.push(item);
+        }
+        Ok(Value::list(out))
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut all: A) -> Result<Value, A::Error> {
+        let mut out = Dict::default();
+        while let Some((key, Read(value))) = all.next_entry::<String, Read>()? {
+            let known = out.insert(Value::str(key), value);
+            known.map_err(|_| serde::de::Error::custom("a key"))?;
+        }
+        Ok(Value::dict(out))
+    }
+}
+
+/// The integers in a JSON text. The reader makes a float of one that it has no
+/// other place for.
+fn integers(text: &str) -> impl Iterator<Item = &str> {
+    // Every other part of a text between quotes is a string.
+    let (mut quoted, mut escaped) = (false, false);
+    let outside = text.split(move |c: char| {
+        let part_of_number = !quoted && (c.is_ascii_alphanumeric() || "+-.".contains(c));
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = quoted,
+            '"' => quoted = !quoted,
+            _ => {}
+        }
+        !part_of_number
+    });
+    outside.filter(|n| {
+        let digits = n.strip_prefix('-').unwrap_or(n);
+        !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+    })
+}
+
+/// `json.loads(text)`. What is no JSON, `NaN` among it, is not followed.
+pub(crate) fn loads(text: &str) -> R {
+    if let Some(number) = integers(text).find(|n| *n == "-0" || n.parse::<i64>().is_err()) {
+        return Err(Exc::not_lowered(format!("json.loads() of {number}")));
+    }
+    match serde_json::from_str(text) {
+        Ok(Read(value)) => Ok(value),
+        Err(e) => Err(Exc::not_lowered(format!("json.loads(): {e}"))),
+    }
 }

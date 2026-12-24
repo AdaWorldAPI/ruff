@@ -537,6 +537,9 @@ pub struct Slice {
     /// What the class of that defines and records have from the runtime: the
     /// name and `path:line`.
     pub by_runtime: Vec<(String, String)>,
+    /// What `[boundary.members]` leaves out: `class.member`, where the class and
+    /// those that derive from it define it, and the reason.
+    pub cut: Vec<(String, Vec<String>, String)>,
     /// Files that are only searched, with the layer each belongs to.
     intake: Vec<(String, Module)>,
 }
@@ -847,6 +850,7 @@ impl Slice {
             base: config.slice.base.as_ref().map(|base| base.model.clone()),
             made: BTreeSet::new(),
             by_runtime: Vec::new(),
+            cut: Vec::new(),
             intake: Vec::new(),
         };
         let mut base = config.slice.base.as_ref();
@@ -1012,7 +1016,8 @@ impl Slice {
             let Some((at, stmt)) = earlier.rfind(|(_, stmt)| binds(stmt)) else {
                 continue;
             };
-            let (name, value) = assigned(stmt)?;
+            let (read, value) = assigned(stmt)?;
+            let name = read;
             // Each is made when it is first read, which may be after a change
             // of the other.
             if !cannot_change(value) {
@@ -1027,11 +1032,13 @@ impl Slice {
             if let Some((class, of)) =
                 classes.find(|(_, c)| (c.module, c.class) == (id.module, id.class))
             {
-                // The table has the last value of a name, not this one.
-                if of.rebound.contains(&mangled(class, name)) {
+                // The table has the last value of a name, not this one, and
+                // none of what the host answers.
+                let name = mangled(class, name);
+                if of.rebound.contains(&name) || !of.members.contains_key(&name) {
                     return None;
                 }
-                taken.push((name, class.clone(), 0));
+                taken.push((read, class.clone(), 0));
                 continue;
             }
             let (model, nth) = self.methods.iter().find_map(|((model, _), defs)| {
@@ -1299,6 +1306,51 @@ impl Slice {
                     .names(base)
                     .find(|n| known.contains(n) || root(n).is_some());
                 *base = found.unwrap_or_else(|| std::mem::take(base));
+            }
+        }
+        self.cut_members(&config.boundary)
+    }
+
+    /// Leave out what the host answers of the classes that are no models: a
+    /// member of the class named, and of those that derive from it.
+    fn cut_members(&mut self, boundary: &Boundary) -> Result<()> {
+        // One may be left out of a class and of an heir of it by name.
+        let mut gone = Vec::new();
+        for (top, members) in &boundary.members {
+            let heirs = self.classes.keys();
+            let heirs = heirs.filter(|heir| self.plain_lineage(heir).0.contains(top));
+            let heirs: Vec<String> = heirs.cloned().collect();
+            for (member, reason) in members {
+                let whole = format!("{top}.{member}");
+                if reason.trim().is_empty() || reason.contains(char::is_control) {
+                    bail!("the reason of {whole} in [boundary.members] must be one line of text");
+                }
+                let mut places = Vec::new();
+                for heir in &heirs {
+                    let class = &self.classes[heir];
+                    for own in [member.clone(), format!("{member}{SETTER}")] {
+                        if let Some(PlainMember { id, .. }) = class.members.get(&own) {
+                            let module = &self.modules[id.module];
+                            if let Some(Stmt::ClassDef(of)) = module.ast.body.get(id.class) {
+                                places.push(module.loc(&of.body[id.stmt]));
+                            }
+                            gone.push((heir.clone(), member.clone(), own));
+                        }
+                    }
+                }
+                if places.is_empty() {
+                    bail!("[boundary.members] names {whole}, which no class of the slice has");
+                }
+                places.sort();
+                places.dedup();
+                self.cut.push((whole, places, reason.clone()));
+            }
+        }
+        for (class, member, own) in gone {
+            if let Some(class) = self.classes.get_mut(&class)
+                && class.members.remove(&own).is_some()
+            {
+                class.open.push(member);
             }
         }
         Ok(())

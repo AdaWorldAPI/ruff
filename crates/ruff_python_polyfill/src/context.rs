@@ -152,7 +152,7 @@ pub fn leave(ctx: &Ctx, exit: Exit, done: R<Flow>) -> R<Flow> {
             let ends = exit(ctx, Some(e.clone()));
             // What is not implemented is no exception of the program, which
             // neither ends it nor raises another one in its place.
-            if &*e.kind != "NotLoweredError" && ends? {
+            if &*e.kind != crate::value::NOT_LOWERED && ends? {
                 Ok(Flow::Next)
             } else {
                 Err(e)
