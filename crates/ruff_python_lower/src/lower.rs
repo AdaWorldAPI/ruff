@@ -839,28 +839,17 @@ impl<'l, 'a> Body<'l, 'a> {
                 frame.locals.insert(name.to_owned(), Mode::Plain);
             }
         }
-        // Read from a record, a function would be bound to it.
-        let is_function = value.is_lambda_expr()
-            || self.dotted(value).is_some_and(|name| {
-                let target = self.l.resolve(&name);
-                matches!(
-                    target,
-                    Some(Target::Unit(Unit::Function { .. }) | Target::Host(_))
-                )
-            });
-        if is_function && self.within.is_none() {
-            return self.syntax(value, "a class attribute that is a function");
-        }
         let value = self.expr(value)?;
         self.frames.pop();
         let key = format!("{}#{}.{}", self.path[0], id.module, range.start().to_u32());
+        let value = format!("ctx.global({key:?}, |ctx| {{\n{code}Ok({value})\n}})");
         // The table of a class says how its functions are bound.
-        let value = match self.within {
-            Some(_) => format!("Ok({value})"),
-            None => format!("rt::ops::class_value({value})"),
+        let (args, value) = match self.within {
+            Some(_) => ("_", value),
+            None => ("args", format!("rt::ops::class_value({value}?, args)")),
         };
         Ok(format!(
-            "pub fn {name}(ctx: &rt::Ctx, _: rt::Args) -> rt::R {{\nctx.global({key:?}, |ctx| {{\n{code}{value}\n}})\n}}\n"
+            "pub fn {name}(ctx: &rt::Ctx, {args}: rt::Args) -> rt::R {{\n{value}\n}}\n"
         ))
     }
 
@@ -1173,7 +1162,13 @@ impl<'l, 'a> Body<'l, 'a> {
                     .iter()
                     .map(|e| self.literal(e))
                     .collect::<Result<_, _>>()?;
-                Ok(format!("rt::Value::tuple(vec![{}])", parts.join(", ")))
+                // Every call gets the same one.
+                let module = &self.l.slice.modules[self.module].name;
+                let key = format!("{module}#{}", t.range().start().to_u32());
+                Ok(format!(
+                    "ctx.global({key:?}, |ctx| Ok(rt::Value::tuple(vec![{}])))?",
+                    parts.join(", ")
+                ))
             }
             _ => self.syntax(e, "a parameter default that is not a literal"),
         }

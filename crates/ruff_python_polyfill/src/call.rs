@@ -18,8 +18,14 @@ pub struct Method {
 /// Ends the name of a [`Method`] that reads an attribute.
 pub const GETTER: &str = "@get";
 
-/// In the table of methods, what a model that has none there itself has.
+/// In the table of methods, what a model that is not in it has.
 pub const ANY_MODEL: &str = "";
+
+/// Stands in the table under no name, for a model that has nothing else there
+/// and is known all the same.
+pub fn nothing(_: &Ctx, _: Args) -> R {
+    Err(Exc::not_lowered("a method without a name"))
+}
 
 /// The object of `super(Class, object)`, which must be a record of a model that
 /// inherits from the class.

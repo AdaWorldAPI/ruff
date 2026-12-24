@@ -390,7 +390,7 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
         Value::Class(class) => match (class.name, value) {
             // Whatever can be asked for its items is one.
             ("collections.abc.Iterable", Value::Instance(_)) => {
-                crate::class::has(value, "__iter__")
+                crate::class::offers(value, "__iter__")
             }
             (_, Value::Instance(i)) => Ok(i.class.derives_from(class.name)),
             // Those that Python registers there.

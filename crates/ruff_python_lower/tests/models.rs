@@ -19,12 +19,21 @@ from contextlib import contextmanager
 from app.errors import AccessError
 from app.tools import remembered
 
+def widened(self, by=1):
+    return self.width + by
+
 class Shape(models.Model):
     _name = 'shape'
 
     @api.model
     def total(self, shapes):
         return sum(shape.area() for shape in shapes)
+
+    # A function of the module, and with a record its method.
+    wide = widened
+
+    def widths(self):
+        return [shape.wide(2) for shape in self] + [shape.wide() for shape in self]
 
     def area(self):
         return self.width * self.height
@@ -105,7 +114,13 @@ fn config(roots: &[&str], extra: &str) -> Config {
 
 /// What `models.generated.rs` is compiled from.
 fn running() -> Config {
-    let roots = &["shape.total", "shape.area", "shape.unlink", "shape.create"];
+    let roots = &[
+        "shape.total",
+        "shape.area",
+        "shape.unlink",
+        "shape.create",
+        "shape.widths",
+    ];
     config(
         roots,
         "[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n",
@@ -158,6 +173,9 @@ fn the_generated_methods_run() {
     // The extension adds one to each area.
     let shapes = total(records("shape", vec![1, 2])).unwrap();
     assert!(shapes.py_eq(&rt::Value::Int(9 + 1 + 25 + 1)), "{shapes:?}");
+    let two = records("shape", vec![1, 2]);
+    let widths = rt::ops::call_method(&ctx, &two, "widths", rt::Args::new()).unwrap();
+    assert_eq!(rt::format::repr(&widths), "[5, 7, 4, 6]");
     let circles = total(records("circle", vec![1])).unwrap();
     assert!(circles.py_eq(&rt::Value::Int(4)), "{circles:?}");
 }
@@ -1030,8 +1048,10 @@ class M(Model):
     let own = emit::lib_rs(&own, &compile(&own, &read).unwrap());
     assert!(!own.contains("m__call_get"), "{own}");
     assert!(own.contains("None => rt::ops::call_method(ctx, "), "{own}");
-    // One that belongs to the class would have to be bound.
-    assert_eq!(compiled("m.l").1, 1);
+    // One that belongs to the class is bound.
+    let (code, failed) = compiled("m.l");
+    let bound = code.contains("fn m__bound_get(") && code.contains("rt::ops::class_value(");
+    assert_eq!((bound, failed), (true, 0), "{code}");
     let cut = config(
         &["m.k"],
         "[boundary]\ncalls = ['call']\ninstead = { call = 'x' }",
@@ -1256,6 +1276,9 @@ fn a_root_outside_the_slice_is_an_error() {
 fn every_model_derives_from_the_base() {
     const ORM: &str = "class BaseModel:
     _order = 'id'
+    _auto = False
+    def _by(self):
+        return [self._order, self._auto]
     def write(self, vals):
         return False
     @typing.overload
@@ -1270,8 +1293,17 @@ fn every_model_derives_from_the_base() {
         return record.name
     def _own(self):
         return 'base'
+class Model(BaseModel):
+    _auto = True
 ";
-    let source = "class Base(AbstractModel):
+    let source = "class Extended(Model):
+    _inherit = 'elsewhere'
+    def _label(self, record):
+        return 'x'
+class Silent(Model):
+    _name = 'silent'
+    _own = None
+class Base(AbstractModel):
     _inherit = 'base'
     def _own(self):
         return super()._own() + '+'
@@ -1282,7 +1314,7 @@ class Shape(Model):
     def write(self, vals):
         return super().write(vals)
     def total(self):
-        return [self._names(), self._own(), self.env['other']._names(), self.mapped('name')]
+        return [self._by(), self._names(), self._own(), self.env['other']._names(), self.mapped('name')]
 ";
     let read = |p: &str| Ok(if p == "orm.py" { ORM } else { source }.to_owned());
     let config = |class: &str| -> Config {
@@ -1294,11 +1326,11 @@ class Shape(Model):
         ))
         .unwrap()
     };
-    let missing = compile(&config("orm.Model"), &read)
+    let missing = compile(&config("orm.Missing"), &read)
         .err()
         .unwrap()
         .to_string();
-    assert!(missing.contains("orm.Model"), "{missing}");
+    assert!(missing.contains("orm.Missing"), "{missing}");
 
     let config = config("orm.BaseModel");
     let compiled = compile(&config, &read).unwrap();
@@ -1316,6 +1348,17 @@ class Shape(Model):
         assert!(row(model, "_own", "base___own"), "{model}");
     }
     assert!(row("shape", "_label", "shape___label") && row("", "_label", "base___label"));
+    // An attribute only where the class of the model is here, and only one that
+    // the module's own classes leave as it is.
+    for (model, has) in [
+        ("base", true),
+        ("shape", true),
+        ("elsewhere", false),
+        ("", false),
+    ] {
+        assert_eq!(row(model, "_order@get", "base___order_get"), has, "{model}");
+    }
+    assert!(!code.contains("_auto@get"), "{code}");
     // The host has what is below the slice.
     assert!(code.contains("call_super(") && !code.contains("base__write"));
     assert!(!code.contains("base__mapped") && !code.contains("base____len__"));
@@ -1327,8 +1370,8 @@ class Shape(Model):
     assert_eq!(
         rows,
         [
-            "orm.BaseModel.mapped\tBY_HAND\t-\torm.py:7\trecords",
-            "orm.BaseModel.__len__\tBY_HAND\t-\torm.py:9\trecords",
+            "orm.BaseModel.mapped\tBY_HAND\t-\torm.py:10\trecords",
+            "orm.BaseModel.__len__\tBY_HAND\t-\torm.py:12\trecords",
         ]
     );
 }

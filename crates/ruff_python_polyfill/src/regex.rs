@@ -23,7 +23,8 @@ enum Anchor {
     Anywhere,
     Start,
     Whole,
-    /// Where the search starts, and not empty.
+    /// Where the search starts: one that is not empty, or else an empty one, so
+    /// that nothing after it is looked at.
     Longer,
 }
 
@@ -89,7 +90,7 @@ fn compiled(pattern: &str, anchor: Anchor) -> R<Rc<Regex>> {
         Anchor::Anywhere => own,
         Anchor::Start => format!(r"\A(?:{own})"),
         Anchor::Whole => format!(r"\A(?:{own})\z"),
-        Anchor::Longer => format!(r"\G(?:{own})(?!\G)"),
+        Anchor::Longer => format!(r"\G(?:{own})(?!\G)|\G"),
     });
     let regex = Rc::new(regex.map_err(|e| Exc::not_lowered(format!("re of {pattern:?}: {e}")))?);
     KNOWN.with(|known| known.borrow_mut().insert(key, Rc::clone(&regex)));
@@ -123,10 +124,9 @@ impl Match {
             let found = if out.is_empty() || start < end {
                 Self::find(pattern, Anchor::Anywhere, text, end)?
             } else {
-                match (
-                    Self::find(pattern, Anchor::Longer, text, end)?,
-                    text[end..].chars().next(),
-                ) {
+                let longer = Self::find(pattern, Anchor::Longer, text, end)?;
+                let longer = longer.filter(|m| m.span().1 > end);
+                match (longer, text[end..].chars().next()) {
                     (None, Some(c)) => {
                         Self::find(pattern, Anchor::Anywhere, text, end + c.len_utf8())?
                     }

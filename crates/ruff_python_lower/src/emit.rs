@@ -48,6 +48,7 @@ pub fn lib_rs(config: &Config, compiled: &Compiled) -> String {
     for heir in &heirs {
         for &(model, name, ident) in &own {
             if model != heir
+                && !slice.is_guess(heir, model, name)
                 && !config.boundary.cuts(heir, name)
                 && slice.definer(heir, name, None) == Definer::Model(model.to_owned())
             {
@@ -59,12 +60,22 @@ pub fn lib_rs(config: &Config, compiled: &Compiled) -> String {
     // method off one that it does: that may be more than the source shows.
     for &(model, name, ident) in &own {
         if slice.base.as_deref() == Some(model)
+            && !slice.is_guess(ANY_MODEL, model, name)
             && !heirs.iter().any(|heir| config.boundary.cuts(heir, name))
         {
             methods.push((ANY_MODEL, name, ident));
         }
     }
     methods.retain(|(model, name, _)| !slice.is_shadowed(model, name));
+    if slice.base.is_some() {
+        let empty = heirs
+            .iter()
+            .filter(|heir| !methods.iter().any(|(model, ..)| model == heir));
+        let empty: Vec<_> = empty
+            .map(|heir| (&**heir, "", "rt::call::nothing"))
+            .collect();
+        methods.extend(empty);
+    }
     methods.sort_unstable();
     out.push_str("/// The overriding definition of every method compiled, sorted by model and name.\npub static METHODS: &[rt::Method] = &[\n");
     for (model, name, ident) in methods {

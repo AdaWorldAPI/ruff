@@ -23,7 +23,7 @@
 
 use ruff_python_polyfill as rt;
 
-/// `circle.area`, base.py:33-34
+/// `circle.area`, base.py:42-43
 pub fn circle__area(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -36,7 +36,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "circle.area")
 }
 
-/// `shape.area`, base.py:14-15
+/// `shape.area`, base.py:23-24
 pub fn shape__area__0(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -62,7 +62,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.area")
 }
 
-/// `shape.create`, base.py:20-22
+/// `shape.create`, base.py:29-31
 pub fn shape__create(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("create", args);
@@ -78,7 +78,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, rt::call::create_multi(args)), "shape.create")
 }
 
-/// `shape.total`, base.py:10-12
+/// `shape.total`, base.py:13-15
 pub fn shape__total(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("total", args);
@@ -94,7 +94,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.total")
 }
 
-/// `shape.unlink`, base.py:17-18
+/// `shape.unlink`, base.py:26-27
 pub fn shape__unlink(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("unlink", args);
@@ -108,6 +108,44 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.unlink")
 }
 
+/// `shape.wide`, base.py:18-18
+pub fn shape__wide_get(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+rt::ops::class_value(ctx.global("shape.wide#0.402", |ctx| {
+Ok(ctx.global("base.widened", |_| Ok(rt::func("base.widened", self::base__widened)))?)
+})?, args)
+}
+
+/// `shape.widths`, base.py:20-21
+pub fn shape__widths(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("widths", args);
+let mut l_self = p.required("self")?;
+p.finish()?;
+return Ok(rt::ops::binary(rt::ops::Op::Add, &{ let mut x1: Vec<rt::Value> = Vec::new(); let mut it2 = rt::builtins::iterate(ctx, &rt::call::load(&l_self, "self")?)?; let mut l_shape = rt::Value::Unbound;
+while let Some(v3) = it2.next()? { l_shape = v3;
+x1.push({ let o4 = rt::call::load(&l_shape, "shape")?; match rt::ops::property(ctx, &o4, "wide")? { Some(f) => rt::call::call(ctx, &f, rt::Args::new().pos(rt::Value::Int(2)))?, None => rt::ops::call_method(ctx, &o4, "wide", rt::Args::new().pos(rt::Value::Int(2)))? } }); } rt::Value::list(x1) }, &{ let mut x5: Vec<rt::Value> = Vec::new(); let mut it6 = rt::builtins::iterate(ctx, &rt::call::load(&l_self, "self")?)?; let mut l_shape = rt::Value::Unbound;
+while let Some(v7) = it6.next()? { l_shape = v7;
+x5.push({ let o8 = rt::call::load(&l_shape, "shape")?; match rt::ops::property(ctx, &o8, "wide")? { Some(f) => rt::call::call(ctx, &f, rt::Args::new())?, None => rt::ops::call_method(ctx, &o8, "wide", rt::Args::new())? } }); } rt::Value::list(x5) })?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "shape.widths")
+}
+
+/// `base.widened`, base.py:7-8
+pub fn base__widened(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("widened", args);
+let mut l_self = p.required("self")?;
+let mut l_by = p.optional("by")?.unwrap_or(rt::Value::Int(1));
+p.finish()?;
+return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "width")?, &rt::call::load(&l_by, "by")?)?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "base.widened")
+}
+
 /// The overriding definition of every method compiled, sorted by model and name.
 pub static METHODS: &[rt::Method] = &[
     rt::Method { model: "circle", name: "area", f: circle__area },
@@ -115,10 +153,13 @@ pub static METHODS: &[rt::Method] = &[
     rt::Method { model: "shape", name: "create", f: shape__create },
     rt::Method { model: "shape", name: "total", f: shape__total },
     rt::Method { model: "shape", name: "unlink", f: shape__unlink },
+    rt::Method { model: "shape", name: "wide@get", f: shape__wide_get },
+    rt::Method { model: "shape", name: "widths", f: shape__widths },
 ];
 
 /// Every module function compiled, by qualified name.
 pub static FUNCTIONS: &[rt::Function] = &[
+    ("base.widened", base__widened),
 ];
 
 /// Every class that is no model and that the program reaches, sorted by name.

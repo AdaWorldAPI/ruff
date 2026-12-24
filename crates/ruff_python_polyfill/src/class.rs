@@ -485,9 +485,17 @@ pub(crate) fn special(value: &Value, name: &str, others: &[&Value]) -> R<Option<
     (member.f)(&ctx, args).map(Some)
 }
 
-/// Whether an object has the special method `name`, which its class can take
-/// back with `name = None`.
+/// Whether an object has the special method `name`.
 pub(crate) fn has(value: &Value, name: &str) -> R<bool> {
+    match value {
+        Value::Instance(i) => find(&i.ctx()?, i.class, name, None, false).map(|m| m.is_some()),
+        _ => Ok(false),
+    }
+}
+
+/// Whether it does so for an abstract class that asks for it, which `name = None`
+/// takes back.
+pub(crate) fn offers(value: &Value, name: &str) -> R<bool> {
     let Value::Instance(i) = value else {
         return Ok(false);
     };

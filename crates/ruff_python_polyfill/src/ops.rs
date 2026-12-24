@@ -966,13 +966,19 @@ pub fn property(ctx: &Ctx, value: &Value, name: &'static str) -> R<Option<Value>
     }
 }
 
-/// The value of an attribute of a class. Read from a record, a function would
-/// be bound to it.
-pub fn class_value(value: Value) -> R {
-    match value {
-        Value::Func(_) => Err(Exc::not_lowered("a class attribute that is a function")),
-        value => Ok(value),
-    }
+/// The value of an attribute of a class. Read from a record, which is then the
+/// argument, a function is bound to it.
+pub fn class_value(value: Value, args: Args) -> R {
+    Ok(match (value, args.pos.into_iter().next()) {
+        (Value::Func(f), Some(this)) => {
+            let name = Rc::clone(&f.name);
+            crate::func(&name, move |ctx, mut args: Args| {
+                args.pos.insert(0, this.clone());
+                (f.f)(ctx, args)
+            })
+        }
+        (value, _) => value,
+    })
 }
 
 /// `super().name(...)` in a method of a record, where the host has the next
@@ -1081,9 +1087,16 @@ mod tests {
                 .unwrap()
                 .py_eq(&Value::Int(7))
         );
-        assert!(class_value(Value::Int(7)).is_ok());
-        let function = crate::func("value", |_, _| Ok(Value::None));
-        assert!(class_value(function).is_err());
+        // A function that is an attribute of the class gets the record too.
+        let count = || crate::func("value", |_, args| Ok(Value::tuple(args.pos)));
+        for (args, given) in [(Args::new(), 1), (Args::new().pos(of("m")), 2)] {
+            let read = class_value(count(), args).unwrap();
+            let made = call(&ctx, &read, Args::new().pos(Value::None)).unwrap();
+            assert!(
+                matches!(&made, Value::Tuple(t) if t.len() == given),
+                "{made:?}"
+            );
+        }
     }
 
     /// Whether two sets share a NaN is a matter of which object it is, so only

@@ -529,6 +529,8 @@ pub struct Slice {
     pub classes: BTreeMap<String, Plain>,
     /// The model that every other has below what it names.
     pub base: Option<String>,
+    /// The models that a class of the slice makes, and not only extends.
+    made: BTreeSet<String>,
     /// What the class of that defines and records have from the runtime: the
     /// name and `path:line`.
     pub by_runtime: Vec<(String, String)>,
@@ -840,6 +842,7 @@ impl Slice {
             parents: BTreeMap::new(),
             classes: BTreeMap::new(),
             base: config.slice.base.as_ref().map(|base| base.model.clone()),
+            made: BTreeSet::new(),
             by_runtime: Vec::new(),
             intake: Vec::new(),
         };
@@ -872,6 +875,9 @@ impl Slice {
                 else {
                     continue;
                 };
+                if !inherited(&class.body).contains(&Some(model.clone())) {
+                    slice.made.insert(model.clone());
+                }
                 let known = slice.parents.entry(model.clone()).or_default();
                 for (at, other) in inherited(&class.body).into_iter().enumerate() {
                     // What is named before the model itself would come between
@@ -924,20 +930,34 @@ impl Slice {
         class: &StmtClassDef,
     ) {
         self.parents.entry(base.model.clone()).or_default();
+        self.made.insert(base.model.clone());
+        // What a class made from this one has another value of, as the module's
+        // own for stored and for abstract models, is not known of any model.
+        let others = module.ast.body.iter().filter_map(|stmt| match stmt {
+            Stmt::ClassDef(other) if other.name != class.name => Some(&other.body),
+            _ => None,
+        });
+        let others: BTreeSet<&str> = others
+            .flatten()
+            .filter_map(|stmt| Some(assigned(stmt)?.0))
+            .collect();
         for (s, stmt) in class.body.iter().enumerate() {
-            let Stmt::FunctionDef(f) = stmt else {
-                continue;
+            let own = match (stmt, assigned(stmt)) {
+                (Stmt::FunctionDef(f), _) => f.name.as_str(),
+                (_, Some((own, _))) if !others.contains(own) => own,
+                _ => continue,
             };
-            let own = f.name.as_str();
             let special = own.starts_with("__") && own.ends_with("__");
             if special || recordset::NAMES.contains(&own) || recordset::ATTRIBUTES.contains(&own) {
                 let name = format!("{}.{own}", base.class);
                 // Its overloads come before it.
                 self.by_runtime.retain(|(known, _)| *known != name);
-                self.by_runtime.push((name, module.loc(f)));
+                self.by_runtime.push((name, module.loc(stmt)));
                 continue;
             }
-            if config.boundary.answers(own) {
+            // What the host has below the slice. What `calls` cuts off stays, for
+            // the reason that it needs.
+            if config.boundary.base.iter().any(|name| name == own) {
                 continue;
             }
             if let Some(name) = defined(module, stmt) {
@@ -1100,6 +1120,18 @@ impl Slice {
             })
         };
         place(&other) > place(name)
+    }
+
+    /// Whether the class attribute `name` of the base says nothing of a model: its
+    /// own class, which may have another value, is not in the slice.
+    pub fn is_guess(&self, heir: &str, model: &str, name: &str) -> bool {
+        self.base.as_deref() == Some(model)
+            && !self.made.contains(heir)
+            && self
+                .methods
+                .get(&(model.to_owned(), name.to_owned()))
+                .and_then(|defs| self.def(*defs.last()?))
+                .is_none()
     }
 
     /// The models of the slice that are `model` or inherit from it. One that

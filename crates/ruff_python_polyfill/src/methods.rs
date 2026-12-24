@@ -62,11 +62,12 @@ pub const NAMES: &[&str] = &[
     "popmap",
     "pushmap",
     "remove",
-    "replace",
-    "reverse",
     "removeprefix",
     "removesuffix",
+    "replace",
+    "reverse",
     "rjust",
+    "rsplit",
     "rstrip",
     "search",
     "setdefault",
@@ -86,6 +87,42 @@ pub const NAMES: &[&str] = &[
     "weekday",
     "zfill",
 ];
+
+/// The words of a text, of which the last of `most + 1` is all that is left; from
+/// its end when `backwards`.
+fn words(text: &str, most: usize, backwards: bool) -> Vec<&str> {
+    let space = |c: char| c.is_whitespace() || ('\x1c'..='\x1f').contains(&c);
+    let (mut rest, mut out) = (text, Vec::new());
+    loop {
+        rest = if backwards {
+            rest.trim_end_matches(space)
+        } else {
+            rest.trim_start_matches(space)
+        };
+        if rest.is_empty() {
+            return out;
+        }
+        let end = if out.len() == most {
+            None
+        } else if backwards {
+            rest.char_indices().rev().find(|(_, c)| space(*c))
+        } else {
+            rest.char_indices().find(|(_, c)| space(*c))
+        };
+        let Some((at, c)) = end else {
+            out.push(rest);
+            return out;
+        };
+        let (before, after) = (&rest[..at], &rest[at + c.len_utf8()..]);
+        let word;
+        (word, rest) = if backwards {
+            (after, before)
+        } else {
+            (before, after)
+        };
+        out.push(word);
+    }
+}
 
 fn text(value: &Value) -> R<Rc<str>> {
     match value {
@@ -466,18 +503,27 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 let (from, to) = (text(&p.required("old")?)?, text(&p.required("new")?)?);
                 Value::str(s.replace(&*from, &to))
             }
-            "split" => {
+            "split" | "rsplit" => {
                 let sep = p.optional("sep")?.filter(|v| !v.is_none());
-                Value::list(match sep {
-                    None => s.split_whitespace().map(Value::str).collect(),
-                    Some(sep) => {
-                        let sep = text(&sep)?;
-                        if sep.is_empty() {
-                            return Err(Exc::new("ValueError", "empty separator"));
-                        }
-                        s.split(&*sep).map(Value::str).collect()
-                    }
-                })
+                let sep = sep.map(|sep| text(&sep)).transpose()?;
+                if sep.as_deref().is_some_and(str::is_empty) {
+                    return Err(Exc::new("ValueError", "empty separator"));
+                }
+                let most = match p.optional("maxsplit")? {
+                    None => usize::MAX,
+                    // A negative one is no limit.
+                    Some(Value::Int(n)) => usize::try_from(n).unwrap_or(usize::MAX),
+                    _ => return Err(Exc::type_error("maxsplit must be an integer")),
+                };
+                let mut parts = match (&sep, name == "rsplit") {
+                    (Some(sep), false) => s.splitn(most.saturating_add(1), &**sep).collect(),
+                    (Some(sep), true) => s.rsplitn(most.saturating_add(1), &**sep).collect(),
+                    (None, backwards) => words(s, most, backwards),
+                };
+                if name == "rsplit" {
+                    parts.reverse();
+                }
+                Value::list(parts.into_iter().map(Value::str).collect())
             }
             _ => return Err(missing()),
         },
