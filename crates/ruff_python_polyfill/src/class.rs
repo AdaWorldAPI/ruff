@@ -7,7 +7,7 @@ use std::rc::{Rc, Weak};
 
 use indexmap::IndexMap;
 
-use crate::call::{Args, Ctx, call, func};
+use crate::call::{Args, Ctx, Results, call, func};
 use crate::host::Host;
 use crate::value::{Exc, R, Value};
 
@@ -84,6 +84,7 @@ impl Class {
 struct Within {
     host: Weak<dyn Host>,
     globals: Weak<RefCell<BTreeMap<&'static str, Value>>>,
+    results: Weak<Results>,
     methods: &'static [crate::Method],
     classes: &'static [Class],
     python_minor: u8,
@@ -107,6 +108,7 @@ impl Instance {
             within: Within {
                 host: Rc::downgrade(&ctx.host),
                 globals: Rc::downgrade(&ctx.globals),
+                results: Rc::downgrade(&ctx.results),
                 methods: ctx.methods,
                 classes: ctx.classes,
                 python_minor: ctx.python_minor,
@@ -116,10 +118,12 @@ impl Instance {
 
     fn ctx(&self) -> R<Ctx> {
         let of = &self.within;
-        match (of.host.upgrade(), of.globals.upgrade()) {
-            (Some(host), Some(globals)) => Ok(Ctx {
+        let results = of.results.upgrade();
+        match (of.host.upgrade(), of.globals.upgrade(), results) {
+            (Some(host), Some(globals), Some(results)) => Ok(Ctx {
                 host,
                 globals,
+                results,
                 methods: of.methods,
                 classes: of.classes,
                 python_minor: of.python_minor,

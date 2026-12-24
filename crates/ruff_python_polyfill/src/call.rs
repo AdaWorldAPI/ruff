@@ -1,12 +1,12 @@
 //! Calls: arguments, parameter binding, closures and the method table.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use crate::class::{self, Class};
 use crate::host::Host;
-use crate::value::{Dict, Exc, R, Value};
+use crate::value::{Dict, Exc, Key, R, Value};
 
 /// A method the compiler lowered, or the stub of one it could not.
 pub struct Method {
@@ -54,7 +54,12 @@ pub struct Ctx {
     pub classes: &'static [Class],
     /// Module-level values, made once and then shared, as a module's are.
     pub(crate) globals: Rc<RefCell<BTreeMap<&'static str, Value>>>,
+    /// What methods gave that keep it, by the function and its key.
+    pub(crate) results: Rc<Results>,
 }
+
+/// Results by the function that gave them and the key they are kept by.
+pub(crate) type Results = RefCell<HashMap<(&'static str, Key), Value>>;
 
 impl Ctx {
     pub fn new(host: Rc<dyn Host>, methods: &'static [Method], python_minor: u8) -> Self {
@@ -64,6 +69,7 @@ impl Ctx {
             python_minor,
             classes: &[],
             globals: Rc::default(),
+            results: Rc::default(),
         }
     }
 
@@ -82,6 +88,26 @@ impl Ctx {
         let value = make(self)?;
         self.globals.borrow_mut().insert(name, value.clone());
         Ok(value)
+    }
+
+    /// What a function gave for this key before.
+    pub fn kept(&self, (function, key): &(&'static str, Value)) -> Option<Value> {
+        // One that cannot be a key is no reason not to call the function.
+        let key = Key::new(key.clone()).ok()?;
+        self.results.borrow().get(&(*function, key)).cloned()
+    }
+
+    pub fn keep(&self, (function, key): (&'static str, Value), made: &Value) {
+        if let Ok(key) = Key::new(key) {
+            self.results
+                .borrow_mut()
+                .insert((function, key), made.clone());
+        }
+    }
+
+    /// Forget all of it, as a host does when what it was made from changes.
+    pub fn forget(&self) {
+        self.results.borrow_mut().clear();
     }
 
     /// Run what the module `name` does when it is imported, the first time. What

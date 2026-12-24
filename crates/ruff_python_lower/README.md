@@ -28,7 +28,10 @@ One TOML file, and nothing else, names the application:
   attributes are only those of models whose own class is in the slice.
 - `[decorators]`: which of Python's own decorators one of the application works
   as in a class: `property`, `cached_property`, `class_property` or
-  `transparent`. A method of a model may have one that is `transparent`.
+  `transparent`. A method of a model may have one that is `transparent`, or
+  `kept`: what the method gives is kept, by the model and by the texts that the
+  decorator is given, each an expression over the arguments
+  (`@ormcache('self.id')`), until the host calls `Ctx::forget`.
 - `[aliases]`: what a name that leaves the slice means, as a primitive of
   `ruff_python_polyfill` or as the slice module that defines it.
 - `[boundary]`: `calls` are the methods the host answers, also where the slice

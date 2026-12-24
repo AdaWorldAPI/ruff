@@ -23,7 +23,7 @@
 
 use ruff_python_polyfill as rt;
 
-/// `circle.area`, base.py:42-43
+/// `circle.area`, base.py:48-49
 pub fn circle__area(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -36,7 +36,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "circle.area")
 }
 
-/// `shape.area`, base.py:23-24
+/// `shape._name`, base.py:11-11
+pub fn shape___name_get(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+rt::ops::class_value(ctx.global("shape._name#0.221", |ctx| {
+Ok(rt::Value::str("shape"))
+})?, args)
+}
+
+/// `shape.area`, base.py:29-30
 pub fn shape__area__0(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -62,7 +69,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.area")
 }
 
-/// `shape.create`, base.py:29-31
+/// `shape.create`, base.py:35-37
 pub fn shape__create(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("create", args);
@@ -76,6 +83,31 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, rt::call::create_multi(args)), "shape.create")
+}
+
+/// `shape.measured`, base.py:17-21
+pub fn shape__measured(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("measured", args);
+let mut l_self = p.required("self")?;
+let mut l_by = p.optional("by")?.unwrap_or(rt::Value::Int(1));
+p.finish()?;
+let kept = ("shape.measured", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "ids")?))?, rt::call::load(&l_by, "by")?]));
+if let Some(made) = ctx.kept(&kept) { return Ok(made); }
+let made = (|| -> rt::R {
+if { let c1 = rt::call::load(&l_by, "by")?; let c2 = rt::Value::None; rt::ops::is(&c1, &c2) } {
+return Ok(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "missing")?);
+}
+return Ok(rt::ops::binary(rt::ops::Op::Mul, &rt::builtins::call(ctx, "sum", rt::Args::new().pos({ let mut x4: Vec<rt::Value> = Vec::new(); let mut it5 = rt::builtins::iterate(ctx, &rt::call::load(&l_self, "self")?)?; let mut l_shape = rt::Value::Unbound;
+while let Some(v6) = it5.next()? { l_shape = v6;
+x4.push(rt::ops::attr(ctx, &rt::call::load(&l_shape, "shape")?, "width")?); } rt::Value::list(x4) }))?, &rt::call::load(&l_by, "by")?)?);
+Ok(rt::Value::None)
+})()?;
+ctx.keep(kept, &made);
+Ok(made)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "shape.measured")
 }
 
 /// `shape.total`, base.py:13-15
@@ -94,7 +126,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.total")
 }
 
-/// `shape.unlink`, base.py:26-27
+/// `shape.unlink`, base.py:32-33
 pub fn shape__unlink(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("unlink", args);
@@ -108,14 +140,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.unlink")
 }
 
-/// `shape.wide`, base.py:18-18
+/// `shape.wide`, base.py:24-24
 pub fn shape__wide_get(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
-rt::ops::class_value(ctx.global("shape.wide#0.402", |ctx| {
+rt::ops::class_value(ctx.global("shape.wide#0.599", |ctx| {
 Ok(ctx.global("base.widened", |_| Ok(rt::func("base.widened", self::base__widened)))?)
 })?, args)
 }
 
-/// `shape.widths`, base.py:20-21
+/// `shape.widths`, base.py:26-27
 pub fn shape__widths(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("widths", args);
@@ -149,8 +181,10 @@ Ok(rt::Value::None)
 /// The overriding definition of every method compiled, sorted by model and name.
 pub static METHODS: &[rt::Method] = &[
     rt::Method { model: "circle", name: "area", f: circle__area },
+    rt::Method { model: "shape", name: "_name@get", f: shape___name_get },
     rt::Method { model: "shape", name: "area", f: shape__area },
     rt::Method { model: "shape", name: "create", f: shape__create },
+    rt::Method { model: "shape", name: "measured", f: shape__measured },
     rt::Method { model: "shape", name: "total", f: shape__total },
     rt::Method { model: "shape", name: "unlink", f: shape__unlink },
     rt::Method { model: "shape", name: "wide@get", f: shape__wide_get },

@@ -29,6 +29,12 @@ class Shape(models.Model):
     def total(self, shapes):
         return sum(shape.area() for shape in shapes)
 
+    @remembered('tuple(self.ids)', 'by', cache='sizes')
+    def measured(self, by=1):
+        if by is None:
+            return self.missing
+        return sum(shape.width for shape in self) * by
+
     # A function of the module, and with a record its method.
     wide = widened
 
@@ -120,10 +126,12 @@ fn running() -> Config {
         "shape.unlink",
         "shape.create",
         "shape.widths",
+        "shape.measured",
     ];
     config(
         roots,
-        "[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n",
+        "[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n\
+         [decorators]\n'app.tools.remembered' = 'kept'\n",
     )
 }
 
@@ -176,6 +184,29 @@ fn the_generated_methods_run() {
     let two = records("shape", vec![1, 2]);
     let widths = rt::ops::call_method(&ctx, &two, "widths", rt::Args::new()).unwrap();
     assert_eq!(rt::format::repr(&widths), "[5, 7, 4, 6]");
+    // What is kept is the same for the same key until it is forgotten.
+    let measured = |ids: Vec<i64>, by| {
+        let args = rt::Args::new().kw("by", by);
+        rt::ops::call_method(&ctx, &records("shape", ids), "measured", args)
+            .map(|v| rt::format::repr(&v))
+    };
+    let one = rt::Value::Int(1);
+    assert_eq!(measured(vec![1, 2], one.clone()), Ok("8".into()));
+    let first = records("shape", vec![1]);
+    rt::ops::setitem(&ctx, &first, rt::Value::str("width"), rt::Value::Int(4)).unwrap();
+    assert_eq!(measured(vec![1, 2], one.clone()), Ok("8".into()));
+    assert_eq!(measured(vec![1, 2], rt::Value::Int(2)), Ok("18".into()));
+    assert_eq!(measured(vec![1], one.clone()), Ok("4".into()));
+    // An error is not kept, and what cannot be a key is no error of its own.
+    assert_eq!(
+        &*measured(vec![1], rt::Value::None).unwrap_err().kind,
+        "AttributeError"
+    );
+    let listed = rt::Value::list(vec![one.clone()]);
+    assert_eq!(measured(vec![1], listed), Ok("[1, 1, 1, 1]".into()));
+    ctx.forget();
+    assert_eq!(measured(vec![1, 2], one), Ok("9".into()));
+    rt::ops::setitem(&ctx, &first, rt::Value::str("width"), rt::Value::Int(3)).unwrap();
     let circles = total(records("circle", vec![1])).unwrap();
     assert!(circles.py_eq(&rt::Value::Int(4)), "{circles:?}");
 }
@@ -228,6 +259,7 @@ fn a_decorator_is_transparent_by_the_config() {
         run(&config(&["circle.kept"], &own)).2
     };
     assert_eq!(slag("transparent"), [""; 0]);
+    assert_eq!(slag("kept"), [""; 0]);
     // A property is none of a model that is called.
     assert_eq!(slag("property").len(), 1);
     assert_eq!(run(&config(&["circle.kept"], "")).2.len(), 1);
