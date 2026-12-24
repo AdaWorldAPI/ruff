@@ -274,7 +274,7 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> R {
     if let Some(out) = crate::date::binary(op, a, b)? {
         return Ok(out);
     }
-    if let Some(out) = crate::domain::binary(op, a, b) {
+    if let Some(out) = crate::domain::binary(op, a, b)? {
         return Ok(out);
     }
     match (op, a, b) {

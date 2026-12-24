@@ -198,6 +198,14 @@ fn check_hashable(value: &Value) -> R<()> {
         )),
         Value::Tuple(items) => items.iter().try_for_each(check_hashable),
         Value::Sql(sql) => sql.params.iter().try_for_each(check_hashable),
+        Value::Domain(domain) => match &**domain {
+            Domain::Bool(_) => Ok(()),
+            Domain::Leaf(_, _, value) => check_hashable(value),
+            Domain::Not(part) => check_hashable(&Value::Domain(Rc::clone(part))),
+            Domain::And(parts) | Domain::Or(parts) => parts
+                .iter()
+                .try_for_each(|part| check_hashable(&Value::Domain(Rc::clone(part)))),
+        },
         // `frozendict` hashes what it holds by content, lists included.
         _ => Ok(()),
     }
@@ -319,6 +327,7 @@ impl Value {
             Self::Fields(_) => "fields",
             Self::Field(_) => "Field",
             Self::Func(_) => "function",
+            Self::Builtin("NotImplemented") => "NotImplementedType",
             Self::Builtin(_) => "builtin_function_or_type",
             Self::Iter(i) => match i.try_borrow().as_deref() {
                 Ok(Iter::Map { .. }) => "map",

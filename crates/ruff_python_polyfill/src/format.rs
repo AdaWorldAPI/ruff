@@ -156,6 +156,7 @@ pub fn repr(value: &Value) -> String {
             ),
         },
         Value::Func(f) => format!("<function {}>", f.name),
+        Value::Builtin("NotImplemented") => "NotImplemented".into(),
         Value::Builtin(n) => format!("<built-in {n}>"),
         other => format!("<{}>", other.type_name()),
     }
