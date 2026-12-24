@@ -418,7 +418,7 @@ fn int(value: &Value) -> R<i64> {
     }
 }
 
-/// `date.strftime` for `%Y`, `%m`, `%d` and `%%`.
+/// `date.strftime` for `%Y`, `%y`, `%m`, `%d` and `%%`.
 fn strftime(date: Date, template: &str) -> R<String> {
     let mut out = String::new();
     let mut chars = template.chars();
@@ -430,6 +430,7 @@ fn strftime(date: Date, template: &str) -> R<String> {
         let _ = match chars.next() {
             // Below 1000 the width depends on the C library.
             Some('Y') if date.year >= 1000 => write!(out, "{}", date.year),
+            Some('y') => write!(out, "{:02}", date.year % 100),
             Some('m') => write!(out, "{:02}", date.month),
             Some('d') => write!(out, "{:02}", date.day),
             Some('%') => write!(out, "%"),

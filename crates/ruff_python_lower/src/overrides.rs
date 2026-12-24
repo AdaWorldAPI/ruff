@@ -1,6 +1,6 @@
 //! Who else has a say in what was compiled: the sources outside the slice that
 //! redefine a compiled method or a field of its model, or add a method that the
-//! framework calls by itself. One record can belong to several
+//! framework calls by itself or a column that it keeps up to date. One record can belong to several
 //! parts of an application, each with its own methods on it, and a program that
 //! runs beside them must know which ones it does not have.
 
@@ -22,6 +22,9 @@ pub enum Kind {
     Method,
     /// It redefines a field that the slice declares.
     Field,
+    /// A new field with a column that follows a rule: what is compiled changes
+    /// the record and leaves it as it was.
+    Computed,
     /// The framework calls it: the name of the `api` decorator.
     Hook(&'static str),
 }
@@ -31,6 +34,7 @@ impl Kind {
         match self {
             Self::Method => "method",
             Self::Field => "field",
+            Self::Computed => "computed",
             Self::Hook(hook) => hook,
         }
     }
@@ -114,6 +118,8 @@ pub fn find(
                 std::iter::once(Kind::Method).chain(hooks).collect()
             } else if member.is_field && fields.contains(&(model.clone(), name.clone())) {
                 vec![Kind::Field]
+            } else if member.follows && models.contains(model.as_str()) {
+                vec![Kind::Computed]
             } else if models.contains(model.as_str()) {
                 hooks.collect()
             } else {
@@ -150,6 +156,10 @@ pub fn files(config: &Config, found: &[Override]) -> [(String, String); 2] {
         facts.push(match o.kind {
             Kind::Method | Kind::Field => {
                 Triple::new(theirs, Predicate::VirtuallyOverrides, own, known)
+            }
+            Kind::Computed => {
+                let model = format!("{ns}:{}", o.model.replace('.', "_"));
+                Triple::new(model, Predicate::HasField, theirs, known)
             }
             Kind::Hook(hook) => {
                 let model = format!("{ns}:{}", o.model.replace('.', "_"));

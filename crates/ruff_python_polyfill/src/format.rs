@@ -41,6 +41,8 @@ pub fn str(value: &Value) -> String {
         Value::Date(d) => d.to_string(),
         Value::DateTime(d) => d.to_string(),
         Value::Days(n) => crate::date::span_str(*n),
+        Value::Instance(_) => crate::class::text(value, "__str__"),
+        Value::Error(e) => e.message.clone(),
         value => repr(value),
     }
 }
@@ -100,6 +102,18 @@ fn quoted(s: &str) -> String {
     out
 }
 
+/// `str(value)`, unless a special method raised.
+pub fn text(value: &Value) -> R<String> {
+    let text = str(value);
+    crate::call::settled(Ok(text))
+}
+
+/// `repr(value)`, unless a special method raised.
+pub fn shown(value: &Value) -> R<String> {
+    let text = repr(value);
+    crate::call::settled(Ok(text))
+}
+
 /// `repr(value)`.
 pub fn repr(value: &Value) -> String {
     let join = |items: &mut dyn Iterator<Item = String>| items.collect::<Vec<_>>().join(", ");
@@ -119,16 +133,17 @@ pub fn repr(value: &Value) -> String {
         Value::Domain(d) => repr(&Value::list(d.items())),
         Value::Tuple(t) if t.len() == 1 => format!("({},)", repr(&t[0])),
         Value::Tuple(t) => format!("({})", join(&mut t.iter().map(repr))),
-        Value::List(l) => format!("[{}]", join(&mut l.borrow().iter().map(repr))),
+        // The text of an object in it may change it meanwhile.
+        Value::List(l) => {
+            let item = |at: usize| l.borrow().get(at).cloned();
+            let items = (0..).map_while(item).map(|item| repr(&item));
+            format!("[{}]", join(&mut items.into_iter()))
+        }
         Value::Dict(_) | Value::FrozenDict(_) => {
-            let body = value.with_dict(|d| {
-                join(
-                    &mut d
-                        .map
-                        .iter()
-                        .map(|(k, v)| format!("{}: {}", repr(&k.0), repr(v))),
-                )
-            });
+            let map = value.with_dict(|d| d.map.clone());
+            let shown =
+                |(k, v): (&crate::value::Key, &Value)| format!("{}: {}", repr(&k.0), repr(v));
+            let body = join(&mut map.iter().map(shown));
             if let Value::Dict(d) = value
                 && let Some(Value::Builtin("collections.Counter")) = d.borrow().factory
             {
@@ -140,7 +155,8 @@ pub fn repr(value: &Value) -> String {
             }
         }
         Value::Set(_) | Value::FrozenSet(_) => {
-            let body = value.with_set(|s| join(&mut s.map.keys().map(|k| repr(&k.0))));
+            let map = value.with_set(|s| s.map.clone());
+            let body = join(&mut map.keys().map(|k| repr(&k.0)));
             match value {
                 _ if body.is_empty() => format!("{}()", value.type_name()),
                 Value::FrozenSet(_) => format!("frozenset({{{body}}})"),
@@ -157,6 +173,19 @@ pub fn repr(value: &Value) -> String {
         },
         Value::Func(f) => format!("<function {}>", f.name),
         Value::Builtin("NotImplemented") => "NotImplemented".into(),
+        Value::Class(c) => format!("<class '{}'>", c.name),
+        Value::Instance(_) => crate::class::text(value, "__repr__"),
+        Value::ErrorClass(kinds) => {
+            format!("<class '{}'>", kinds.first().copied().unwrap_or_default())
+        }
+        Value::Error(e) => {
+            let kind = e.kind.rsplit('.').next().unwrap_or_default();
+            let shown = match &*e.message {
+                "" => String::new(),
+                message => repr(&Value::str(message)),
+            };
+            format!("{kind}({shown})")
+        }
         Value::Builtin(n) => format!("<built-in {n}>"),
         other => format!("<{}>", other.type_name()),
     }
@@ -164,12 +193,37 @@ pub fn repr(value: &Value) -> String {
 
 /// `json.dumps(value)`.
 pub fn json(value: &Value) -> R<String> {
-    json_within(value, &mut Vec::new())
+    Json::default().dumps(value)
+}
+
+/// How `json.dumps` writes.
+pub(crate) struct Json<'a> {
+    pub sort_keys: bool,
+    pub ascii: bool,
+    pub between_items: &'a str,
+    pub after_key: &'a str,
+}
+
+impl Default for Json<'_> {
+    fn default() -> Self {
+        Self {
+            sort_keys: false,
+            ascii: true,
+            between_items: ", ",
+            after_key: ": ",
+        }
+    }
+}
+
+impl Json<'_> {
+    pub(crate) fn dumps(&self, value: &Value) -> R<String> {
+        json_within(value, &mut Vec::new(), self)
+    }
 }
 
 /// `outer` are the lists and dictionaries that the value is in, by address: one
 /// that is in itself has no end.
-fn json_within(value: &Value, outer: &mut Vec<usize>) -> R<String> {
+fn json_within(value: &Value, outer: &mut Vec<usize>, how: &Json) -> R<String> {
     let address = match value {
         Value::List(l) => Some(Rc::as_ptr(l) as usize),
         Value::Dict(d) => Some(Rc::as_ptr(d) as usize),
@@ -180,14 +234,14 @@ fn json_within(value: &Value, outer: &mut Vec<usize>) -> R<String> {
             return Err(Exc::new("ValueError", "Circular reference detected"));
         }
         outer.push(address);
-        let text = json_text(value, outer);
+        let text = json_text(value, outer, how);
         outer.pop();
         return text;
     }
-    json_text(value, outer)
+    json_text(value, outer, how)
 }
 
-fn json_text(value: &Value, outer: &mut Vec<usize>) -> R<String> {
+fn json_text(value: &Value, outer: &mut Vec<usize>, how: &Json) -> R<String> {
     let number = |f: f64| match f {
         f if f.is_nan() => "NaN".into(),
         f64::INFINITY => "Infinity".into(),
@@ -195,23 +249,24 @@ fn json_text(value: &Value, outer: &mut Vec<usize>) -> R<String> {
         f => float_repr(f),
     };
     let mut list = |items: &[Value]| -> R<String> {
-        let items = items.iter().map(|item| json_within(item, outer));
+        let items = items.iter().map(|item| json_within(item, outer, how));
         let items = items.collect::<R<Vec<_>>>()?;
-        Ok(format!("[{}]", items.join(", ")))
+        Ok(format!("[{}]", items.join(how.between_items)))
     };
     Ok(match value {
         Value::None => "null".into(),
         Value::Bool(b) => b.to_string(),
         Value::Int(i) => i.to_string(),
+        Value::Instance(i) if let Some(n) = i.number => n.to_string(),
         Value::Float(f) => number(*f),
-        Value::Str(s) => json_quoted(s),
+        Value::Str(s) => json_quoted(s, how.ascii),
         Value::Tuple(t) => list(t)?,
         Value::List(l) => list(&l.borrow())?,
         Value::Dict(_) | Value::FrozenDict(_) => {
             let items = value.with_dict(|d| -> R<Vec<String>> {
                 let item = |(key, value): (&crate::value::Key, &Value)| {
                     let key = match &key.0 {
-                        Value::Str(s) => json_quoted(s),
+                        Value::Str(s) => json_quoted(s, how.ascii),
                         k @ (Value::None | Value::Bool(_) | Value::Int(_) | Value::Float(_)) => {
                             format!("\"{}\"", json(k)?)
                         }
@@ -222,11 +277,28 @@ fn json_text(value: &Value, outer: &mut Vec<usize>) -> R<String> {
                             )));
                         }
                     };
-                    Ok(format!("{key}: {}", json_within(value, outer)?))
+                    let value = json_within(value, outer, how)?;
+                    Ok(format!("{key}{}{value}", how.after_key))
                 };
-                d.map.iter().map(item).collect()
+                let mut items: Vec<(&crate::value::Key, &Value)> = d.map.iter().collect();
+                if how.sort_keys {
+                    let mut refused = None;
+                    items.sort_by(|(a, _), (b, _)| {
+                        let order = crate::ops::compare(&a.0, &b.0);
+                        order
+                            .unwrap_or_else(|e| {
+                                refused = Some(e);
+                                None
+                            })
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    });
+                    if let Some(refused) = refused {
+                        return Err(refused);
+                    }
+                }
+                items.into_iter().map(item).collect()
             })?;
-            format!("{{{}}}", items.join(", "))
+            format!("{{{}}}", items.join(how.between_items))
         }
         other => {
             return Err(Exc::type_error(format!(
@@ -237,8 +309,8 @@ fn json_text(value: &Value, outer: &mut Vec<usize>) -> R<String> {
     })
 }
 
-/// A JSON string in ASCII.
-fn json_quoted(text: &str) -> String {
+/// A JSON string, in ASCII when asked for.
+fn json_quoted(text: &str, ascii: bool) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
         match c {
@@ -250,6 +322,7 @@ fn json_quoted(text: &str) -> String {
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
             ' '..='~' => out.push(c),
+            c if !ascii && c >= ' ' => out.push(c),
             c => {
                 for unit in c.encode_utf16(&mut [0; 2]) {
                     let _ = write!(out, "\\u{unit:04x}");
@@ -327,6 +400,10 @@ pub fn format(value: &Value, spec: &str) -> R<String> {
             true,
         ),
         ("d" | "", Value::Int(i)) if precision.is_none() => (i.to_string(), true),
+        ("x", Value::Int(i)) if precision.is_none() => {
+            let sign = if *i < 0 { "-" } else { "" };
+            (format!("{sign}{:x}", i.unsigned_abs()), true)
+        }
         ("s" | "", Value::Str(s)) => (
             s.chars().take(precision.unwrap_or(usize::MAX)).collect(),
             false,
@@ -491,9 +568,12 @@ pub fn percent(template: &str, args: &Value) -> R {
             continue;
         }
         let value = match named {
-            Some(name) => args
-                .with_dict(|d| d.get(&Value::str(name)).cloned())
-                .ok_or_else(|| Exc::new("KeyError", quoted(name)))?,
+            Some(name) => match crate::class::special(args, "__getitem__", &[&Value::str(name)])? {
+                Some(value) => value,
+                None => args
+                    .with_dict(|d| d.get(&Value::str(name)).cloned())
+                    .ok_or_else(|| Exc::new("KeyError", quoted(name)))?,
+            },
             None => next(&mut positional)?,
         };
         let body = match kind {
@@ -539,7 +619,9 @@ pub fn percent(template: &str, args: &Value) -> R {
         }
     }
     out.push_str(rest);
-    if !matches!(args, Value::Dict(_) | Value::FrozenDict(_)) && positional.next().is_some() {
+    let has_items = matches!(args, Value::Dict(_) | Value::FrozenDict(_))
+        || crate::class::has(args, "__getitem__")?;
+    if !has_items && positional.next().is_some() {
         return Err(Exc::type_error(
             "not all arguments converted during string formatting",
         ));

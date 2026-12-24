@@ -25,6 +25,7 @@ pub const NAMES: &[&str] = &[
     "endswith",
     "enter_context",
     "extend",
+    "find",
     "findall",
     "format",
     "fullmatch",
@@ -37,12 +38,14 @@ pub const NAMES: &[&str] = &[
     "info",
     "insert",
     "intersection",
+    "isEnabledFor",
     "is_integer",
     "isalnum",
     "isalpha",
     "isascii",
     "isdecimal",
     "isdigit",
+    "isidentifier",
     "isnumeric",
     "isoformat",
     "isoweekday",
@@ -374,6 +377,19 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 Value::Bool(!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
             }
             "isascii" => Value::Bool(s.is_ascii()),
+            "find" => {
+                let part = text(&p.required("sub")?)?;
+                let at = s.find(&*part).map(|at| s[..at].chars().count());
+                let at = at.map_or(Ok(-1), i64::try_from);
+                Value::Int(at.map_err(|_| Exc::not_lowered("a position"))?)
+            }
+            "isidentifier" => {
+                let mut chars = s.chars();
+                let start = |c| c == '_' || unicode_ident::is_xid_start(c);
+                Value::Bool(
+                    chars.next().is_some_and(start) && chars.all(unicode_ident::is_xid_continue),
+                )
+            }
             "isalnum" | "isalpha" | "isdecimal" | "isnumeric" => {
                 if !s.is_ascii() {
                     return Err(Exc::not_lowered(format!("{name}() beyond ASCII")));
@@ -473,6 +489,10 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             }
         }
         // What a program logs is no part of its result.
+        Value::Logger if name == "isEnabledFor" => {
+            p.required("level")?;
+            Value::Bool(false)
+        }
         Value::Logger if matches!(name, "debug" | "info" | "warning") => {
             p.varargs();
             p.kwargs()?;

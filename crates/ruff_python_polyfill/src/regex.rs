@@ -2,7 +2,8 @@
 //!
 //! Patterns run on `fancy-regex`, which tries alternatives in Python's order.
 //! What the two spell differently is translated first; a pattern it does not
-//! take is an error, never another meaning. Flags are not supported. After an
+//! take is an error, never another meaning. Of the flags only `re.I` and `re.S`
+//! are supported, and only when a pattern is compiled. After an
 //! empty match the search goes on at the next character, as in Python unless the
 //! pattern prefers an empty match to one of characters at the same place.
 
@@ -14,6 +15,9 @@ use fancy_regex::Regex;
 
 use crate::call::{Args, Ctx, Params, call as call_value};
 use crate::value::{Dict, Exc, R, Value};
+
+pub(crate) const IGNORECASE: i64 = 2;
+pub(crate) const DOTALL: i64 = 16;
 
 /// Where a match has to lie.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -235,6 +239,15 @@ pub(crate) fn function(ctx: &Ctx, name: &str, p: &mut Params) -> R<Option<Value>
     };
     let given = pattern(&p.required("pattern")?)?;
     if name == "compile" {
+        let given = match (p.optional("flags")?, &given) {
+            (None | Some(Value::Int(0)), given) => Rc::clone(given),
+            (Some(Value::Int(flags)), given) if flags & !(IGNORECASE | DOTALL) == 0 => {
+                let ignore = if flags & IGNORECASE == 0 { "" } else { "i" };
+                let dots = if flags & DOTALL == 0 { "" } else { "s" };
+                format!("(?{ignore}{dots}){given}").into()
+            }
+            _ => return Err(Exc::not_lowered("these flags of a pattern")),
+        };
         compiled(&given, Anchor::Anywhere)?;
         return Ok(Some(Value::Pattern(given)));
     }
@@ -259,6 +272,23 @@ pub(crate) fn method(ctx: &Ctx, given: &str, name: &str, p: &mut Params) -> R<Op
                 n => Value::tuple((1..n).map(|i| m.slice(i, &empty)).collect()),
             };
             Value::list(found.into_iter().map(part).collect())
+        }
+        "split" => {
+            let whole = text(&p.required("string")?)?;
+            let most = match p.optional("maxsplit")? {
+                None | Some(Value::Int(0)) => usize::MAX,
+                Some(Value::Int(n)) => usize::try_from(n).unwrap_or(0),
+                _ => return Err(Exc::type_error("maxsplit must be an integer")),
+            };
+            let (mut out, mut done) = (Vec::new(), 0);
+            for found in Match::all(given, &whole)?.into_iter().take(most) {
+                let (start, end) = found.span();
+                out.push(Value::str(&whole[done..start]));
+                out.extend((1..found.groups.len()).map(|i| found.slice(i, &Value::None)));
+                done = end;
+            }
+            out.push(Value::str(&whole[done..]));
+            Value::list(out)
         }
         "sub" => {
             let by = p.required("repl")?;

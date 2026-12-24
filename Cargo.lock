@@ -3676,9 +3676,12 @@ dependencies = [
 name = "ruff_python_polyfill"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "fancy-regex",
  "indexmap",
+ "rustc-hash",
  "sha2",
+ "unicode-ident",
 ]
 
 [[package]]

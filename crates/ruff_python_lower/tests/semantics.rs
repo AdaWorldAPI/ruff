@@ -57,7 +57,7 @@ fn the_committed_rust_is_current() {
 #[test]
 fn every_case_agrees_with_cpython() {
     let host = Rc::new(rt::MemoryHost::default());
-    let ctx = rt::Ctx::new(host, generated::METHODS, 12);
+    let ctx = rt::Ctx::new(host, generated::METHODS, 12).with_classes(generated::CLASSES);
     let mut wrong = Vec::new();
     for (name, python) in expected() {
         let f = generated::FUNCTIONS
@@ -108,7 +108,6 @@ fn what_is_not_lowered_is_reported() {
         .collect();
     for (reason, what) in [
         ("syntax_not_in_subset", "a slice with a step"),
-        ("syntax_not_in_subset", "raise with a cause"),
         ("name_not_resolved", "semantics.TWICE"),
     ] {
         let found = slag
@@ -131,8 +130,10 @@ fn what_is_not_lowered_is_reported() {
             .collect::<Vec<_>>(),
         [
             "BODY_NOT_STRUCTURED\tsemantics::semantics::case_not_lowered_is_a_name_bound_twice",
-            "BODY_NOT_STRUCTURED\tsemantics::semantics::case_not_lowered_is_a_raise_with_a_cause",
             "BODY_NOT_STRUCTURED\tsemantics::semantics::case_not_lowered_is_an_error",
+            "BODY_NOT_STRUCTURED\tsemantics::semantics::case_not_lowered_is_an_import_that_may_not_happen",
+            // It calls what the object was given.
+            "CALLEE_NOT_NAMED\tsemantics::semantics.Bag::__getitem__",
         ]
     );
 }

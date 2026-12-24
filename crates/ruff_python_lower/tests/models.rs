@@ -1099,7 +1099,7 @@ fn a_method_that_another_part_redefines_is_found_with_its_part() {
             "base.py" => BASE,
             "ext.py" => EXTENSION,
             "parts/time/models/a.py" => {
-                "class A:\n    _inherit = 'shape'\n    @api.depends('width')\n    def area(self):\n        pass\n    def own(self):\n        pass\n    @api.constrains('radius')\n    def _check(self):\n        pass\n    radius = fields.Float()\n"
+                "class A:\n    _inherit = 'shape'\n    @api.depends('width')\n    def area(self):\n        pass\n    def own(self):\n        pass\n    @api.constrains('radius')\n    def _check(self):\n        pass\n    radius = fields.Float()\n    ratio = fields.Float(compute='_ratio', store=True)\n    shown = fields.Float(compute='_ratio')\n    copied = fields.Float(related='x.y', store=False)\n"
             }
             "parts/tax/models/b.py" => {
                 "if B:\n    class B:\n        _inherit = ['circle', 'shape']\n        try:\n            def total(self):\n                def area(self):\n                    pass\n        finally:\n            pass\n"
@@ -1132,13 +1132,15 @@ fn a_method_that_another_part_redefines_is_found_with_its_part() {
         .map(|t| format!("{} {} {}", t.s, t.p, t.o))
         .collect();
     // `own` was not compiled and nothing calls it, `circle` has no compiled
-    // `total`, and the slice has no field `radius`.
+    // `total`, and the slice has no field `radius`. `shown` and `copied` have no
+    // column.
     assert_eq!(
         facts,
         [
             "demo:shape has_callback constrains:demo:time/shape._check",
             "demo:time/shape.area virtually_overrides demo:shape.area",
             "demo:shape has_callback depends:demo:time/shape.area",
+            "demo:shape has_field demo:time/shape.ratio",
             "demo:tax/shape.total virtually_overrides demo:shape.total",
         ]
     );
@@ -1185,4 +1187,37 @@ fn a_root_outside_the_slice_is_an_error() {
     let read = |_: &str| Ok(BASE.to_owned());
     let error = compile(&config, &read).err().unwrap().to_string();
     assert!(error.contains("shape.missing"), "{error}");
+}
+
+/// A runtime that has what the source defines hides a copy: the table and the
+/// facts say so.
+#[test]
+fn what_the_runtime_has_by_hand_is_in_the_ledger() {
+    let source = "from tools import SQL, Other, frozendict
+class Shape(Model):
+    _name = 'shape'
+    def total(self):
+        return [SQL('x'), frozendict()]
+";
+    let read = |p: &str| {
+        Ok(match p {
+            "sql.py" => "class SQL:\n    pass\nclass Other:\n    pass\n",
+            _ => source,
+        }
+        .to_owned())
+    };
+    let aliases = "[aliases]\n'tools.SQL' = 'odoo.SQL'\n'tools.frozendict' = 'odoo.frozendict'\n'tools.Other' = 'odoo.tools.misc.StackMap'\n";
+    let text = format!("{aliases}[boundary]\nintake = {{ sql = ['sql.py'] }}");
+    let config = config(&["shape.total"], &text);
+    let compiled = compile(&config, &read).unwrap();
+    let files = report::files(&config, &compiled);
+    // The third is used by nobody, and of the second no source is known here.
+    let ledger = &files["demo.boundary.tsv"];
+    let rows: Vec<&str> = ledger.lines().filter(|l| l.contains("BY_HAND")).collect();
+    assert_eq!(rows, ["tools.SQL\tBY_HAND\t-\tsql.py:1\todoo.SQL"]);
+    let facts = &files["demo.boundary.spo.ndjson"];
+    assert!(
+        facts.contains("demo:tools.SQL") && facts.contains("layer:hand"),
+        "{facts}"
+    );
 }

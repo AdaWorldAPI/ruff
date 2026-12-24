@@ -1,0 +1,695 @@
+//! Classes of the program that are no models: compiled from their source, with
+//! the lookup, the construction and the special methods that Python gives them.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::{Rc, Weak};
+
+use indexmap::IndexMap;
+
+use crate::call::{Args, Ctx, call, func};
+use crate::host::Host;
+use crate::value::{Exc, R, Value};
+
+/// How a member of a class is bound when it is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bind {
+    /// To the object.
+    Method,
+    /// To nothing: `staticmethod`, and `__new__`.
+    Static,
+    /// To the class: `classmethod`.
+    Class,
+    /// Reading it calls it: `property`.
+    Property,
+    /// Assigning to the property of this name calls it.
+    Setter,
+    /// Reading it calls it with the class.
+    ClassProperty,
+    /// Reading it calls it once: `functools.cached_property`.
+    Cached,
+    /// A class attribute.
+    Value,
+}
+
+/// A member of a class, compiled.
+pub struct Member {
+    pub name: &'static str,
+    pub bind: Bind,
+    pub f: fn(&Ctx, Args) -> R,
+}
+
+/// What a class is made of besides classes of the program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Root {
+    Object,
+    Enum,
+    IntEnum,
+    /// A class that the source does not define.
+    Unknown,
+}
+
+/// A class of the program.
+pub struct Class {
+    /// Its qualified name.
+    pub name: &'static str,
+    /// The qualified names of the class and of those it derives from, in the
+    /// order in which a member is looked up.
+    pub mro: &'static [&'static str],
+    pub root: Root,
+    /// Its own members.
+    pub members: &'static [Member],
+    /// What its source defines besides them, which is not compiled.
+    pub missing: &'static [&'static str],
+    /// The members of an enumeration, in the order of the source.
+    pub items: &'static [&'static str],
+}
+
+impl Class {
+    pub fn short(&self) -> &'static str {
+        self.name.rsplit('.').next().unwrap_or(self.name)
+    }
+
+    pub fn derives_from(&self, other: &str) -> bool {
+        self.mro.contains(&other)
+    }
+
+    fn is_enum(&self) -> bool {
+        matches!(self.root, Root::Enum | Root::IntEnum)
+    }
+}
+
+/// The context that an object was made in, which does not keep it alive: a
+/// module-level value may be such an object.
+struct Within {
+    host: Weak<dyn Host>,
+    globals: Weak<RefCell<BTreeMap<&'static str, Value>>>,
+    methods: &'static [crate::Method],
+    classes: &'static [Class],
+    python_minor: u8,
+}
+
+/// An object of a class of the program.
+pub struct Instance {
+    pub class: &'static Class,
+    pub attrs: RefCell<IndexMap<Rc<str>, Value>>,
+    /// The number that a member of an `IntEnum` is.
+    pub number: Option<i64>,
+    within: Within,
+}
+
+impl Instance {
+    fn new(ctx: &Ctx, class: &'static Class, number: Option<i64>) -> Rc<Self> {
+        Rc::new(Self {
+            class,
+            attrs: RefCell::default(),
+            number,
+            within: Within {
+                host: Rc::downgrade(&ctx.host),
+                globals: Rc::downgrade(&ctx.globals),
+                methods: ctx.methods,
+                classes: ctx.classes,
+                python_minor: ctx.python_minor,
+            },
+        })
+    }
+
+    fn ctx(&self) -> R<Ctx> {
+        let of = &self.within;
+        match (of.host.upgrade(), of.globals.upgrade()) {
+            (Some(host), Some(globals)) => Ok(Ctx {
+                host,
+                globals,
+                methods: of.methods,
+                classes: of.classes,
+                python_minor: of.python_minor,
+            }),
+            _ => Err(Exc::not_lowered("an object that outlives its program")),
+        }
+    }
+}
+
+thread_local! {
+    /// What a special method raised where the runtime has no way to say so: in
+    /// a comparison within a container, say. The function that this happened in
+    /// ends with it.
+    static RAISED: RefCell<Option<Exc>> = const { RefCell::new(None) };
+}
+
+/// Take what a special method raised.
+pub(crate) fn raised() -> Option<Exc> {
+    RAISED.with(|raised| raised.borrow_mut().take())
+}
+
+/// The value, or `other` and what was raised for later.
+fn kept<T>(result: R<T>, other: T) -> T {
+    result.unwrap_or_else(|e| {
+        RAISED.with(|raised| {
+            raised.borrow_mut().get_or_insert(e);
+        });
+        other
+    })
+}
+
+/// Look a member up, after the class `after` if one is given. What the source
+/// has but nobody compiled is an error and not absent.
+fn find(
+    ctx: &Ctx,
+    class: &'static Class,
+    name: &str,
+    after: Option<&str>,
+    setter: bool,
+) -> R<Option<&'static Member>> {
+    let start = after.map_or(0, |after| {
+        let at = class.mro.iter().position(|c| *c == after);
+        at.map_or(class.mro.len(), |at| at + 1)
+    });
+    for of in &class.mro[start..] {
+        let of = named_class(ctx, of)?;
+        let own = |m: &&Member| m.name == name && (m.bind == Bind::Setter) == setter;
+        if let Some(member) = of.members.iter().find(own) {
+            return Ok(Some(member));
+        }
+        if of.missing.contains(&name) {
+            return Err(Exc::not_lowered(format!("{}.{name}", of.name)));
+        }
+        if of.root == Root::Unknown {
+            return Err(Exc::not_lowered(format!("{}.{name}, if any", of.name)));
+        }
+    }
+    Ok(None)
+}
+
+fn named_class(ctx: &Ctx, name: &str) -> R<&'static Class> {
+    let at = ctx.classes.binary_search_by(|c| c.name.cmp(name));
+    at.map(|at| &ctx.classes[at])
+        .map_err(|_| Exc::not_lowered(format!("the class {name}")))
+}
+
+/// A class of the program by its qualified name.
+pub fn named(ctx: &Ctx, name: &str) -> R {
+    named_class(ctx, name).map(Value::Class)
+}
+
+/// `f` with `this` before its arguments.
+fn with(f: fn(&Ctx, Args) -> R, name: &str, this: Value) -> Value {
+    func(name, move |ctx, mut args: Args| {
+        args.pos.insert(0, this.clone());
+        f(ctx, args)
+    })
+}
+
+/// A member as it is read from an object, or from its class for `None`.
+fn read(ctx: &Ctx, member: &'static Member, this: Option<&Value>, class: &Value) -> R {
+    let given = |value: &Value| (member.f)(ctx, Args::new().pos(value.clone()));
+    Ok(match (member.bind, this) {
+        (Bind::Method, Some(this)) => with(member.f, member.name, this.clone()),
+        (Bind::Method | Bind::Static, _) => func(member.name, member.f),
+        (Bind::Class, _) => with(member.f, member.name, class.clone()),
+        (Bind::Property, Some(this)) => given(this)?,
+        (Bind::Cached, Some(this)) => {
+            let value = given(this)?;
+            if let Value::Instance(i) = this {
+                let mut attrs = i.attrs.borrow_mut();
+                attrs.insert(member.name.into(), value.clone());
+            }
+            value
+        }
+        (Bind::ClassProperty, _) => given(class)?,
+        (Bind::Value, this) => match ((member.f)(ctx, Args::new())?, this) {
+            // Read from an object, a function is bound to it.
+            (Value::Func(f), Some(this)) => {
+                let (this, name) = (this.clone(), Rc::clone(&f.name));
+                func(&name, move |ctx, mut args: Args| {
+                    args.pos.insert(0, this.clone());
+                    (f.f)(ctx, args)
+                })
+            }
+            (value, _) => value,
+        },
+        (Bind::Property | Bind::Cached | Bind::Setter, _) => {
+            return Err(Exc::not_lowered(format!("the property {}", member.name)));
+        }
+    })
+}
+
+/// The class and the object that a member is looked up for.
+fn parts(value: &Value) -> Option<(&'static Class, Option<&Value>)> {
+    match value {
+        Value::Instance(i) => Some((i.class, Some(value))),
+        Value::Class(class) => Some((class, None)),
+        _ => None,
+    }
+}
+
+/// `value.name` of an object or a class; `None` when there is no such thing.
+pub(crate) fn attr(ctx: &Ctx, value: &Value, name: &str) -> R<Option<Value>> {
+    let Some((class, this)) = parts(value) else {
+        return Ok(None);
+    };
+    let own = Value::Class(class);
+    let member = find(ctx, class, name, None, false);
+    let of_object = |instance: &Rc<Instance>| instance.attrs.borrow().get(name).cloned();
+    if let Value::Instance(instance) = value {
+        // A property comes before what the object has, anything else after it.
+        let property = matches!(&member, Ok(Some(m)) if m.bind == Bind::Property);
+        if !property && let Some(value) = of_object(instance) {
+            return Ok(Some(value));
+        }
+    } else if class.is_enum() && class.items.contains(&name) {
+        return item(ctx, class, name).map(Some);
+    } else if name == "__name__" {
+        return Ok(Some(Value::str(class.short())));
+    }
+    if let Some(member) = member? {
+        return read(ctx, member, this, &own).map(Some);
+    }
+    if this.is_some()
+        && let Some(fallback) = find(ctx, class, "__getattr__", None, false)?
+    {
+        let args = Args::new().pos(value.clone()).pos(Value::str(name));
+        return (fallback.f)(ctx, args).map(Some);
+    }
+    Ok(None)
+}
+
+/// `value.name(...)` of an object or a class.
+pub(crate) fn call_method(ctx: &Ctx, value: &Value, name: &'static str, mut args: Args) -> R {
+    if let Value::Instance(i) = value
+        && !i.attrs.borrow().contains_key(name)
+        && let Some(member) = find(ctx, i.class, name, None, false)?
+        && member.bind == Bind::Method
+    {
+        args.pos.insert(0, value.clone());
+        return (member.f)(ctx, args);
+    }
+    let f = attr(ctx, value, name)?.ok_or_else(|| crate::ops::no_attribute(value, name))?;
+    call(ctx, &f, args)
+}
+
+/// `value.name = new`.
+pub(crate) fn setattr(ctx: &Ctx, value: &Value, name: &str, new: Value) -> R<()> {
+    let Value::Instance(instance) = value else {
+        return Err(Exc::not_lowered(format!("assigning to {name} of a class")));
+    };
+    if let Some(own) = find(ctx, instance.class, "__setattr__", None, false)? {
+        let args = Args::new().pos(value.clone()).pos(Value::str(name));
+        return (own.f)(ctx, args.pos(new)).map(|_| ());
+    }
+    set_plainly(ctx, value, name, new)
+}
+
+/// `object.__setattr__(value, name, new)`.
+pub(crate) fn set_plainly(ctx: &Ctx, value: &Value, name: &str, new: Value) -> R<()> {
+    let Value::Instance(instance) = value else {
+        return Err(Exc::not_lowered(format!(
+            "object.__setattr__ of a {}",
+            value.type_name()
+        )));
+    };
+    if let Some(setter) = find(ctx, instance.class, name, None, true)? {
+        let args = Args::new().pos(value.clone()).pos(new);
+        return (setter.f)(ctx, args).map(|_| ());
+    }
+    if let Some(member) = find(ctx, instance.class, name, None, false)?
+        && member.bind == Bind::Property
+    {
+        return Err(Exc::new(
+            "AttributeError",
+            format!(
+                "property '{name}' of '{}' object has no setter",
+                instance.class.short()
+            ),
+        ));
+    }
+    instance.attrs.borrow_mut().insert(name.into(), new);
+    Ok(())
+}
+
+/// `super().name` in a member of the class `of`, on what its first parameter
+/// is: an object or a class.
+pub fn super_attr(ctx: &Ctx, of: &str, first: &Value, name: &str) -> R {
+    let Some((class, this)) = parts(first) else {
+        return Err(Exc::type_error(
+            "super(type, obj): obj must be an instance or subtype of type",
+        ));
+    };
+    if let Some(member) = find(ctx, class, name, Some(of), false)? {
+        return read(ctx, member, this, &Value::Class(class));
+    }
+    // What `object` has.
+    let first = first.clone();
+    Ok(match name {
+        "__new__" => Value::Builtin("object.__new__"),
+        "__init__" => func(name, |_, args: Args| {
+            if args.pos.is_empty() && args.kw.is_empty() {
+                Ok(Value::None)
+            } else {
+                Err(Exc::type_error(
+                    "object.__init__() takes exactly one argument (the instance to initialize)",
+                ))
+            }
+        }),
+        "__setattr__" => func(name, move |ctx, mut args: Args| {
+            args.pos.insert(0, first.clone());
+            crate::builtins::call(ctx, "object.__setattr__", args)
+        }),
+        _ => {
+            return Err(Exc::new(
+                "AttributeError",
+                format!("'super' object has no attribute '{name}'"),
+            ));
+        }
+    })
+}
+
+/// `super().name(...)`.
+pub fn super_call(ctx: &Ctx, of: &str, first: &Value, name: &str, args: Args) -> R {
+    call(ctx, &super_attr(ctx, of, first, name)?, args)
+}
+
+/// `object.__new__(class)`.
+pub(crate) fn new(ctx: &Ctx, class: &Value) -> R {
+    match class {
+        Value::Class(class) if class.root == Root::Object => {
+            Ok(Value::Instance(Instance::new(ctx, class, None)))
+        }
+        other => Err(Exc::not_lowered(format!(
+            "object.__new__ of {}",
+            crate::format::repr(other)
+        ))),
+    }
+}
+
+/// `class(...)`.
+pub(crate) fn construct(ctx: &Ctx, class: &'static Class, args: Args) -> R {
+    let own = Value::Class(class);
+    if class.is_enum() {
+        let mut p = crate::Params::new(class.short(), args);
+        let wanted = p.required("value")?;
+        p.finish()?;
+        for item in items(ctx, class)? {
+            if let Value::Instance(i) = &item
+                && let Some(value) = i.attrs.borrow().get("value")
+                && (value.py_eq(&wanted) || crate::ops::is(&item, &wanted))
+            {
+                return Ok(item.clone());
+            }
+        }
+        let shown = crate::format::repr(&wanted);
+        let message = format!("{shown} is not a valid {}", class.short());
+        return Err(Exc::new("ValueError", message));
+    }
+    let init = find(ctx, class, "__init__", None, false)?;
+    let made = match find(ctx, class, "__new__", None, false)? {
+        Some(make) => {
+            let mut args = args.clone();
+            args.pos.insert(0, own);
+            (make.f)(ctx, args)?
+        }
+        None if init.is_none() && !(args.pos.is_empty() && args.kw.is_empty()) => {
+            let message = format!("{}() takes no arguments", class.short());
+            return Err(Exc::type_error(message));
+        }
+        None => new(ctx, &own)?,
+    };
+    // Whatever `__new__` gives is initialised when it is one of these.
+    if let Value::Instance(i) = &made
+        && i.class.derives_from(class.name)
+        && let Some(init) = find(ctx, i.class, "__init__", None, false)?
+    {
+        let mut args = args;
+        args.pos.insert(0, made.clone());
+        (init.f)(ctx, args)?;
+    }
+    Ok(made)
+}
+
+/// A member of an enumeration. The compiler keeps the one there is.
+pub fn enum_item(ctx: &Ctx, class: &str, name: &str, value: Value) -> R {
+    let class = named_class(ctx, class)?;
+    let number = match (&value, class.root) {
+        (Value::Int(n), Root::IntEnum) => Some(*n),
+        (_, Root::Enum) => None,
+        _ => return Err(Exc::not_lowered(format!("{}.{name}", class.name))),
+    };
+    let item = Instance::new(ctx, class, number);
+    for (attr, value) in [
+        ("name", Value::str(name)),
+        ("_name_", Value::str(name)),
+        ("value", value.clone()),
+        ("_value_", value),
+    ] {
+        item.attrs.borrow_mut().insert(attr.into(), value);
+    }
+    Ok(Value::Instance(item))
+}
+
+fn item(ctx: &Ctx, class: &'static Class, name: &str) -> R {
+    match find(ctx, class, name, None, false)? {
+        Some(member) => (member.f)(ctx, Args::new()),
+        None => Err(Exc::not_lowered(format!("{}.{name}", class.name))),
+    }
+}
+
+/// The members of an enumeration.
+pub(crate) fn items(ctx: &Ctx, class: &'static Class) -> R<Vec<Value>> {
+    if !class.is_enum() {
+        let message = format!("'type' object '{}' is not iterable", class.short());
+        return Err(Exc::type_error(message));
+    }
+    class
+        .items
+        .iter()
+        .map(|name| item(ctx, class, name))
+        .collect()
+}
+
+/// What the special method `name` gives, if the class has it.
+pub(crate) fn special(value: &Value, name: &str, others: &[&Value]) -> R<Option<Value>> {
+    let Value::Instance(instance) = value else {
+        return Ok(None);
+    };
+    let ctx = instance.ctx()?;
+    let Some(member) = find(&ctx, instance.class, name, None, false)? else {
+        return Ok(None);
+    };
+    if member.bind != Bind::Method {
+        return Err(Exc::not_lowered(format!("{name} that is no method")));
+    }
+    let args = others
+        .iter()
+        .fold(Args::new().pos(value.clone()), |args, other| {
+            args.pos((*other).clone())
+        });
+    (member.f)(&ctx, args).map(Some)
+}
+
+/// Whether an object has the special method `name`.
+pub(crate) fn has(value: &Value, name: &str) -> R<bool> {
+    match value {
+        Value::Instance(i) => find(&i.ctx()?, i.class, name, None, false).map(|m| m.is_some()),
+        _ => Ok(false),
+    }
+}
+
+/// As [`special`], with `NotImplemented` as no answer.
+fn answer(value: &Value, name: &str, other: &Value) -> R<Option<Value>> {
+    let given = special(value, name, &[other])?;
+    Ok(given.filter(|v| !matches!(v, Value::Builtin("NotImplemented"))))
+}
+
+/// Whether the class of `b` derives from that of `a` and is another one.
+fn is_heir(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Instance(a), Value::Instance(b)) => {
+            a.class.name != b.class.name && b.class.derives_from(a.class.name)
+        }
+        _ => false,
+    }
+}
+
+/// Whether `b` has another method `name` than `a`.
+fn has_its_own(a: &Value, b: &Value, name: &str) -> R<bool> {
+    let method = |value: &Value| match value {
+        Value::Instance(i) => find(&i.ctx()?, i.class, name, None, false),
+        _ => Ok(None),
+    };
+    Ok(match (method(a)?, method(b)?) {
+        (Some(a), Some(b)) => !std::ptr::eq(a, b),
+        (_, b) => b.is_some(),
+    })
+}
+
+/// `a op b` by the special methods of the two, where one is an object of the
+/// program. For arithmetic, objects of one class have had their say with the
+/// first method, and that of an heir comes first only when it is its own. A
+/// comparison knows neither rule.
+pub(crate) fn operate(a: &Value, b: &Value, name: &str, reflected: &str) -> R<Option<Value>> {
+    if !matches!(a, Value::Instance(_)) && !matches!(b, Value::Instance(_)) {
+        return Ok(None);
+    }
+    let compares = matches!(name, "__lt__" | "__le__" | "__gt__" | "__ge__");
+    let same =
+        matches!((a, b), (Value::Instance(a), Value::Instance(b)) if a.class.name == b.class.name);
+    let first = is_heir(a, b) && (compares || has_its_own(a, b, reflected)?);
+    if first && let Some(value) = answer(b, reflected, a)? {
+        return Ok(Some(value));
+    }
+    if let Some(value) = answer(a, name, b)? {
+        return Ok(Some(value));
+    }
+    if first || same && !compares {
+        return Ok(None);
+    }
+    answer(b, reflected, a)
+}
+
+/// `a == b`, where one is an object of the program.
+pub(crate) fn equal(a: &Value, b: &Value) -> bool {
+    let decide = || -> R<bool> {
+        let heir = is_heir(a, b);
+        let (first, second) = if heir { (b, a) } else { (a, b) };
+        for (this, other) in [(first, second), (second, first)] {
+            match answer(this, "__eq__", other)? {
+                Some(Value::Bool(equal)) => return Ok(equal),
+                Some(_) => return Err(Exc::not_lowered("an __eq__ that gives no bool")),
+                None => {}
+            }
+        }
+        // Numbers, or the same object.
+        let number = |v: &Value| match v {
+            Value::Instance(i) => i.number.map(Value::Int),
+            v => Some(v.clone()),
+        };
+        Ok(crate::ops::is(a, b)
+            || matches!((number(a), number(b)), (Some(a), Some(b)) if a.py_eq(&b)))
+    };
+    kept(decide(), false)
+}
+
+/// The hash of an object that says what it is; `None` for one that is hashed by
+/// what object it is.
+pub(crate) fn hash(value: &Value) -> Option<i64> {
+    let given = special(value, "__hash__", &[]).and_then(|given| match given {
+        None => Ok(None),
+        Some(Value::Int(n)) => Ok(Some(n)),
+        Some(Value::Bool(b)) => Ok(Some(b.into())),
+        Some(_) => Err(Exc::type_error("__hash__ method should return an integer")),
+    });
+    kept(given, None)
+}
+
+/// Whether an object can be hashed: not when its class says how two are equal
+/// and not how one is hashed.
+pub(crate) fn check_hashable(value: &Value) -> R<()> {
+    let Value::Instance(i) = value else {
+        return Ok(());
+    };
+    let ctx = i.ctx()?;
+    let place = |name| -> R<Option<usize>> {
+        for (at, of) in i.class.mro.iter().enumerate() {
+            let of = named_class(&ctx, of)?;
+            if of.members.iter().any(|m| m.name == name) || of.missing.contains(&name) {
+                return Ok(Some(at));
+            }
+        }
+        Ok(None)
+    };
+    match (place("__hash__")?, place("__eq__")?) {
+        (None, Some(_)) => {}
+        (Some(hash), Some(eq)) if eq < hash => {}
+        (Some(_), _) => return special(value, "__hash__", &[]).map(|_| ()),
+        (None, None) => return Ok(()),
+    }
+    let message = format!("unhashable type: '{}'", i.class.short());
+    Err(Exc::type_error(message))
+}
+
+/// `len(value)`; `None` for an object without one.
+pub(crate) fn len(value: &Value) -> R<Option<i64>> {
+    let length = match special(value, "__len__", &[])? {
+        None => return Ok(None),
+        Some(Value::Int(n)) => n,
+        Some(Value::Bool(b)) => b.into(),
+        Some(other) => {
+            return Err(Exc::type_error(format!(
+                "'{}' object cannot be interpreted as an integer",
+                other.type_name()
+            )));
+        }
+    };
+    if length < 0 {
+        return Err(Exc::new("ValueError", "__len__() should return >= 0"));
+    }
+    Ok(Some(length))
+}
+
+pub(crate) fn truthy(value: &Value) -> bool {
+    let decide = || -> R<bool> {
+        match special(value, "__bool__", &[])? {
+            None => {}
+            Some(Value::Bool(answer)) => return Ok(answer),
+            Some(other) => {
+                return Err(Exc::type_error(format!(
+                    "__bool__ should return bool, returned {}",
+                    other.type_name()
+                )));
+            }
+        }
+        if let Some(length) = len(value)? {
+            return Ok(length != 0);
+        }
+        Ok(!matches!(value, Value::Instance(i) if i.number == Some(0)))
+    };
+    kept(decide(), true)
+}
+
+/// `str(value)` with `name` as `__str__`, or `repr(value)`.
+pub(crate) fn text(value: &Value, name: &str) -> String {
+    let decide = || -> R<String> {
+        for name in [name, "__repr__"] {
+            if let Some(Value::Str(text)) = special(value, name, &[])? {
+                return Ok(text.to_string());
+            }
+        }
+        let Value::Instance(i) = value else {
+            return Ok(String::new());
+        };
+        let attrs = i.attrs.borrow();
+        let shown = |attr| attrs.get(attr).map(crate::format::repr).unwrap_or_default();
+        let item = attrs.get("name").map(crate::format::str);
+        match (i.class.root, item) {
+            (Root::IntEnum, Some(_)) if name == "__str__" => Ok(shown("value")),
+            (Root::Enum, Some(item)) if name == "__str__" => {
+                Ok(format!("{}.{item}", i.class.short()))
+            }
+            (Root::Enum | Root::IntEnum, Some(item)) => {
+                Ok(format!("<{}.{item}: {}>", i.class.short(), shown("value")))
+            }
+            // It would say where in memory the object is.
+            _ => Err(Exc::not_lowered(format!("the text of a {}", i.class.name))),
+        }
+    };
+    kept(decide(), String::new())
+}
+
+pub(crate) fn iter(value: &Value) -> R<Option<crate::Iter>> {
+    match value {
+        Value::Instance(_) => match special(value, "__iter__", &[])? {
+            // One that advances itself, or any other iterator.
+            Some(items @ Value::Instance(_)) => {
+                if !has(&items, "__next__")? {
+                    return Err(Exc::type_error(format!(
+                        "iter() returned non-iterator of type '{}'",
+                        items.type_name()
+                    )));
+                }
+                Ok(Some(crate::Iter::Object(items)))
+            }
+            Some(items) => crate::iter(&items).map(Some),
+            None => Ok(None),
+        },
+        _ => Ok(None),
+    }
+}

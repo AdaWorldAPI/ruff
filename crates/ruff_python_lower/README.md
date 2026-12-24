@@ -18,6 +18,12 @@ One TOML file, and nothing else, names the application:
   searched for what else has a say in a compiled model: a method or a field that
   is defined again, and a method that the framework calls by itself
   (`api.constrains`, `api.depends`, `api.ondelete`, `api.onchange`).
+  `classes` are the classes that are no models, by qualified name or by module.
+  A module with `beside = true` is read next to the config file, as one of
+  Python's own library.
+- `[decorators]`: which of Python's own decorators one of the application works
+  as in a class: `property`, `cached_property`, `class_property` or
+  `transparent`.
 - `[aliases]`: what a name that leaves the slice means, as a primitive of
   `ruff_python_polyfill` or as the slice module that defines it.
 - `[boundary]`: `calls` are the methods the host answers, also where the slice
@@ -41,8 +47,9 @@ The checkout must be at `source_revision`.
 
 ## Output
 
-- `lib.rs`: one function per definition, with its source lines, and two tables:
-  `METHODS` by model and name, `FUNCTIONS` by qualified name.
+- `lib.rs`: one function per definition, with its source lines, and three
+  tables: `METHODS` by model and name, `FUNCTIONS` by qualified name and
+  `CLASSES`.
 - `<ns>.rows.tsv`, `<ns>.files.tsv`, `<ns>.residuals.tsv`: the calls as a store
   that `lance-graph-codegraph` opens. A call is `CALLS_RESOLVED` when the source
   names the callee, `MAY_DISPATCH` when the receiver's model is only known at run
@@ -53,7 +60,9 @@ The checkout must be at `source_revision`.
   where the source defines it. `INSTEAD` is what the slice has itself, with the
   declared reason: that is left to melt. Otherwise the kind is the layer of the
   intake that defines it, which says what shape the answer must have, or
-  `NOT_FOUND`, which says that the intake must grow.
+  `NOT_FOUND`, which says that the intake must grow. `BY_HAND` is what the
+  source defines and an alias gives to the runtime, which has a copy written by
+  hand: that is left to melt too.
 - `<ns>.boundary.spo.ndjson`: the same as facts of `ruff_spo_triplet`, for the
   graph that holds the harvest: `crosses_to` for each function that asks, and
   `answered_by` for the layer that answers.
@@ -65,6 +74,14 @@ The checkout must be at `source_revision`.
 - `<ns>.report.json`: what was lowered, the primitives used, and the slag.
 
 The exit status is 1 when a reached function was not lowered.
+
+## Classes
+
+A class of `classes` stands in `CLASSES` with its method resolution order and how
+each member is bound. It is compiled as far as the program names its members,
+with all its special methods; any other name raises `NotLoweredError`. What a
+module does with its functions when it is imported (`@register(...)`) happens in
+source order before one of its constants is read.
 
 ## Inheritance
 

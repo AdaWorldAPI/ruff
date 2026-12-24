@@ -8,6 +8,8 @@ harvest = "."
 modules = [{ name = "semantics", path = "semantics.py" }]
 # The test adds a root for every case.
 roots = []
+classes = ["semantics"]
 
 [generators.eager]
 "semantics.flattened" = "reads only its argument, which list() does not change"
+"semantics.Shape.__iter__" = "reads what nothing changes"
