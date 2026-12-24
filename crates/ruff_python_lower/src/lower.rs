@@ -1038,7 +1038,9 @@ impl<'l, 'a> Body<'l, 'a> {
             if yields || context_manager {
                 return self.syntax(&body[0], "kept results of a generator");
             }
-            let function = self.path[0].clone();
+            // One that another overrides has the same name and is another one.
+            let module = &self.l.slice.modules[self.module].name;
+            let function = format!("{module}#{}", body[0].range().start().to_u32());
             let first = self.first.clone().unwrap_or_default();
             // Another model that inherits the method has its own results.
             let Ok(model) = parse_expression(&format!("{first}._name")) else {

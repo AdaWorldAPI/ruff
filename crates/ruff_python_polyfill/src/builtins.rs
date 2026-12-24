@@ -1115,18 +1115,18 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
         {
             crate::recordset::attr(ctx, r, name)
         }
-        Value::Records(r) if let Some(value) = ctx.host.model_attr(&r.model, name) => Ok(value),
-        Value::Records(r) if ctx.host.field_type(&r.model, name).is_some() => {
-            crate::recordset::field(ctx, r, name)
-        }
         Value::Records(r) if let Some(method) = ctx.method(&r.model, name) => {
             let (of, name) = (value.clone(), method.name);
             Ok(crate::func(name, move |ctx, args| {
                 ops::call_method(ctx, &of, name, args)
             }))
         }
+        Value::Records(r) if let Some(value) = ctx.host.model_attr(&r.model, name) => Ok(value),
         Value::Records(r) if let Some(getter) = ctx.getter(&r.model, name) => {
             (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))))
+        }
+        Value::Records(r) if ctx.host.field_type(&r.model, name).is_some() => {
+            crate::recordset::field(ctx, r, name)
         }
         Value::Records(_) => Err(ops::no_attribute(value, name)),
         Value::Dict(_) | Value::FrozenDict(_)

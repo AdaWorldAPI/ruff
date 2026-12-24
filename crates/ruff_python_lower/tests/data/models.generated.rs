@@ -56,7 +56,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.area")
 }
 
-/// `shape.area`, ext.py:7-8
+/// `shape.area`, ext.py:8-9
 pub fn shape__area(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -86,13 +86,13 @@ Ok(rt::Value::None)
 }
 
 /// `shape.measured`, base.py:17-21
-pub fn shape__measured(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+pub fn shape__measured__0(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("measured", args);
 let mut l_self = p.required("self")?;
 let mut l_by = p.optional("by")?.unwrap_or(rt::Value::Int(1));
 p.finish()?;
-let kept = ("shape.measured", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "ids")?))?, rt::call::load(&l_by, "by")?]));
+let kept = ("base#430", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "ids")?))?, rt::call::load(&l_by, "by")?]));
 if let Some(made) = ctx.kept(&kept) { return Ok(made); }
 let made = (|| -> rt::R {
 if { let c1 = rt::call::load(&l_by, "by")?; let c2 = rt::Value::None; rt::ops::is(&c1, &c2) } {
@@ -101,6 +101,26 @@ return Ok(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "missing")?);
 return Ok(rt::ops::binary(rt::ops::Op::Mul, &rt::builtins::call(ctx, "sum", rt::Args::new().pos({ let mut x4: Vec<rt::Value> = Vec::new(); let mut it5 = rt::builtins::iterate(ctx, &rt::call::load(&l_self, "self")?)?; let mut l_shape = rt::Value::Unbound;
 while let Some(v6) = it5.next()? { l_shape = v6;
 x4.push(rt::ops::attr(ctx, &rt::call::load(&l_shape, "shape")?, "width")?); } rt::Value::list(x4) }))?, &rt::call::load(&l_by, "by")?)?);
+Ok(rt::Value::None)
+})()?;
+ctx.keep(kept, &made);
+Ok(made)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "shape.measured")
+}
+
+/// `shape.measured`, ext.py:11-13
+pub fn shape__measured(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("measured", args);
+let mut l_self = p.required("self")?;
+let mut l_by = p.optional("by")?.unwrap_or(rt::Value::Int(1));
+p.finish()?;
+let kept = ("ext#244", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "ids")?))?, rt::call::load(&l_by, "by")?]));
+if let Some(made) = ctx.kept(&kept) { return Ok(made); }
+let made = (|| -> rt::R {
+return Ok(rt::Value::list(vec![self::shape__measured__0(ctx, rt::Args::new().pos(rt::call::load(&l_self, "self")?).pos(rt::call::load(&l_by, "by")?))?, rt::call::load(&l_by, "by")?]));
 Ok(rt::Value::None)
 })()?;
 ctx.keep(kept, &made);

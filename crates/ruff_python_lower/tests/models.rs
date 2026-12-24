@@ -102,12 +102,17 @@ class Circle(models.Model):
 
 const EXTENSION: &str = r"
 from odoo import models
+from app.tools import remembered
 
 class Shape(models.Model):
     _inherit = 'shape'
 
     def area(self):
         return super().area() + 1
+
+    @remembered('tuple(self.ids)', 'by')
+    def measured(self, by=1):
+        return [super().measured(by), by]
 ";
 
 fn config(roots: &[&str], extra: &str) -> Config {
@@ -184,28 +189,32 @@ fn the_generated_methods_run() {
     let two = records("shape", vec![1, 2]);
     let widths = rt::ops::call_method(&ctx, &two, "widths", rt::Args::new()).unwrap();
     assert_eq!(rt::format::repr(&widths), "[5, 7, 4, 6]");
-    // What is kept is the same for the same key until it is forgotten.
+    // What is kept is the same for the same key until it is forgotten, and what
+    // the overridden method gives is another thing.
     let measured = |ids: Vec<i64>, by| {
         let args = rt::Args::new().kw("by", by);
         rt::ops::call_method(&ctx, &records("shape", ids), "measured", args)
             .map(|v| rt::format::repr(&v))
     };
     let one = rt::Value::Int(1);
-    assert_eq!(measured(vec![1, 2], one.clone()), Ok("8".into()));
+    assert_eq!(measured(vec![1, 2], one.clone()), Ok("[8, 1]".into()));
     let first = records("shape", vec![1]);
     rt::ops::setitem(&ctx, &first, rt::Value::str("width"), rt::Value::Int(4)).unwrap();
-    assert_eq!(measured(vec![1, 2], one.clone()), Ok("8".into()));
-    assert_eq!(measured(vec![1, 2], rt::Value::Int(2)), Ok("18".into()));
-    assert_eq!(measured(vec![1], one.clone()), Ok("4".into()));
+    assert_eq!(measured(vec![1, 2], one.clone()), Ok("[8, 1]".into()));
+    assert_eq!(
+        measured(vec![1, 2], rt::Value::Int(2)),
+        Ok("[18, 2]".into())
+    );
+    assert_eq!(measured(vec![1], one.clone()), Ok("[4, 1]".into()));
     // An error is not kept, and what cannot be a key is no error of its own.
     assert_eq!(
         &*measured(vec![1], rt::Value::None).unwrap_err().kind,
         "AttributeError"
     );
     let listed = rt::Value::list(vec![one.clone()]);
-    assert_eq!(measured(vec![1], listed), Ok("[1, 1, 1, 1]".into()));
+    assert_eq!(measured(vec![1], listed), Ok("[[1, 1, 1, 1], [1]]".into()));
     ctx.forget();
-    assert_eq!(measured(vec![1, 2], one), Ok("9".into()));
+    assert_eq!(measured(vec![1, 2], one), Ok("[9, 1]".into()));
     rt::ops::setitem(&ctx, &first, rt::Value::str("width"), rt::Value::Int(3)).unwrap();
     let circles = total(records("circle", vec![1])).unwrap();
     assert!(circles.py_eq(&rt::Value::Int(4)), "{circles:?}");
