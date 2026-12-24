@@ -1099,7 +1099,7 @@ fn a_method_that_another_part_redefines_is_found_with_its_part() {
             "base.py" => BASE,
             "ext.py" => EXTENSION,
             "parts/time/models/a.py" => {
-                "class A:\n    _inherit = 'shape'\n    @api.depends('width')\n    def area(self):\n        pass\n    def own(self):\n        pass\n    @api.constrains('radius')\n    def _check(self):\n        pass\n    radius = fields.Float()\n"
+                "class A:\n    _inherit = 'shape'\n    @api.depends('width')\n    def area(self):\n        pass\n    def own(self):\n        pass\n    @api.constrains('radius')\n    def _check(self):\n        pass\n    radius = fields.Float()\n    ratio = fields.Float(compute='_ratio', store=True)\n    shown = fields.Float(compute='_ratio')\n    copied = fields.Float(related='x.y', store=False)\n"
             }
             "parts/tax/models/b.py" => {
                 "if B:\n    class B:\n        _inherit = ['circle', 'shape']\n        try:\n            def total(self):\n                def area(self):\n                    pass\n        finally:\n            pass\n"
@@ -1132,13 +1132,15 @@ fn a_method_that_another_part_redefines_is_found_with_its_part() {
         .map(|t| format!("{} {} {}", t.s, t.p, t.o))
         .collect();
     // `own` was not compiled and nothing calls it, `circle` has no compiled
-    // `total`, and the slice has no field `radius`.
+    // `total`, and the slice has no field `radius`. `shown` and `copied` have no
+    // column.
     assert_eq!(
         facts,
         [
             "demo:shape has_callback constrains:demo:time/shape._check",
             "demo:time/shape.area virtually_overrides demo:shape.area",
             "demo:shape has_callback depends:demo:time/shape.area",
+            "demo:shape has_field demo:time/shape.ratio",
             "demo:tax/shape.total virtually_overrides demo:shape.total",
         ]
     );

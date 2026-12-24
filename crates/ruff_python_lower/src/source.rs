@@ -136,6 +136,7 @@ impl Module {
                 None => inherited(&class.body).into_iter().flatten().collect(),
             };
             for stmt in reached(&class.body) {
+                let mut follows = false;
                 let (name, is_field, hooks) = match stmt {
                     Stmt::FunctionDef(f) => {
                         let hooks = f.decorator_list.iter().filter_map(hook).collect();
@@ -143,6 +144,7 @@ impl Module {
                     }
                     Stmt::Assign(a) => match (a.targets.as_slice(), &*a.value) {
                         ([Expr::Name(n)], Expr::Call(c)) if self.is_field(&c.func) => {
+                            follows = is_kept_by_a_rule(c);
                             (n.id.to_string(), true, Vec::new())
                         }
                         _ => continue,
@@ -153,6 +155,7 @@ impl Module {
                     model: model.clone(),
                     name: name.clone(),
                     is_field,
+                    follows,
                     hooks: hooks.clone(),
                     place: self.loc(stmt),
                 }));
@@ -356,11 +359,24 @@ pub struct Member {
     pub model: String,
     pub name: String,
     pub is_field: bool,
+    /// A field with a column that a method or another field decides.
+    pub follows: bool,
     /// When the framework calls the method by itself: the names of its `api`
     /// decorators that say so.
     pub hooks: Vec<&'static str>,
     /// `path:line`.
     pub place: String,
+}
+
+/// `fields.Something(compute=..., store=True)`, or `related=`.
+fn is_kept_by_a_rule(call: &ruff_python_ast::ExprCall) -> bool {
+    let given = |name: &str| {
+        let value = call.arguments.find_keyword(name).map(|k| &k.value);
+        value.is_some_and(|v| {
+            !v.is_none_literal_expr() && v.as_boolean_literal_expr().is_none_or(|b| b.value)
+        })
+    };
+    given("store") && (given("compute") || given("related"))
 }
 
 /// `@api.constrains(...)` and the like: the framework calls such a method
