@@ -869,6 +869,11 @@ class M(Model):
         return self.call(1 / 0)
     def l(self):
         return self.bound()
+    def n(self):
+        return ','.join(x for x in ['a', 'b'])
+    @property
+    def join(self):
+        return 1
     @property
     def call(self):
         return lambda *given: 7
@@ -904,9 +909,20 @@ class M(Model):
         "{code}"
     );
     // What it is called with comes after it.
-    let read_first =
-        "rt::call::call(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_self, \"self\")?, \"call\")?, ";
+    let read_first = "\"call\")? { Some(f) => rt::call::call(ctx, &f, ";
     assert!(code.contains(read_first), "{code}");
+    // A text has no property.
+    let (code, failed) = compiled("m.n");
+    assert_eq!((code.contains("m__join_get"), failed), (false, 0), "{code}");
+    // One that is cut off is a method of the host.
+    let own = config(
+        &["m.k"],
+        "[boundary]\ncalls = ['m.call']\ninstead = { 'm.call' = 'x' }",
+    );
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let own = emit::lib_rs(&own, &compile(&own, &read).unwrap());
+    assert!(!own.contains("m__call_get"), "{own}");
+    assert!(own.contains("None => rt::ops::call_method(ctx, "), "{own}");
     // One that belongs to the class would have to be bound.
     assert_eq!(compiled("m.l").1, 1);
     let cut = config(

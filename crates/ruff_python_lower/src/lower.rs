@@ -667,7 +667,7 @@ impl<'l, 'a> Body<'l, 'a> {
         self.frames.pop();
         let key = format!("{}#{}.{}", self.path[0], id.module, range.start().to_u32());
         Ok(format!(
-            "pub fn {name}(ctx: &rt::Ctx, _: rt::Args) -> rt::R {{\nctx.global({key:?}, |ctx| {{\n{code}Ok({value})\n}})\n}}\n"
+            "pub fn {name}(ctx: &rt::Ctx, _: rt::Args) -> rt::R {{\nctx.global({key:?}, |ctx| {{\n{code}rt::ops::class_value({value})\n}})\n}}\n"
         ))
     }
 
@@ -2214,16 +2214,20 @@ impl<'l, 'a> Body<'l, 'a> {
             };
             let getter = format!("{name}{GETTER}");
             // A property may be a function. It is read before the arguments.
-            let is_property = self.l.slice.models_with(&getter).next().is_some()
+            let is_property = !a.value.is_literal_expr()
+                && !a.value.is_f_string_expr()
+                && self.l.slice.models_with(&getter).next().is_some()
                 && self.reach(&a.value, &getter, c.range());
-            if is_property && !answers && self.l.slice.models_with(name).next().is_none() {
+            let is_reached = self.reach(&a.value, name, c.range()) | is_property;
+            if is_property && !answers {
                 let args = self.args(&c.arguments, false)?;
+                let (of, name) = (self.temp("o"), string(name));
                 return Ok(format!(
-                    "rt::call::call(ctx, &rt::ops::attr(ctx, &{receiver}, {})?, {args})?",
-                    string(name)
+                    "{{ let {of} = {receiver}; match rt::ops::property(ctx, &{of}, {name})? {{ \
+                     Some(f) => rt::call::call(ctx, &f, {args})?, \
+                     None => rt::ops::call_method(ctx, &{of}, {name}, {args})? }} }}"
                 ));
             }
-            let is_reached = self.reach(&a.value, name, c.range()) | is_property;
             if !is_reached && (answers || !known) {
                 self.call_edge(
                     Edge::Host,
