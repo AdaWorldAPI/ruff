@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use crate::class::{self, Class};
@@ -58,8 +59,9 @@ pub struct Ctx {
     pub(crate) results: Rc<Results>,
 }
 
-/// Results by the function that gave them and the key they are kept by.
-pub(crate) type Results = RefCell<HashMap<(&'static str, Key), Value>>;
+/// Results by the function that gave them and the hash of the key they are kept
+/// by, with the key itself.
+pub(crate) type Results = RefCell<HashMap<(&'static str, u64), Vec<(Key, Value)>>>;
 
 impl Ctx {
     pub fn new(host: Rc<dyn Host>, methods: &'static [Method], python_minor: u8) -> Self {
@@ -90,20 +92,39 @@ impl Ctx {
         Ok(value)
     }
 
-    /// What a function gave for this key before.
-    pub fn kept(&self, (function, key): &(&'static str, Value)) -> Option<Value> {
-        // One that cannot be a key is no reason not to call the function.
-        let key = Key::new(key.clone()).ok()?;
-        self.results.borrow().get(&(*function, key)).cloned()
+    /// What a function gave for this key before, or else what `make` gives now.
+    pub fn remember(&self, (function, key): (&'static str, Value), make: impl FnOnce() -> R) -> R {
+        let key = match Key::new(key) {
+            Ok(key) => key,
+            // One that cannot be a key is no reason not to call the function.
+            Err(e) if &*e.kind == "TypeError" => return make(),
+            Err(e) => return Err(e),
+        };
+        let mut hasher = DefaultHasher::new();
+        key.hash(&mut hasher);
+        pending()?;
+        let place = (function, hasher.finish());
+        // Comparing may run a method of the key, which may come here too.
+        let known = self.results.borrow().get(&place).cloned();
+        for (other, value) in known.into_iter().flatten() {
+            if settled(Ok(other == key))? {
+                return Ok(value);
+            }
+        }
+        let made = make()?;
+        let mut results = self.results.borrow_mut();
+        let alike = results.entry(place).or_default();
+        alike.push((key, made.clone()));
+        Ok(made)
     }
 
-    pub fn keep(&self, (function, key): (&'static str, Value), made: &Value) {
-        if let Ok(key) = Key::new(key) {
-            self.results
-                .borrow_mut()
-                .insert((function, key), made.clone());
-        }
+    /// For code compiled before there was [`Ctx::remember`].
+    pub fn kept(&self, _: &(&'static str, Value)) -> Option<Value> {
+        None
     }
+
+    /// For code compiled before there was [`Ctx::remember`].
+    pub fn keep(&self, _: (&'static str, Value), _: &Value) {}
 
     /// Forget all of it, as a host does when what it was made from changes.
     pub fn forget(&self) {
