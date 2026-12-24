@@ -182,7 +182,10 @@ pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
     if let Some(getter) = ctx.getter(&r.model, name) {
         return (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))));
     }
-    field(ctx, r, name)
+    match ctx.host.model_attr(&r.model, name) {
+        Some(value) => Ok(value),
+        None => field(ctx, r, name),
+    }
 }
 
 /// The values of a dotted path, as `mapped` reads it.
@@ -421,8 +424,47 @@ pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -
 mod tests {
     use std::rc::Rc;
 
-    use super::contains;
-    use crate::{Ctx, Env, MemoryHost, Value};
+    use super::{attr, contains};
+    use crate::{Ctx, Env, Exc, FieldType, Host, MemoryHost, R, Records, Value};
+
+    /// A host that knows by which field a model is called.
+    struct Named;
+
+    impl Host for Named {
+        fn field_type(&self, _: &str, _: &str) -> Option<FieldType> {
+            None
+        }
+
+        fn field(&self, _: &Ctx, _: &Records, name: &str) -> R {
+            Err(Exc::not_lowered(name))
+        }
+
+        fn model_attr(&self, model: &str, name: &str) -> Option<Value> {
+            (model == "m" && name == "_rec_name").then(|| Value::str("title"))
+        }
+    }
+
+    #[test]
+    fn a_model_has_attributes_from_the_host() {
+        let method = crate::Method {
+            model: "own",
+            name: "_rec_name@get",
+            f: |_, _| Ok(Value::str("own")),
+        };
+        let ctx = Ctx::new(Rc::new(Named), Box::leak(Box::new([method])), 12);
+        let read = |model| {
+            // Of a model without a record as well.
+            let Value::Records(none) = Value::records(model, vec![], Rc::new(Env::default()))
+            else {
+                panic!("no records");
+            };
+            attr(&ctx, &none, "_rec_name").map(|name| crate::format::str(&name))
+        };
+        assert_eq!(read("m"), Ok("title".into()));
+        // What its class has comes first.
+        assert_eq!(read("own"), Ok("own".into()));
+        assert_eq!(&*read("n").unwrap_err().kind, "AttributeError");
+    }
 
     #[test]
     fn only_one_record_can_be_in_a_recordset() {
