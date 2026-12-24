@@ -397,6 +397,16 @@ fn int_float(x: i64, y: f64) -> Option<Ordering> {
     }
 }
 
+/// How two sets compare, by whether each holds all of the other.
+fn inclusion(sub: bool, sup: bool) -> Option<Ordering> {
+    match (sub, sup) {
+        (true, true) => Some(Ordering::Equal),
+        (true, false) => Some(Ordering::Less),
+        (false, true) => Some(Ordering::Greater),
+        (false, false) => None,
+    }
+}
+
 /// The order of two values, for `<` and its kin. `None` when neither is less
 /// and they are not equal (a NaN).
 pub fn compare(a: &Value, b: &Value) -> R<Option<Ordering>> {
@@ -426,16 +436,17 @@ pub fn compare(a: &Value, b: &Value) -> R<Option<Ordering>> {
         (Value::Set(_) | Value::FrozenSet(_), Value::Set(_) | Value::FrozenSet(_)) => Ok(a
             .with_set(|x| {
                 b.with_set(|y| {
-                    let sub = x.map.keys().all(|k| y.map.contains_key(k));
-                    let sup = y.map.keys().all(|k| x.map.contains_key(k));
-                    match (sub, sup) {
-                        (true, true) => Some(Ordering::Equal),
-                        (true, false) => Some(Ordering::Less),
-                        (false, true) => Some(Ordering::Greater),
-                        (false, false) => None,
-                    }
+                    inclusion(
+                        x.map.keys().all(|k| y.map.contains_key(k)),
+                        y.map.keys().all(|k| x.map.contains_key(k)),
+                    )
                 })
             })),
+        // Recordsets of a model compare as sets.
+        (Value::Records(x), Value::Records(y)) if x.model == y.model => Ok(inclusion(
+            x.ids.iter().all(|id| y.ids.contains(id)),
+            y.ids.iter().all(|id| x.ids.contains(id)),
+        )),
         _ => Err(Exc::type_error(format!(
             "'<' not supported between instances of '{}' and '{}'",
             a.type_name(),
