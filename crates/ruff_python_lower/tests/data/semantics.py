@@ -411,6 +411,11 @@ def case_not_lowered_is_a_raise_with_a_cause():
     raise ValueError('x') from KeyError('y')
 
 
+def case_not_lowered_is_a_nan_in_a_sequence():
+    nan = float('nan')
+    return sorted([1, 0], key=lambda at: (nan, at))
+
+
 def case_not_lowered_is_sorting_many_nan():
     return sorted([1.0, float('nan'), 0.5] * 22)
 
@@ -478,7 +483,8 @@ def case_filter_takes_no_names():
 def case_sorting_without_an_order():
     found = [sorted([1.0, float('nan'), 0.5])]
     for size in (2, 3, 5, 8, 13, 21, 40, 63):
-        sets = [{int(n) % 7 for n in numbers(1 + at % 3, seed=at * size)} for at in range(size)]
+        sets = [{at * (n + 2) % 5 for n in range(1 + at * 7 % 4)} for at in range(size)]
+        found.append([sum(a < b for b in sets) for a in sets])
         keys = [(at % 4, value, at % 5) for at, value in enumerate(sets)]
         for reverse in (False, True):
             order = sorted(range(size), key=lambda at: sets[at], reverse=reverse)

@@ -422,6 +422,14 @@ pub fn compare(a: &Value, b: &Value) -> R<Option<Ordering>> {
     let sequence = |x: &[Value], y: &[Value]| {
         for (p, q) in x.iter().zip(y) {
             if !p.py_eq(q) {
+                // In a sequence, a NaN is equal to itself but to no other, and
+                // a value here does not know which one it is.
+                if let (Value::Float(p), Value::Float(q)) = (p, q)
+                    && p.is_nan()
+                    && q.is_nan()
+                {
+                    return Err(Exc::not_lowered("comparing sequences that both have a NaN"));
+                }
                 return compare(p, q);
             }
         }
