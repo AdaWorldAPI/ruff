@@ -24,7 +24,8 @@ One TOML file, and nothing else, names the application:
 - `[slice.base]`: the `class` that every model derives from, by qualified name,
   and the `model` that stands for it. Its methods are compiled for every model of
   the slice, and for the others in `METHODS` under the name `""`, except for those
-  that the boundary answers or that records have from the runtime.
+  that the boundary answers or that records have from the runtime. Its class
+  attributes are only those of models whose own class is in the slice.
 - `[decorators]`: which of Python's own decorators one of the application works
   as in a class: `property`, `cached_property`, `class_property` or
   `transparent`. A method of a model may have one that is `transparent`.

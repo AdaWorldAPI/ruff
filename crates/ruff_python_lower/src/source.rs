@@ -166,7 +166,8 @@ impl Module {
         out
     }
 
-    /// `fields.Something`, by whatever name the module has it.
+    /// `fields.Something`, by whatever name the module has it, or something of a
+    /// part of that, as `fields_textual`.
     fn is_field(&self, func: &Expr) -> bool {
         let mut names = Vec::new();
         let mut at = func;
@@ -179,7 +180,8 @@ impl Module {
         let qualified = self.imports.get(local).map_or(local, String::as_str);
         names.extend(qualified.rsplit('.'));
         let is_class = names[0].starts_with(char::is_uppercase);
-        is_class && names.get(1) == Some(&"fields")
+        let fields = |module: &&str| *module == "fields" || module.starts_with("fields_");
+        is_class && names.get(1).is_some_and(fields)
     }
 
     /// The qualified name that a dotted expression spells at module level.

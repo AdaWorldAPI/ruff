@@ -1274,7 +1274,9 @@ fn a_root_outside_the_slice_is_an_error() {
 /// and the runtime have, which is in the ledger.
 #[test]
 fn every_model_derives_from_the_base() {
-    const ORM: &str = "class BaseModel:
+    const ORM: &str = "from .fields_textual import Char
+class BaseModel:
+    label = Char()
     _order = 'id'
     _auto = False
     def _by(self):
@@ -1314,7 +1316,7 @@ class Shape(Model):
     def write(self, vals):
         return super().write(vals)
     def total(self):
-        return [self._by(), self._names(), self._own(), self.env['other']._names(), self.mapped('name')]
+        return [self._by(), self.label, self._names(), self._own(), self.env['other']._names(), self.mapped('name')]
 ";
     let read = |p: &str| Ok(if p == "orm.py" { ORM } else { source }.to_owned());
     let config = |class: &str| -> Config {
@@ -1359,6 +1361,8 @@ class Shape(Model):
         assert_eq!(row(model, "_order@get", "base___order_get"), has, "{model}");
     }
     assert!(!code.contains("_auto@get"), "{code}");
+    // A field is the host's.
+    assert!(!code.contains("label@get"), "{code}");
     // The host has what is below the slice.
     assert!(code.contains("call_super(") && !code.contains("base__write"));
     assert!(!code.contains("base__mapped") && !code.contains("base____len__"));
@@ -1370,8 +1374,8 @@ class Shape(Model):
     assert_eq!(
         rows,
         [
-            "orm.BaseModel.mapped\tBY_HAND\t-\torm.py:10\trecords",
-            "orm.BaseModel.__len__\tBY_HAND\t-\torm.py:12\trecords",
+            "orm.BaseModel.mapped\tBY_HAND\t-\torm.py:12\trecords",
+            "orm.BaseModel.__len__\tBY_HAND\t-\torm.py:14\trecords",
         ]
     );
 }
