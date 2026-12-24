@@ -101,7 +101,10 @@ fn config(roots: &[&str], extra: &str) -> Config {
 /// What `models.generated.rs` is compiled from.
 fn running() -> Config {
     let roots = &["shape.total", "shape.area", "shape.unlink", "shape.create"];
-    config(roots, "[boundary]\ncalls = ['unlink']\n")
+    config(
+        roots,
+        "[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n",
+    )
 }
 
 /// The generated Rust, the rows of the store and the slag, as text.
@@ -320,7 +323,10 @@ class Shape(Model):
         return super().unlink()
 ";
     let slag = |inherit: &str| {
-        let config = config(&["shape.unlink"], "[boundary]\ncalls = ['unlink']\n");
+        let config = config(
+            &["shape.unlink"],
+            "[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n",
+        );
         let text = MIXED.replace("INHERIT", inherit);
         let read = |p: &str| Ok(if p == "base.py" { text.as_str() } else { "" }.to_owned());
         report::report(&config, &compile(&config, &read).unwrap()).not_lowered
@@ -509,10 +515,42 @@ fn every_refusal_names_its_reason() {
 
 #[test]
 fn the_boundary_cuts_where_the_slice_defines_a_method() {
-    let (code, rows, slag) = run(&config(&["shape.total"], "[boundary]\ncalls = ['area']"));
+    let (code, rows, slag) = run(&config(
+        &["shape.total"],
+        "[boundary]\ncalls = ['area']\ninstead = { area = 'measured' }",
+    ));
     assert!(slag.is_empty(), "{slag:?}");
     assert!(!code.contains("shape__area"));
     assert!(rows.contains("UNRESOLVED_CALL demo::shape::total dynamic"));
+}
+
+#[test]
+fn what_the_host_answers_instead_of_the_slice_needs_a_reason() {
+    let read = |p: &str| Ok(if p == "base.py" { BASE } else { EXTENSION }.to_owned());
+    let refused = |boundary: &str| {
+        let compiled = compile(&config(&["shape.total"], boundary), &read);
+        compiled.err().map(|e| e.to_string()).unwrap_or_default()
+    };
+    let undeclared = refused("[boundary]\ncalls = ['area', 'elsewhere']");
+    assert!(undeclared.contains(": area (base.py:"), "{undeclared}");
+    let unknown = refused("[boundary]\ncalls = ['elsewhere']\ninstead = { elsewhere = 'x' }");
+    assert!(unknown.contains("names elsewhere"), "{unknown}");
+
+    let config = config(
+        &["shape.total"],
+        "[boundary]\ncalls = ['elsewhere', 'area']\ninstead = { area = 'measured' }",
+    );
+    let compiled = compile(&config, &read).unwrap();
+    let ledger = &report::files(&config, &compiled)["demo.boundary.tsv"];
+    let rows: Vec<Vec<&str>> = ledger
+        .lines()
+        .skip(2)
+        .map(|l| l.split('\t').collect())
+        .collect();
+    assert_eq!(rows[0][..3], ["area", "INSTEAD", "1"]);
+    assert!(rows[0][3].contains("base.py:") && rows[0][3].contains(",ext.py:"));
+    assert_eq!(rows[0][4], "measured");
+    assert_eq!(rows[1], ["elsewhere", "HOST", "0", "-", "-"]);
 }
 
 #[test]

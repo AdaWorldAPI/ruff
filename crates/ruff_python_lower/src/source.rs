@@ -12,7 +12,7 @@ use ruff_python_parser::parse_module;
 use ruff_source_file::LineIndex;
 use ruff_text_size::{Ranged, TextSize};
 
-use crate::config::Config;
+use crate::config::{Boundary, Config};
 
 pub struct Module {
     pub name: String,
@@ -375,6 +375,41 @@ impl Slice {
             }
         }
         false
+    }
+
+    /// Where the slice defines a method of this name, as `path:line`.
+    pub fn places(&self, method: &str) -> Vec<String> {
+        let own = self.methods.iter().filter(|((_, name), _)| name == method);
+        let mut places: Vec<String> = own
+            .flat_map(|(_, defs)| defs)
+            .filter_map(|id| Some(self.modules[id.module].loc(self.def(*id)?)))
+            .collect();
+        places.sort();
+        places
+    }
+
+    /// A method that the slice defines is only cut off by the boundary for a
+    /// declared reason.
+    pub fn check_boundary(&self, boundary: &Boundary) -> Result<()> {
+        for name in boundary.instead.keys() {
+            if !boundary.calls.contains(name) || self.places(name).is_empty() {
+                bail!("[boundary.instead] names {name}, which is no call that the slice defines");
+            }
+        }
+        let undeclared: Vec<String> = boundary
+            .calls
+            .iter()
+            .filter(|name| !boundary.instead.contains_key(*name))
+            .filter_map(|name| Some(format!("{name} ({})", self.places(name).first()?)))
+            .collect();
+        if !undeclared.is_empty() {
+            bail!(
+                "[boundary] cuts off what the slice defines, without a reason in \
+                 [boundary.instead]: {}",
+                undeclared.join(", ")
+            );
+        }
+        Ok(())
     }
 
     /// The models that define `method`.

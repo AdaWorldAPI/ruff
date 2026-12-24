@@ -11,7 +11,7 @@ use crate::Compiled;
 use crate::config::Config;
 use crate::lower::{Edge, Reason};
 
-/// The four texts of a run, by file name.
+/// The five texts of a run, by file name.
 pub fn files(config: &Config, compiled: &Compiled) -> BTreeMap<String, String> {
     let ns = &config.namespace;
     let mut out = BTreeMap::new();
@@ -30,6 +30,7 @@ pub fn files(config: &Config, compiled: &Compiled) -> BTreeMap<String, String> {
         );
     }
     out.insert(format!("{ns}.files.tsv"), table);
+    out.insert(format!("{ns}.boundary.tsv"), boundary(config, compiled));
     let mut report = serde_json::to_string_pretty(&report(config, compiled)).unwrap_or_default();
     report.push('\n');
     out.insert(format!("{ns}.report.json"), report);
@@ -96,6 +97,36 @@ fn store(config: &Config, compiled: &Compiled) -> (String, String) {
     let mut out = String::from("#version 1\n#schema reason\tsubject\n");
     out.extend(residuals);
     (text, out)
+}
+
+/// What the host answers: `HOST` where the slice has no such method, `INSTEAD`
+/// where it has one, with its places and the declared reason. The callers are
+/// the compiled functions that ask.
+fn boundary(config: &Config, compiled: &Compiled) -> String {
+    let mut callers: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for unit in &compiled.program.units {
+        for call in unit.calls.iter().filter(|c| c.edge == Edge::Host) {
+            if let Some((_, name)) = call.callee.rsplit_once("::") {
+                let own = callers.entry(name).or_default();
+                own.insert(symbol(config, compiled, unit));
+            }
+        }
+    }
+    let mut calls = config.boundary.calls.clone();
+    calls.sort();
+    calls.dedup();
+    let mut out = String::from("#version 1\n#schema name\tkind\tcallers\tdefined\treason\n");
+    for name in calls {
+        let asked = callers.get(name.as_str()).map_or(0, BTreeSet::len);
+        let _ = match config.boundary.instead.get(&name) {
+            Some(reason) => {
+                let places = compiled.slice.places(&name).join(",");
+                writeln!(out, "{name}\tINSTEAD\t{asked}\t{places}\t{reason}")
+            }
+            None => writeln!(out, "{name}\tHOST\t{asked}\t-\t-"),
+        };
+    }
+    out
 }
 
 #[derive(Debug, Serialize)]

@@ -59,6 +59,11 @@ pub struct Boundary {
     /// Method names the host answers, also where the slice defines them.
     #[serde(default)]
     pub calls: Vec<String>,
+    /// Those of `calls` that the slice does define, each with the reason why
+    /// the host answers instead. One that is missing here is an error: what is
+    /// written by hand although it could be compiled must not go unnoticed.
+    #[serde(default)]
+    pub instead: BTreeMap<String, String>,
 }
 
 /// A generator function runs up front here, not interleaved with its consumer.
