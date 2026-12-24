@@ -52,6 +52,27 @@ fn entry(dict: &Dict, part: Part, at: usize) -> Option<Value> {
     })
 }
 
+/// The next item of each iterable, or nothing when one has no more.
+fn arguments(parts: &mut [Iter]) -> R<Option<Args>> {
+    let mut args = Args::new();
+    for part in parts {
+        match part.next()? {
+            Some(item) => args = args.pos(item),
+            None => return Ok(None),
+        }
+    }
+    Ok(Some(args))
+}
+
+/// What the function of a map makes of them. `StopIteration` ends the loop
+/// that asked, not the map.
+fn mapped(ctx: &Ctx, f: &Value, args: Args) -> R<Option<Value>> {
+    match call(ctx, f, args) {
+        Err(e) if &*e.kind == "StopIteration" => Ok(None),
+        done => done.map(Some),
+    }
+}
+
 impl Iter {
     #[expect(clippy::should_implement_trait, reason = "fallible")]
     pub fn next(&mut self) -> R<Option<Value>> {
@@ -127,17 +148,22 @@ impl Iter {
                 }
                 (!row.is_empty()).then(|| Value::tuple(row))
             }
-            Self::Map { ctx, f, parts } => {
-                let mut args = Args::new();
-                for part in parts {
-                    match part.next()? {
-                        Some(item) => args = args.pos(item),
+            Self::Map { ctx, f, parts } => match arguments(parts)? {
+                Some(args) => mapped(ctx, f, args)?,
+                None => None,
+            },
+            Self::Shared(inner) => {
+                let again = |_| Exc::not_lowered("an iterator that is advanced while it advances");
+                // The function of a map may ask the same map for more.
+                let (ctx, f, args) = match &mut *inner.try_borrow_mut().map_err(again)? {
+                    Self::Map { ctx, f, parts } => match arguments(parts)? {
+                        Some(args) => (ctx.clone(), f.clone(), args),
                         None => return Ok(None),
-                    }
-                }
-                Some(call(ctx, f, args)?)
+                    },
+                    other => return other.next(),
+                };
+                return mapped(&ctx, &f, args);
             }
-            Self::Shared(inner) => return inner.borrow_mut().next(),
         })
     }
 
