@@ -12,6 +12,7 @@ from dateutil.relativedelta import relativedelta
 
 LIMITS = {'low': 0.1, 'high': 9.5}
 LOG: list = []
+UNSET = object()
 TWICE = 1
 if LIMITS:
     TWICE = 2
@@ -412,6 +413,20 @@ def case_not_lowered_is_a_raise_with_a_cause():
 
 def case_not_lowered_is_sorting_nan():
     return sorted([1.0, float('nan'), 0.5])
+
+
+def is_unset(value):
+    return value is UNSET
+
+
+def case_object_is_only_itself():
+    other = object()
+    held = {UNSET: 'unset', other: 'other'}
+    return [
+        is_unset(UNSET), is_unset(None), is_unset(object()),
+        UNSET == UNSET, UNSET == other, UNSET != other, bool(UNSET), other in [UNSET], other in [UNSET, other],
+        held[UNSET], held[other], held.get(object()), isinstance(UNSET, object), isinstance(UNSET, int),
+    ]
 
 
 def case_truth():

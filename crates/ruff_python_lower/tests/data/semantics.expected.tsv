@@ -38,6 +38,7 @@ case_not_lowered_is_a_raise_with_a_cause	!ValueError
 case_not_lowered_is_an_error	[1, 3]
 case_not_lowered_is_not_caught	datetime.datetime(2024, 1, 1, 1, 0)
 case_not_lowered_is_sorting_nan	[1.0, nan, 0.5]
+case_object_is_only_itself	[True, False, False, True, False, True, True, False, True, 'unset', 'other', None, True, False]
 case_order_of_evaluation	[['value', 'key', 'v2', 'k2'], {'key': 'value', 'k2': 'v2'}]
 case_ordering	[[(1, 'a'), (1, 'z'), (2, 'b'), (3, 'a'), (3, 'b')], [(1, 'z'), (1, 'a'), (2, 'b'), (3, 'b'), (3, 'a')], [(3, 'b'), (3, 'a'), (2, 'b'), (1, 'z'), (1, 'a')], [(3, 'a'), (3, 'b'), (2, 'b'), (1, 'a'), (1, 'z')], (3, 'b'), (3, 'a'), 1, 'none', True, True, False]
 case_percent_corners	['3    |', '    3|', '0', '-7', '005', '-005', '000007', "'a", '2', "  'a'", '   ab|']
