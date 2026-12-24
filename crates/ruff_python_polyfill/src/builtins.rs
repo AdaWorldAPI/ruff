@@ -612,6 +612,7 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 Value::Str(source)
             }
         }
+        "object" => Value::Object(Rc::new(())),
         "range" => {
             let a = p.required("start")?;
             let (b, step) = (p.optional("stop")?, p.optional("step")?);

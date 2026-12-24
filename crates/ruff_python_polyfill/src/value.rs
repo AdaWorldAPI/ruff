@@ -95,6 +95,8 @@ pub enum Value {
     /// A builtin function or type, by its qualified name.
     Builtin(&'static str),
     Iter(Rc<RefCell<Iter>>),
+    /// What `object()` returns: equal to itself only.
+    Object(Rc<()>),
 }
 
 /// An Odoo environment.
@@ -227,6 +229,7 @@ fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
         Value::FrozenSet(s) => s.map.len().hash(state),
         Value::Builtin(n) => n.hash(state),
         Value::Field(f) => f.hash(state),
+        Value::Object(o) => Rc::as_ptr(o).hash(state),
         _ => 0u8.hash(state),
     }
 }
@@ -293,6 +296,7 @@ impl Value {
                 Ok(Iter::Map { .. }) => "map",
                 _ => "iterator",
             },
+            Self::Object(_) => "object",
         }
     }
 
@@ -319,7 +323,8 @@ impl Value {
             | Self::Field(_)
             | Self::Func(_)
             | Self::Builtin(_)
-            | Self::Iter(_) => true,
+            | Self::Iter(_)
+            | Self::Object(_) => true,
         }
     }
 
@@ -374,6 +379,7 @@ impl Value {
                     || (a.su == b.su && a.company == b.company && dict_eq(&a.context, &b.context))
             }
             (Self::Iter(a), Self::Iter(b)) => Rc::ptr_eq(a, b),
+            (Self::Object(a), Self::Object(b)) => Rc::ptr_eq(a, b),
             (Self::Fields(a), Self::Fields(b)) => a == b,
             // Keys and items compare as sets. `d.values()` is a new object each
             // time and equals no other.
