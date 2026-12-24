@@ -458,7 +458,14 @@ def case_filter_may_ask_itself():
     held = []
     kept = filter(lambda n: n == 1 and next(held[0], None), [1, 1, 2, 3, 1])
     held.append(kept)
-    return [list(kept)]
+    # Its source may ask it too, and so may that of a map.
+    held.append(filter(None, map(lambda n: next(held[1], 0) if n == 1 else n, [1, 2])))
+    held.append(map(lambda n: n * 10, map(lambda n: next(held[2], 0) if n == 1 else n, [1, 2, 3])))
+    return [list(kept), list(held[1]), list(held[2])]
+
+
+def case_filter_takes_no_names():
+    return filter(function=None, iterable=[0, 1])
 
 
 def case_truth():
