@@ -790,7 +790,7 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
     }
     // As a value, which nobody says the module of.
     if name == "odoo.translate" {
-        return crate::translate::here(ctx, "", [const { Value::Unbound }; 3], args);
+        return crate::translate::told(ctx, "", args, [const { Value::Unbound }; 3]);
     }
     if matches!(name, "filter" | "map") && !args.kw.is_empty() {
         return Err(Exc::type_error(format!(

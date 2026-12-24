@@ -630,7 +630,22 @@ pub fn percent(template: &str, args: &Value) -> R {
                 format!("{sign}{digits:0>0$}", precision.unwrap_or(0))
             }
             'f' | 'F' | 'e' => number(&value, kind.to_ascii_lowercase(), precision.unwrap_or(6))?,
-            _ => return Err(Exc::not_lowered(format!("the % conversion '{kind}'"))),
+            // Python knows these, and flags.
+            'a' | 'c' | 'E' | 'g' | 'G' | 'h' | 'l' | 'L' | 'o' | 'u' | 'x' | 'X' | '-' | '+'
+            | ' ' | '#' => return Err(Exc::not_lowered(format!("the % conversion '{kind}'"))),
+            _ => {
+                let shown = if (' '..='~').contains(&kind) {
+                    kind
+                } else {
+                    '?'
+                };
+                let (at, code) = (rest.chars().count() + 1, u32::from(kind));
+                let at = template.chars().count() - at;
+                return Err(Exc::new(
+                    "ValueError",
+                    format!("unsupported format character '{shown}' ({code:#x}) at index {at}"),
+                ));
+            }
         };
         let pad = width.saturating_sub(body.chars().count());
         if left {

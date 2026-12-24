@@ -17,8 +17,9 @@ fn language(context: &Dict) -> Option<Rc<str>> {
 
 /// `_(source, ...)` in a function of `module`: in the language of the caller's
 /// `context`, of the one in its `kwargs`, of its `self`, or of the user. A local
-/// that the caller does not have is unbound.
-pub fn here(ctx: &Ctx, module: &str, [context, kwargs, own]: [Value; 3], args: Args) -> R {
+/// that the caller does not have is unbound. The locals are what they are after
+/// the arguments, which may change them.
+pub fn told(ctx: &Ctx, module: &str, args: Args, [context, kwargs, own]: [Value; 3]) -> R {
     let of = |context: &Value| match context {
         Value::Dict(d) => language(&d.borrow()),
         Value::FrozenDict(d) => language(d),
@@ -29,15 +30,24 @@ pub fn here(ctx: &Ctx, module: &str, [context, kwargs, own]: [Value; 3], args: A
         _ => None,
     };
     let found = of(&context).or_else(|| inner.as_ref().and_then(of));
-    let found = found.or_else(|| match &own {
-        Value::Records(r) => language(&r.env.context),
-        _ => None,
-    });
+    let found = match (found, &own) {
+        (None, Value::Records(r)) => language(&r.env.context),
+        (None, Value::Instance(_)) => match crate::class::attr(ctx, &own, "env")? {
+            Some(Value::Env(env)) => language(&env.context),
+            _ => None,
+        },
+        (found, _) => found,
+    };
     let found = match found {
         None => ctx.host.language()?,
         found => found,
     };
     text(ctx, module, found.as_deref().unwrap_or(ENGLISH), args)
+}
+
+/// For code compiled before there was [`told`].
+pub fn here(ctx: &Ctx, module: &str, locals: [Value; 3], args: Args) -> R {
+    told(ctx, module, args, locals)
 }
 
 /// `of._(source, ...)` in a function of `module`, where `of` is an environment
@@ -101,9 +111,19 @@ pub(crate) fn text(ctx: &Ctx, module: &str, language: &str, args: Args) -> R {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::class::{Class, Root};
     use crate::format::{repr, str};
     use crate::host::{FieldType, Host};
     use crate::value::Records;
+
+    static HELPERS: &[Class] = &[Class {
+        name: "m.Helper",
+        mro: &["m.Helper"],
+        root: Root::Object,
+        members: &[],
+        missing: &[],
+        items: &[],
+    }];
 
     /// It has one Dutch text, and its user reads what it says.
     struct Texts(Option<&'static str>);
@@ -125,6 +145,7 @@ mod tests {
             Ok(match (module, language, term) {
                 ("m", "nl", "%s of %s") => Some("%s van %s".into()),
                 ("m", "nl", "for %(who)s") => Some("voor %(wie)s".into()),
+                ("m", "nl", "%s") => Some("%q".into()),
                 ("m", "nl", "All") => Some("Alles".into()),
                 _ => None,
             })
@@ -176,6 +197,9 @@ mod tests {
             .pos(Value::str("for %(who)s"))
             .kw("who", Value::str("you"));
         assert_eq!(term("m", "nl", args), "for you");
+        // Nor does one with a conversion that there is not.
+        let args = Args::new().pos(Value::str("%s")).pos(Value::Int(3));
+        assert_eq!(term("m", "nl", args), "3");
         // Without arguments nothing is formatted.
         let args = Args::new().pos(Value::str("100 % sure"));
         assert_eq!(term("m", "nl", args), "100 % sure");
@@ -187,8 +211,8 @@ mod tests {
     #[test]
     fn a_function_finds_the_language_among_its_locals() {
         let term = |user, locals| {
-            let ctx = Ctx::new(Rc::new(Texts(user)), &[], 12);
-            str(&here(&ctx, "m", locals, Args::new().pos(Value::str("All"))).unwrap())
+            let ctx = Ctx::new(Rc::new(Texts(user)), &[], 12).with_classes(HELPERS);
+            str(&told(&ctx, "m", Args::new().pos(Value::str("All")), locals).unwrap())
         };
         let none = || Value::Unbound;
         let own = |lang| {
@@ -203,6 +227,18 @@ mod tests {
         assert_eq!(term(None, [none(), none(), own("nl")]), "Alles");
         assert_eq!(term(Some("nl"), [none(), none(), own("en_US")]), "All");
         assert_eq!(term(None, [context("nl"), none(), own("en_US")]), "Alles");
+        // Any object may have an environment.
+        let ctx = Ctx::new(Rc::new(Texts(None)), &[], 12).with_classes(HELPERS);
+        let helper = |env: Option<Value>| {
+            let object = crate::call::call(&ctx, &Value::Class(&HELPERS[0]), Args::new()).unwrap();
+            if let (Value::Instance(i), Some(env)) = (&object, env) {
+                i.attrs.borrow_mut().insert("env".into(), env);
+            }
+            object
+        };
+        assert_eq!(term(None, [none(), none(), helper(None)]), "All");
+        let known = helper(Some(Value::Env(env("nl"))));
+        assert_eq!(term(None, [none(), none(), known]), "Alles");
         let mut kwargs = Dict::default();
         kwargs.insert(Value::str("context"), context("nl")).unwrap();
         assert_eq!(
