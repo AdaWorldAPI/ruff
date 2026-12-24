@@ -114,7 +114,9 @@ fn crossings<'a>(config: &'a Config, compiled: &'a Compiled) -> Crossings<'a> {
     for name in &config.boundary.calls {
         callers.entry(name).or_default();
     }
-    for unit in &compiled.program.units {
+    // The stub of what was not lowered asks nobody.
+    let lowered = compiled.program.units.iter().filter(|u| u.failed.is_none());
+    for unit in lowered {
         for call in unit.calls.iter().filter(|c| c.edge == Edge::Host) {
             if let Some((_, name)) = call.callee.rsplit_once("::") {
                 callers.entry(name).or_default().insert(&unit.qualified);

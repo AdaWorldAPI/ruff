@@ -1,4 +1,4 @@
-case_a_lambda_is_a_default	[True, [(1, [1, 1]), (2, [2])], [(1, [1, 3]), (0, [2])], [('1', [1]), ('2', [2])]]
+case_a_lambda_is_a_default	!TypeError
 case_a_loop_sees_what_it_appends	[[1, 2, 3, 4, 5, 'completed'], 5, 8]
 case_aliasing	[[1, 2, 3], True, [1, 2, 3, 4], {'x': {'n': 1.5, 'items': ['i']}, 'y': {'n': 0.0, 'items': []}}, [[0, 7], [0, 7]], (1,), (1, 2)]
 case_an_except_lets_others_pass	!ZeroDivisionError
@@ -22,6 +22,7 @@ case_filter_ends_where_its_function_stops	[[1], [4]]
 case_filter_is_lazy	[[], 3, [1, 2, 3], [4], [1, 2, 3, 4], 'a - b', [1, [0]], True, False, 'none']
 case_filter_may_ask_itself	[[], [2], [200, 30]]
 case_filter_takes_no_names	!TypeError
+case_finally_always_runs	[['body', 'end', 'end', 'end', 'finally', 'end', 'raised'], [('return', 0), 'finally', ('break', 0), 'finally', ('continue', 0), 'finally', ('continue', 1), 'finally', ('continue', 2), 'finally', ('caught', 0), 'handled', 'finally', ('caught', 1), 'handled', 'finally', ('caught', 2), 'handled', 'finally', ('override', 0), 'else', 'finally', ('override', 1), 'else', 'finally', ('plain', 0), 'else', 'finally', ('plain', 1), 'else', 'finally', ('plain', 2), 'else', 'finally', ('raise', 0), 'finally']]
 case_finished_iterators	[[1, 2], 'end', [1], 'end', [3, 2, 1], 'end', [(5, 'a'), (6, 'b')]]
 case_float_repr	[0.00020842566672299982, -0.0043107419777740665, -0.03614748015755953, 0.41225851022446935, 10.582436412690763, -85.31767434697696, 1025.6783609649171, 10097.042338872983, -55042.937671186985, -358543.0313709059, -3388753.573739279, 58845163.76450871, 868141451.5756453, 0.0006219607751176746, -0.010246121041636875, -0.10525723392829821, -0.14408369174892477, 4.764969515091455, 18.130953807138578, -584.8298425104724, -10571.985404043788, 13652.484742545772, -740860.5474183578, 8699263.332210004, 10995550.61334816, -115317025.04892485, 0.000999810082569752, 0.001238452714641856, 0.06612959121122637, -0.08343808468574596, -1.5799462401612794, -22.766782199653402, 683.8327205018385, -7794.336326991019, 71857.55582733252, 503552.924341227, 2865140.844577466, -84881070.85678743, -416771487.685537, 0.0008863601879194362, 1e+16, 1000000000000000.0, 1.2345678901234568e+17, 0.0001, 1e-05, 5e-324, 1.7976931348623157e+308, -0.0, 100.0, 0.30000000000000004]
 case_formats	['1.234567890000000e+03', '1234.57', '1234.568', '1.23e-04', '007', '-007', '1234.56789', '31234.56789', '2.67', 'a-00042', 'z 2.2%', '1.0', 'None', '"it\'s"', 'ü']
@@ -81,5 +82,16 @@ case_type_error	!TypeError
 case_unbound_local	!UnboundLocalError
 case_unhashable	!TypeError
 case_views_and_sets_compare	[True, True, True, False, True, False, False, False]
+case_with_an_exit_stack	[('enter', 'first'), 'v', ('enter', 0), ('enter', 1), 'body', ('exit', 1, 104), ('exit', 0, 103), ('exit', 'first', 101), 'open', 'open', ('caught', 'again'), 'closed', ('caught', 'ends'), 'closed', 'after', 'ended', (3, None)]
+case_with_branches	[[('enter', 'inner'), ('enter', 'second'), 7, 'still inside', ('exit', 'second', 102), ('exit', 'inner', 101), 'chosen'], [0], ['no yield', 'did not yield', ('enter', 'inner'), ('enter', 'second'), 'through both']]
+case_with_enters_some_managers_again	[('enter', 'before'), ('null', True), ('enter', 0), ('exit', 0, 103), ('exit', 'before', 101), ('null', True), ('enter', 1), ('exit', 1, 107)]
+case_with_goes_on_after_a_handled_failure	[['handled', 'finally', 'open', 'guarded', 'went well', 'closed', 'after', 'end'], ['skipped', 'finally', 'open', ('caught', 'ends'), 'closed', 'after', 'last', 'end'], ['first', 'after first', 'finally'], [('enter', 'left'), ('exit', 'left', 101), 'finally', 'no yield']]
+case_with_leaves_as_the_body_does	[['returned', 0, 2], [('enter', 'early'), ('exit', 'early', 101), ('enter', 0), ('exit', 0, 103), ('enter', 1), ('exit', 1, 105), ('enter', 2), ('exit', 2, 107), ('enter', 3), ('exit', 3, 109)]]
+case_with_needs_a_manager	!TypeError
+case_with_passes_exceptions	[['open', 'guarded', ('caught', 'ends'), 'closed', 'after', 'goes on'], ['open', 'guarded', ('caught', 'other'), 'closed', 'key error'], ['open', 'guarded', ('caught', 'again'), 'closed', 'value error'], ['open', 'went well', 'closed', 'after', ('enter', 'not told'), 'type error']]
+case_with_raises_at_the_entry	['cleaned', 'raised']
+case_with_runs_a_manager_once	'refused'
+case_with_runs_entry_body_and_exit	['made', ('enter', 'a'), 5, ('exit', 'a', 102), ('enter', 'pair'), ('enter', 1), [1, 2, 3, None], ('exit', 1, 106), ('exit', 'pair', 105)]
+case_with_yields_twice	!RuntimeError
 case_zero_division	!ZeroDivisionError
 case_zip_longest	[[(1, 'a'), (2, 'b'), (3, None)], [('-', 1, 'k')], [], [], [(1, 2), (3, None)]]

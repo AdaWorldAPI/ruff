@@ -52,8 +52,8 @@ class Circle(models.Model):
         return self.env['shape'].total(self)
 
     def locked(self):
-        with self.lock():
-            pass
+        global LOCKED
+        LOCKED = self
 
     @unheard_of
     def decorated(self):
@@ -305,14 +305,19 @@ fn super_may_name_its_own_class() {
     assert_eq!(report::report(&config, &compiled).not_lowered, 1);
 }
 
-/// What a mixin of the slice defines comes before the host's.
-#[test]
-fn super_does_not_skip_a_mixin_for_the_host() {
-    const MIXED: &str = "
+const MIXED: &str = "
 class Mixin(Model):
     _name = 'mixin'
     def unlink(self):
-        return 1
+        return super().unlink()
+    def _own(self):
+        return self._kind()
+    def _kind(self):
+        return 'mixin'
+class Second(Model):
+    _name = 'second'
+    def unlink(self):
+        return super().unlink()
 class Between(Model):
     _name = 'between'
     _inherit = ['mixin']
@@ -321,21 +326,120 @@ class Shape(Model):
     _inherit = INHERIT
     def unlink(self):
         return super().unlink()
+    def _kind(self):
+        return 'shape'
+    def ask(self):
+        return self._own()
 ";
-    let slag = |inherit: &str| {
-        let config = config(
-            &["shape.unlink"],
-            "[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n",
-        );
-        let text = MIXED.replace("INHERIT", inherit);
-        let read = |p: &str| Ok(if p == "base.py" { text.as_str() } else { "" }.to_owned());
-        report::report(&config, &compile(&config, &read).unwrap()).not_lowered
+
+/// The Rust of a slice where `shape` inherits as given, and the slag.
+fn mixed(inherit: &str, roots: &[&str], boundary: &str) -> (String, Vec<String>) {
+    let config = config(roots, boundary);
+    let text = MIXED.replace("INHERIT", inherit);
+    let read = |p: &str| Ok(if p == "base.py" { text.as_str() } else { "" }.to_owned());
+    let compiled = compile(&config, &read).unwrap();
+    let slag = report::report(&config, &compiled).slag;
+    let slag = slag.into_iter().flat_map(|s| s.items).collect();
+    (emit::lib_rs(&config, &compiled), slag)
+}
+
+/// What a mixin of the slice defines comes before the host's.
+#[test]
+fn super_follows_the_order_of_inheritance() {
+    const BASE: &str = "[boundary]\nbase = ['unlink']";
+    let next = |inherit: &str| {
+        let (code, slag) = mixed(inherit, &["shape.unlink"], BASE);
+        let body = code.split("fn shape__unlink(").nth(1).unwrap();
+        let body = &body[..body.find("\n}").unwrap()];
+        let next = [
+            "self::mixin__unlink(",
+            "self::second__unlink(",
+            "call_super(",
+        ];
+        let next: Vec<&str> = next.into_iter().filter(|n| body.contains(n)).collect();
+        (next.join(" "), slag.len())
     };
-    assert_eq!(slag("['shape', 'other']"), 0);
-    assert_eq!(slag("('other', 'mixin')"), 1);
-    assert_eq!(slag("'between'"), 1);
+    assert_eq!(next("['shape', 'other']"), ("call_super(".into(), 0));
+    assert_eq!(
+        next("('other', 'mixin')"),
+        ("self::mixin__unlink(".into(), 0)
+    );
+    assert_eq!(next("'between'"), ("self::mixin__unlink(".into(), 0));
+    // The next one after the mixin is another for the shape than for the mixin
+    // alone, and one function cannot do both.
+    assert_eq!(
+        next("['mixin', 'second']"),
+        ("self::mixin__unlink(".into(), 1)
+    );
+    // Python has no order for these.
+    assert_eq!(next("['mixin', 'between']"), (String::new(), 1));
     // What nobody can read may be anything.
-    assert_eq!(slag("names()"), 1);
+    assert_eq!(next("names()").0, "");
+    assert_eq!(next("['mixin', 'shape']").0, "");
+
+    // Without a base there is no host to ask, and it can stand for one model.
+    let (_, slag) = mixed("'mixin'", &["shape.unlink"], "");
+    assert!(
+        slag.len() == 1 && slag[0].starts_with("mixin.unlink"),
+        "{slag:?}"
+    );
+    let cut = "[boundary]\ncalls = ['mixin.unlink']\ninstead = { 'mixin.unlink' = 'x' }";
+    let (code, slag) = mixed("'mixin'", &["shape.unlink"], cut);
+    assert!(slag.is_empty(), "{slag:?}");
+    assert!(code.contains("call_super(") && !code.contains("fn mixin__unlink("));
+}
+
+#[test]
+fn a_model_has_the_methods_it_inherits() {
+    let (code, slag) = mixed("'between'", &["shape.ask"], "");
+    assert!(slag.is_empty(), "{slag:?}");
+    for (model, name, ident) in [
+        ("between", "_kind", "mixin___kind"),
+        ("between", "_own", "mixin___own"),
+        ("mixin", "_kind", "mixin___kind"),
+        ("shape", "_kind", "shape___kind"),
+        ("shape", "_own", "mixin___own"),
+    ] {
+        let row = format!("rt::Method {{ model: {model:?}, name: {name:?}, f: {ident} }}");
+        assert_eq!(code.matches(&row).count(), 1, "{row}");
+    }
+}
+
+/// The boundary can cut off one model's definition alone.
+#[test]
+fn the_boundary_cuts_one_model() {
+    let cut = "[boundary]\ncalls = ['circle.area']\ninstead = { 'circle.area' = 'measured' }";
+    let (code, rows, slag) = run(&config(&["shape.total"], cut));
+    assert!(slag.is_empty(), "{slag:?}");
+    assert!(code.contains("fn shape__area(") && !code.contains("fn circle__area("));
+    for row in [
+        "MAY_DISPATCH demo::shape::total demo::any::area",
+        "UNRESOLVED_CALL demo::shape::total dynamic",
+        "IMPLEMENTS demo::shape::area demo::any::area",
+    ] {
+        assert!(rows.contains(row), "{row}: {rows:?}");
+    }
+    assert!(!rows.contains("IMPLEMENTS demo::circle::area demo::any::area"));
+    // Nothing is left to compile, and the call is declared all the same.
+    let cut = "[boundary]\ncalls = ['circle.area', 'shape.area']\n\
+               instead = { 'circle.area' = 'measured', 'shape.area' = 'measured' }";
+    let (_, rows, slag) = run(&config(&["shape.total"], cut));
+    assert!(slag.is_empty(), "{slag:?}");
+    assert!(rows.contains("UNRESOLVED_CALL demo::shape::total dynamic"));
+
+    let read = |p: &str| Ok(if p == "base.py" { BASE } else { EXTENSION }.to_owned());
+    for (boundary, why) in [
+        (
+            "calls = ['circle.area']",
+            "cuts circle.area without a reason",
+        ),
+        ("calls = ['a.b']\ninstead = { 'a.b' = 'x' }", "names a.b"),
+        ("calls = ['exists']\nbase = ['exists']", "exists is both"),
+    ] {
+        let config = config(&["shape.total"], &format!("[boundary]\n{boundary}"));
+        let error = compile(&config, &read).err().unwrap().to_string();
+        assert!(error.contains(why), "{error}");
+    }
 }
 
 #[test]
@@ -583,16 +687,57 @@ fn what_the_host_answers_instead_of_the_slice_needs_a_reason() {
 }
 
 #[test]
+fn a_method_may_be_redefined_where_it_is_inherited() {
+    let text = MIXED.replace("INHERIT", "'between'");
+    let read = |p: &str| {
+        Ok(match p {
+            "base.py" => text.as_str(),
+            "parts/a/b.py" => {
+                "class A:\n    _inherit = 'shape'\n    def _own(self):\n        pass\n"
+            }
+            _ => "",
+        }
+        .to_owned())
+    };
+    let mut config = config(&["shape.ask"], "");
+    config.slice.others = vec!["parts/*/*.py".into()];
+    let compiled = compile(&config, &read).unwrap();
+    let found = overrides::find(&config, &compiled, &["parts/a/b.py".into()], &read).unwrap();
+    let found: Vec<_> = found.iter().map(|o| (&*o.model, &*o.name)).collect();
+    assert_eq!(found, [("shape", "_own")]);
+}
+
+/// A stub asks the host for nothing.
+#[test]
+fn what_is_not_lowered_crosses_nowhere() {
+    let boundary = "[boundary]\ncalls = ['lock']";
+    let ledger = |body: &str| {
+        let config = config(&["m.f"], boundary);
+        let text =
+            format!("class M:\n    _name = 'm'\n    def f(self):\n        self.lock()\n{body}");
+        let read = |p: &str| Ok(if p == "base.py" { &text } else { "" }.to_owned());
+        let files = report::files(&config, &compile(&config, &read).unwrap());
+        files["demo.boundary.tsv"]
+            .lines()
+            .nth(2)
+            .map(ToOwned::to_owned)
+    };
+    assert_eq!(ledger("").unwrap(), "lock\tNOT_FOUND\t1\t-\t-");
+    let refused = ledger("        global G\n");
+    assert_eq!(refused.unwrap(), "lock\tNOT_FOUND\t0\t-\t-");
+}
+
+#[test]
 fn a_method_that_another_part_redefines_is_found_with_its_part() {
     let read = |p: &str| {
         Ok(match p {
             "base.py" => BASE,
             "ext.py" => EXTENSION,
             "parts/time/models/a.py" => {
-                "class A:\n    _inherit = 'shape'\n    def area(self):\n        pass\n    def own(self):\n        pass\n    @api.constrains('radius')\n    def _check(self):\n        pass\n    radius = fields.Float()\n"
+                "class A:\n    _inherit = 'shape'\n    @api.depends('width')\n    def area(self):\n        pass\n    def own(self):\n        pass\n    @api.constrains('radius')\n    def _check(self):\n        pass\n    radius = fields.Float()\n"
             }
             "parts/tax/models/b.py" => {
-                "class B:\n    _inherit = ['circle', 'shape']\n    def total(self):\n        pass\n"
+                "if B:\n    class B:\n        _inherit = ['circle', 'shape']\n        try:\n            def total(self):\n                def area(self):\n                    pass\n        finally:\n            pass\n"
             }
             p => panic!("{p} is read"),
         }
@@ -628,20 +773,22 @@ fn a_method_that_another_part_redefines_is_found_with_its_part() {
         [
             "demo:shape has_callback constrains:demo:time/shape._check",
             "demo:time/shape.area virtually_overrides demo:shape.area",
+            "demo:shape has_callback depends:demo:time/shape.area",
             "demo:tax/shape.total virtually_overrides demo:shape.total",
         ]
     );
 }
 
 #[test]
-fn a_context_manager_calls_the_body_where_it_yields() {
+fn a_context_manager_stops_where_it_yields() {
     let (code, _, slag) = run(&config(&["circle.watched"], ""));
     assert!(slag.is_empty(), "{slag:?}");
     let at = |text| {
         code.find(text)
             .unwrap_or_else(|| panic!("no {text} in {code}"))
     };
-    assert!(at("l_before =") < at("&with_body") && at("&with_body") < at("\"changed\""));
+    let stop = at("rt::Suspended::new(");
+    assert!(at("l_before.set(") < stop && stop < at("\"changed\""));
 
     // The body of a `with` runs once.
     let (_, _, slag) = run(&config(&["circle.each"], ""));

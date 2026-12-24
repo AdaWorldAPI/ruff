@@ -20,8 +20,11 @@ One TOML file, and nothing else, names the application:
   (`api.constrains`, `api.depends`, `api.ondelete`, `api.onchange`).
 - `[aliases]`: what a name that leaves the slice means, as a primitive of
   `ruff_python_polyfill` or as the slice module that defines it.
-- `[boundary]`: method names the host answers, also where the slice defines them.
-  `super()` in the earliest such definition asks the host for its own.
+- `[boundary]`: `calls` are the methods the host answers, also where the slice
+  defines them: a name, or `model.method` for that model alone. `base` are the
+  names that the framework defines below the slice, as `write` in an ORM: the
+  slice's own definitions are compiled, and the last `super()` and the models
+  without one ask the host.
 - `[boundary.instead]`: those the slice does define, each with the reason why the
   host answers instead. The run stops when one is missing, so that nothing is
   written by hand unnoticed that could be compiled.
@@ -62,20 +65,33 @@ The checkout must be at `source_revision`.
 
 The exit status is 1 when a reached function was not lowered.
 
+## Inheritance
+
+A model has the methods of the models it inherits from, and `super()` goes to
+the next definition, in Python's method resolution order. Where that order is
+not in the source, or where the next one differs between the models that share a
+method, `super()` is refused. A model outside the slice that is inherited too is
+the host's: it is asked last, so what such a model does before a mixin of the
+slice is for the host to know.
+
 ## Context managers
 
-A function decorated with `contextmanager` takes the body of its `with` as the
-keyword argument `yield` and calls it where Python yields. That is exact for one
-`yield` outside loops, `try` and nested functions; any other is refused. `with`
-itself is not lowered: a caller passes the body.
+`with` enters its manager, runs its body and leaves it, however the body ended;
+an exit may end the exception. A function decorated with `contextmanager` becomes
+two halves that share its locals: what runs up to the `yield`, and what runs
+after it, with the `except` and `finally` around it. A `yield` may stand in
+branches, in `with` and in `try`; one in a loop, in an `except` or a `finally`,
+or in a `try` with an `else`, is refused. `contextlib.ExitStack` and
+`contextlib.nullcontext` are primitives, and a host makes its own managers with
+`ruff_python_polyfill::context::{manager, leaving}`.
 
 ## Slag
 
 A function with one construct outside the subset is not lowered at all. Its stub
 raises `NotLoweredError`, so it can never pass for a result. Each residual names
 the reason, the place and what would melt it: a config row, a primitive, or an
-extension of this crate. Not in the subset today: `finally`, `except ... as`,
-`with`, `global`, classes and imports inside functions, slices with a step,
+extension of this crate. Not in the subset today: `except ... as`,
+`async`, `global`, classes and imports inside functions, slices with a step,
 slice assignment, structural patterns, defaults that are not literals or lambdas
 that use only their parameters, and generator expressions whose consumer may
 stop early (except `any`, `all` and `next`, which stop where Python does).
