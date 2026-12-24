@@ -499,6 +499,9 @@ pub fn is(a: &Value, b: &Value) -> bool {
         (Value::Object(x), Value::Object(y)) => Rc::ptr_eq(x, y),
         (Value::Manager(x), Value::Manager(y)) => Rc::ptr_eq(x, y),
         (Value::ExitStack(x), Value::ExitStack(y)) => Rc::ptr_eq(x, y),
+        (Value::Match(x), Value::Match(y)) => Rc::ptr_eq(x, y),
+        (Value::Logger, Value::Logger) => true,
+        (Value::StackMap(x), Value::StackMap(y)) => Rc::ptr_eq(x, y),
         (Value::Func(x), Value::Func(y)) => Rc::ptr_eq(&x.f, &y.f),
         (Value::Sql(x), Value::Sql(y)) => Rc::ptr_eq(x, y),
         (Value::Env(_), Value::Env(_)) => a.py_eq(b),
@@ -578,6 +581,15 @@ pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
                 }
                 (None, None) => Err(key_error(key)),
             }
+        }
+        Value::Match(found) => found.group(key),
+        Value::StackMap(maps) => {
+            for map in maps.borrow().iter().rev() {
+                if contains(ctx, map, key)? {
+                    return getitem(ctx, map, key);
+                }
+            }
+            Err(key_error(key))
         }
         Value::FrozenDict(d) => d
             .map

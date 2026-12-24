@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 
 use std::rc::Rc;
 
+use crate::call::Args;
 use crate::value::{Exc, R, Value};
 
 /// `repr` of a float: the shortest digits that read back, in Python's layout.
@@ -308,6 +309,91 @@ pub fn format(value: &Value, spec: &str) -> R<String> {
     } else {
         body + &" ".repeat(pad)
     })
+}
+
+/// `template.format(...)`. A field is a number or a name; its attributes and
+/// items are not supported.
+pub fn template(template: &str, args: &Args) -> R {
+    let mut next = Some(0);
+    fields(template, args, &mut next, 2).map(Value::str)
+}
+
+/// Fill in the fields, and those within their specifications, as deep as
+/// `depth` says. `next` counts the fields without a name, until one has a number.
+fn fields(template: &str, args: &Args, next: &mut Option<usize>, depth: usize) -> R<String> {
+    let wrong = |why: &str| Exc::new("ValueError", why);
+    if depth == 0 {
+        return Err(wrong("Max string recursion exceeded"));
+    }
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(at) = rest.find(['{', '}']) {
+        out.push_str(&rest[..at]);
+        let brace = &rest[at..=at];
+        rest = &rest[at + 1..];
+        if let Some(after) = rest.strip_prefix(brace) {
+            out.push_str(brace);
+            rest = after;
+            continue;
+        }
+        if brace == "}" {
+            return Err(wrong("Single '}' encountered in format string"));
+        }
+        let mut open = 1;
+        let end = rest.find(|c| {
+            open += i32::from(c == '{') - i32::from(c == '}');
+            open == 0
+        });
+        let end = end.ok_or_else(|| wrong("expected '}' before end of string"))?;
+        let field = &rest[..end];
+        rest = &rest[end + 1..];
+        let (field, spec) = field.split_once(':').unwrap_or((field, ""));
+        let (field, conversion) = field.split_once('!').map_or((field, ""), |(f, c)| (f, c));
+        if field.contains(['.', '[']) {
+            return Err(Exc::not_lowered(format!("the format field {field:?}")));
+        }
+        let at = if field.is_empty() {
+            let at = next.ok_or_else(|| {
+                wrong("cannot switch from manual field specification to automatic field numbering")
+            })?;
+            *next = Some(at + 1);
+            Some(at)
+        } else if field.bytes().all(|b| b.is_ascii_digit()) {
+            if next.is_some_and(|n| n > 0) {
+                return Err(wrong(
+                    "cannot switch from automatic field numbering to manual field specification",
+                ));
+            }
+            *next = None;
+            field.parse().ok()
+        } else {
+            None
+        };
+        let value = match at {
+            Some(at) => args.pos.get(at).ok_or_else(|| {
+                let why = "Replacement index {} out of range for positional args tuple";
+                Exc::new("IndexError", why.replace("{}", &at.to_string()))
+            })?,
+            None => {
+                let named = args.kw.iter().find(|(name, _)| &**name == field);
+                let missing = || Exc::new("KeyError", repr(&Value::str(field)));
+                &named.ok_or_else(missing)?.1
+            }
+        };
+        let spec = if spec.contains(['{', '}']) {
+            fields(spec, args, next, depth - 1)?
+        } else {
+            spec.to_owned()
+        };
+        out.push_str(&match conversion {
+            "" => format(value, &spec)?,
+            "r" => format(&Value::str(repr(value)), &spec)?,
+            "s" => format(&Value::str(str(value)), &spec)?,
+            other => return Err(Exc::not_lowered(format!("the conversion !{other}"))),
+        });
+    }
+    out.push_str(rest);
+    Ok(out)
 }
 
 /// `template % args`.

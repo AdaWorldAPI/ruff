@@ -70,6 +70,10 @@ pub struct Boundary {
     /// last one that has.
     #[serde(default)]
     pub base: Vec<String>,
+    /// Functions of modules that the host answers, by qualified name. One that
+    /// the slice defines needs its reason in `instead` too.
+    #[serde(default)]
+    pub functions: Vec<String>,
     /// Those of `calls` that the slice does define, each with the reason why
     /// the host answers instead. One that is missing here is an error: what is
     /// written by hand although it could be compiled must not go unnoticed.

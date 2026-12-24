@@ -161,6 +161,9 @@ pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
         let bound = Rc::clone(r);
         return Ok(func(name, move |ctx, args| call(ctx, &bound, name, args)));
     }
+    if let Some(getter) = ctx.getter(&r.model, name) {
+        return (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))));
+    }
     field(ctx, r, name)
 }
 

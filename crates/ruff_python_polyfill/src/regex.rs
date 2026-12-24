@@ -1,0 +1,292 @@
+//! Python's `re`.
+//!
+//! Patterns run on `fancy-regex`, which tries alternatives in Python's order.
+//! What the two spell differently is translated first; a pattern it does not
+//! take is an error, never another meaning. Flags are not supported. After an
+//! empty match the search goes on at the next character, as in Python unless the
+//! pattern prefers an empty match to one of characters at the same place.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use fancy_regex::Regex;
+
+use crate::call::{Args, Ctx, Params, call as call_value};
+use crate::value::{Dict, Exc, R, Value};
+
+/// Where a match has to lie.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Anchor {
+    Anywhere,
+    Start,
+    Whole,
+}
+
+/// A match, with byte positions.
+pub struct Match {
+    text: Rc<str>,
+    groups: Vec<Option<(usize, usize)>>,
+    regex: Rc<Regex>,
+}
+
+/// Python's spelling of a pattern in that of `fancy-regex`.
+fn translated(pattern: &str) -> String {
+    let mut out = String::new();
+    let mut chars = pattern.chars().peekable();
+    let mut class = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some('w') if class => out.push_str(r"\p{L}\p{N}_"),
+                Some('w') => out.push_str(r"[\p{L}\p{N}_]"),
+                Some('W') => out.push_str(r"[^\p{L}\p{N}_]"),
+                Some('s') if class => out.push_str(r"\s\x1c-\x1f"),
+                Some('s') => out.push_str(r"[\s\x1c-\x1f]"),
+                Some('S') => out.push_str(r"[^\s\x1c-\x1f]"),
+                Some('Z') => out.push_str(r"\z"),
+                Some(c) => out.extend(['\\', c]),
+                None => out.push('\\'),
+            },
+            '[' if class => out.push_str(r"\["),
+            // Where Python would only warn, the other reads a set operation.
+            '&' | '~' | '-' if class && chars.peek() == Some(&c) => out.extend(['\\', c]),
+            '[' => {
+                class = true;
+                out.push('[');
+                if chars.next_if_eq(&'^').is_some() {
+                    out.push('^');
+                }
+                if chars.next_if_eq(&']').is_some() {
+                    out.push_str(r"\]");
+                }
+            }
+            ']' if class => {
+                class = false;
+                out.push(']');
+            }
+            // Also before the newline that ends the text.
+            '$' if !class => out.push_str(r"(?=\n?\z)"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn compiled(pattern: &str, anchor: Anchor) -> R<Rc<Regex>> {
+    type Known = RefCell<HashMap<(String, Anchor), Rc<Regex>>>;
+    thread_local!(static KNOWN: Known = RefCell::default());
+    let key = (pattern.to_owned(), anchor);
+    if let Some(known) = KNOWN.with(|known| known.borrow().get(&key).cloned()) {
+        return Ok(known);
+    }
+    let own = translated(pattern);
+    let regex = Regex::new(&match anchor {
+        Anchor::Anywhere => own,
+        Anchor::Start => format!(r"\A(?:{own})"),
+        Anchor::Whole => format!(r"\A(?:{own})\z"),
+    });
+    let regex = Rc::new(regex.map_err(|e| Exc::not_lowered(format!("re of {pattern:?}: {e}")))?);
+    KNOWN.with(|known| known.borrow_mut().insert(key, Rc::clone(&regex)));
+    Ok(regex)
+}
+
+impl Match {
+    fn find(pattern: &str, anchor: Anchor, text: &Rc<str>, from: usize) -> R<Option<Self>> {
+        let regex = compiled(pattern, anchor)?;
+        let found = regex
+            .captures_from_pos(text, from)
+            .map_err(|e| Exc::not_lowered(format!("re of {pattern:?}: {e}")))?;
+        let groups = found.map(|found| {
+            (0..regex.captures_len())
+                .map(|i| found.get(i).map(|m| (m.start(), m.end())))
+                .collect()
+        });
+        Ok(groups.map(|groups| Self {
+            text: Rc::clone(text),
+            groups,
+            regex,
+        }))
+    }
+
+    /// Every match, one after the other.
+    fn all(pattern: &str, text: &Rc<str>) -> R<Vec<Self>> {
+        let mut out = Vec::new();
+        let mut from = Some(0);
+        while let Some(at) = from
+            && let Some(found) = Self::find(pattern, Anchor::Anywhere, text, at)?
+        {
+            let (start, end) = found.span();
+            from = if start == end {
+                text[end..].chars().next().map(|c| end + c.len_utf8())
+            } else {
+                Some(end)
+            };
+            out.push(found);
+        }
+        Ok(out)
+    }
+
+    fn span(&self) -> (usize, usize) {
+        self.groups[0].unwrap_or_default()
+    }
+
+    fn slice(&self, group: usize, default: &Value) -> Value {
+        self.groups[group].map_or_else(
+            || default.clone(),
+            |(start, end)| Value::str(&self.text[start..end]),
+        )
+    }
+
+    /// The number of a group from its number or name.
+    fn number(&self, group: &Value) -> R<usize> {
+        let number = match group {
+            Value::Int(i) => usize::try_from(*i).ok(),
+            Value::Str(name) => self
+                .regex
+                .capture_names()
+                .position(|known| known == Some(&**name)),
+            _ => None,
+        };
+        number
+            .filter(|n| *n < self.groups.len())
+            .ok_or_else(|| Exc::new("IndexError", "no such group"))
+    }
+
+    pub(crate) fn group(&self, group: &Value) -> R {
+        Ok(self.slice(self.number(group)?, &Value::None))
+    }
+
+    /// A position in characters, or -1 for a group that took no part.
+    fn position(&self, group: Option<Value>, end: bool) -> R {
+        let group = self.number(&group.unwrap_or(Value::Int(0)))?;
+        let Some(span) = self.groups[group] else {
+            return Ok(Value::Int(-1));
+        };
+        let at = if end { span.1 } else { span.0 };
+        let chars = self.text[..at].chars().count();
+        i64::try_from(chars)
+            .map(Value::Int)
+            .map_err(|_| Exc::not_lowered("a position"))
+    }
+
+    pub(crate) fn call(&self, name: &'static str, p: &mut Params) -> R<Option<Value>> {
+        Ok(Some(match name {
+            "group" => {
+                let wanted = crate::iter(&p.varargs())?.collect()?;
+                let mut parts = wanted
+                    .iter()
+                    .map(|g| self.group(g))
+                    .collect::<R<Vec<_>>>()?;
+                match parts.len() {
+                    0 => self.slice(0, &Value::None),
+                    1 => parts.remove(0),
+                    _ => Value::tuple(parts),
+                }
+            }
+            "groups" => {
+                let default = p.optional("default")?.unwrap_or(Value::None);
+                let groups = 1..self.groups.len();
+                Value::tuple(groups.map(|i| self.slice(i, &default)).collect())
+            }
+            "groupdict" => {
+                let default = p.optional("default")?.unwrap_or(Value::None);
+                let mut out = Dict::default();
+                for (i, name) in self.regex.capture_names().enumerate() {
+                    if let Some(name) = name {
+                        out.insert(Value::str(name), self.slice(i, &default))?;
+                    }
+                }
+                Value::dict(out)
+            }
+            "start" | "end" => {
+                let group = p.optional("group")?;
+                self.position(group, name == "end")?
+            }
+            _ => return Ok(None),
+        }))
+    }
+}
+
+/// The text of a pattern, given as such or compiled.
+fn pattern(value: &Value) -> R<Rc<str>> {
+    match value {
+        Value::Str(s) | Value::Pattern(s) => Ok(Rc::clone(s)),
+        _ => Err(Exc::type_error(
+            "first argument must be string or compiled pattern",
+        )),
+    }
+}
+
+fn text(value: &Value) -> R<Rc<str>> {
+    match value {
+        Value::Str(s) => Ok(Rc::clone(s)),
+        other => Err(Exc::type_error(format!(
+            "expected string or bytes-like object, got '{}'",
+            other.type_name()
+        ))),
+    }
+}
+
+/// A function of `re`; `None` when it is none of them.
+pub(crate) fn function(ctx: &Ctx, name: &str, p: &mut Params) -> R<Option<Value>> {
+    let Some(name) = name.strip_prefix("re.") else {
+        return Ok(None);
+    };
+    let given = pattern(&p.required("pattern")?)?;
+    if name == "compile" {
+        compiled(&given, Anchor::Anywhere)?;
+        return Ok(Some(Value::Pattern(given)));
+    }
+    method(ctx, &given, name, p)
+}
+
+/// A method of a compiled pattern.
+pub(crate) fn method(ctx: &Ctx, given: &str, name: &str, p: &mut Params) -> R<Option<Value>> {
+    let one = |p: &mut Params, anchor| {
+        let found = Match::find(given, anchor, &text(&p.required("string")?)?, 0)?;
+        Ok(found.map_or(Value::None, |found| Value::Match(Rc::new(found))))
+    };
+    Ok(Some(match name {
+        "match" => one(p, Anchor::Start)?,
+        "fullmatch" => one(p, Anchor::Whole)?,
+        "search" => one(p, Anchor::Anywhere)?,
+        "findall" => {
+            let found = Match::all(given, &text(&p.required("string")?)?)?;
+            let empty = Value::str("");
+            let part = |m: Match| match m.groups.len() {
+                n @ 1..=2 => m.slice(n - 1, &empty),
+                n => Value::tuple((1..n).map(|i| m.slice(i, &empty)).collect()),
+            };
+            Value::list(found.into_iter().map(part).collect())
+        }
+        "sub" => {
+            let by = p.required("repl")?;
+            let whole = text(&p.required("string")?)?;
+            let count = match p.optional("count")? {
+                None | Some(Value::Int(0)) => usize::MAX,
+                Some(Value::Int(n)) => usize::try_from(n).unwrap_or(0),
+                _ => return Err(Exc::type_error("count must be an integer")),
+            };
+            if matches!(&by, Value::Str(by) if by.contains('\\')) {
+                return Err(Exc::not_lowered("a replacement with a backslash"));
+            }
+            let (mut out, mut done) = (String::new(), 0);
+            for found in Match::all(given, &whole)?.into_iter().take(count) {
+                let (start, end) = found.span();
+                out.push_str(&whole[done..start]);
+                done = end;
+                out.push_str(&match &by {
+                    Value::Str(by) => Rc::clone(by),
+                    by => {
+                        let found = Value::Match(Rc::new(found));
+                        text(&call_value(ctx, by, Args::new().pos(found))?)?
+                    }
+                });
+            }
+            out.push_str(&whole[done..]);
+            Value::str(out)
+        }
+        _ => return Ok(None),
+    }))
+}

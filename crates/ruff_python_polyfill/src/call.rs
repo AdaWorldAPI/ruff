@@ -14,6 +14,20 @@ pub struct Method {
     pub f: fn(&Ctx, Args) -> R,
 }
 
+/// Ends the name of a [`Method`] that reads an attribute.
+pub const GETTER: &str = "@get";
+
+/// The object of `super(Class, object)`, which must be a record of a model that
+/// inherits from the class.
+pub fn of_model(object: Value, models: &[&str]) -> R {
+    match &object {
+        Value::Records(r) if models.contains(&&*r.model) => Ok(object),
+        _ => Err(Exc::type_error(
+            "super(type, obj): obj must be an instance or subtype of type",
+        )),
+    }
+}
+
 /// A module function the compiler lowered, by qualified name.
 pub type Function = (&'static str, fn(&Ctx, Args) -> R);
 
@@ -49,6 +63,18 @@ impl Ctx {
         let value = make(self)?;
         self.globals.borrow_mut().insert(name, value.clone());
         Ok(value)
+    }
+
+    /// What a property or a class attribute of a model is compiled to.
+    pub fn getter(&self, model: &str, name: &str) -> Option<&'static Method> {
+        let wanted = || name.bytes().chain(GETTER.bytes());
+        self.methods
+            .binary_search_by(|m| {
+                let model = m.model.cmp(model);
+                model.then_with(|| m.name.bytes().cmp(wanted()))
+            })
+            .ok()
+            .map(|i| &self.methods[i])
     }
 
     pub fn method(&self, model: &str, name: &str) -> Option<&'static Method> {

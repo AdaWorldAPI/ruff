@@ -285,15 +285,17 @@ fn super_may_name_its_own_class() {
         let compiled = compile(&config, &read).unwrap();
         let code = emit::lib_rs(&config, &compiled);
         let resolved = code.contains("self::shape__area__0(ctx, rt::Args::new().pos(");
+        let checked = code.contains("rt::call::of_model(");
+        assert_eq!(checked, resolved && !arguments.is_empty(), "{code}");
         let slag = report::report(&config, &compiled).not_lowered;
         assert_eq!(resolved, slag == 0, "{arguments}");
         slag
     };
+    assert_eq!(slag(""), 0);
     assert_eq!(slag("Shape, self"), 0);
-    // Another class begins the search elsewhere, and another object is not
-    // the one the method was called on.
+    // Another class begins the search elsewhere.
     assert_eq!(slag("Circle, self"), 1);
-    assert_eq!(slag("Shape, other"), 1);
+    assert_eq!(slag("Shape, self[0]"), 0);
     // Nor is a local variable the class whose name it has.
     let text = EXTENSION.replace(
         "return super()",
@@ -683,6 +685,114 @@ fn what_the_host_answers_instead_of_the_slice_needs_a_reason() {
             "demo:shape.area answered_by layer:instead",
             "demo:any.fetchall answered_by layer:sql",
         ]
+    );
+}
+
+const ATTRIBUTES: &str = "
+class Base(Model):
+    _name = 'base'
+    part = 'a'
+    pair = part + 'b'
+    _key = [pair, part]
+    _plain = 'plain'
+    label = fields.Char()
+    def _twice(self):
+        return [self._key, self._shown, self._plain, self.label]
+    @property
+    def _shown(self):
+        return 'base'
+class Heir(Model):
+    _name = 'heir'
+    _inherit = 'base'
+    _plain = 'heir'
+    @property
+    def _shown(self):
+        return super()._shown + self._name
+    def rebound(self):
+        self = self.browse(7)
+        return super().rebound()
+class Late(Model):
+    _name = 'late'
+    part = 'a'
+    joined = part + 'b'
+    part = joined + 'c'
+    last = part + joined
+    def f(self):
+        return self.last
+";
+
+/// What is read and not called is compiled like a method without arguments.
+#[test]
+fn class_attributes_and_properties() {
+    let compiled = |roots: &[&str]| {
+        let config = config(roots, "[boundary]\nbase = ['rebound']");
+        let read = |p: &str| Ok(if p == "base.py" { ATTRIBUTES } else { "" }.to_owned());
+        let compiled = compile(&config, &read).unwrap();
+        let slag = report::report(&config, &compiled).slag;
+        let slag: Vec<_> = slag.into_iter().flat_map(|s| s.items).collect();
+        (emit::lib_rs(&config, &compiled), slag)
+    };
+    let (code, slag) = compiled(&["base._twice", "heir.rebound"]);
+    assert!(slag.is_empty(), "{slag:?}");
+    for (model, name, ident) in [
+        ("base", "_key@get", "base___key_get"),
+        ("base", "_shown@get", "base___shown_get"),
+        ("heir", "_key@get", "base___key_get"),
+        ("heir", "_plain@get", "heir___plain_get"),
+        ("heir", "_shown@get", "heir___shown_get"),
+    ] {
+        let row = format!("rt::Method {{ model: {model:?}, name: {name:?}, f: {ident} }}");
+        assert_eq!(code.matches(&row).count(), 1, "{row}: {code}");
+    }
+    // A field is the host's.
+    assert!(!code.contains("label_get"));
+    assert!(code.contains("self::base___shown_get(ctx, rt::Args::new().pos("));
+    // `super()` takes what its first parameter holds by then.
+    assert!(code.contains("rt::ops::call_super(ctx, &rt::call::load(&l_self, \"self\")?"));
+    // Two values of one name are not told apart.
+    assert_eq!(compiled(&["late.f"]).1.len(), 1);
+}
+
+#[test]
+fn the_host_answers_functions() {
+    let text = "
+from app.tools import shown, hidden
+class M(Model):
+    _name = 'm'
+    def f(self):
+        return map(shown, [shown(1, by=2)])
+    def g(self):
+        return hidden(1)
+";
+    let config = config(
+        &["m.f", "m.g"],
+        "[boundary]\nfunctions = ['app.tools.shown']",
+    );
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let compiled = compile(&config, &read).unwrap();
+    assert_eq!(report::report(&config, &compiled).not_lowered, 1);
+    let code = emit::lib_rs(&config, &compiled);
+    assert_eq!(
+        code.matches("ctx.host.function(ctx, \"app.tools.shown\", ")
+            .count(),
+        2
+    );
+    let ledger = &report::files(&config, &compiled)["demo.boundary.tsv"];
+    assert!(ledger.contains("shown\tNOT_FOUND\t1\t-\t-\n"), "{ledger}");
+
+    // One of the slice is cut off for a reason.
+    let text = "def own():\n    return 1\nclass M(Model):\n    _name = 'm'\n    def f(self):\n        return own()\n";
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let with = |instead: &str| {
+        let boundary = format!("[boundary]\nfunctions = ['base.own']\n{instead}");
+        let config = self::config(&["m.f"], &boundary);
+        compile(&config, &read).map(|compiled| emit::lib_rs(&config, &compiled))
+    };
+    let error = with("").err().unwrap().to_string();
+    assert!(error.contains("cuts base.own without a reason"), "{error}");
+    let code = with("instead = { 'base.own' = 'x' }").unwrap();
+    assert!(
+        code.contains("ctx.host.function(ctx, \"base.own\", ") && !code.contains("fn base__own(")
     );
 }
 

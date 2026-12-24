@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use ruff_codegraph::fnv;
+use ruff_python_polyfill::call::GETTER;
 use ruff_spo_triplet::{Predicate, Provenance, Triple, to_ndjson};
 use serde::Serialize;
 
@@ -114,6 +115,10 @@ fn crossings<'a>(config: &'a Config, compiled: &'a Compiled) -> Crossings<'a> {
     for name in &config.boundary.calls {
         callers.entry(name).or_default();
     }
+    for function in &config.boundary.functions {
+        let name = function.rsplit('.').next().unwrap_or(function);
+        callers.entry(name).or_default();
+    }
     // The stub of what was not lowered asks nobody.
     let lowered = compiled.program.units.iter().filter(|u| u.failed.is_none());
     for unit in lowered {
@@ -128,6 +133,7 @@ fn crossings<'a>(config: &'a Config, compiled: &'a Compiled) -> Crossings<'a> {
 
 /// A method as the harvest of the source names it.
 pub(crate) fn iri(ns: &str, model: &str, name: &str) -> String {
+    let name = name.trim_end_matches(GETTER);
     format!("{ns}:{}.{name}", model.replace('.', "_"))
 }
 
@@ -168,7 +174,10 @@ fn facts(config: &Config, compiled: &Compiled, callers: &Crossings<'_>) -> Vec<T
 /// method and the declared reason says why it is cut off. Otherwise the kind is
 /// the layer of the intake that defines it, or `NOT_FOUND`.
 fn boundary(config: &Config, compiled: &Compiled, callers: &Crossings<'_>) -> String {
-    let declared = config.boundary.calls.iter().map(String::as_str);
+    let declares = |name: &str| {
+        let mut functions = config.boundary.functions.iter();
+        config.boundary.answers(name) || functions.any(|f| f.rsplit('.').next() == Some(name))
+    };
     let mut out = String::from("#version 1\n#schema name\tkind\tcallers\tdefined\treason\n");
     for (name, asked) in callers {
         let (kind, places, reason) = match config.boundary.instead.get(*name) {
@@ -180,8 +189,8 @@ fn boundary(config: &Config, compiled: &Compiled, callers: &Crossings<'_>) -> St
                     none if none.is_empty() => "NOT_FOUND".to_owned(),
                     layers => layers.to_uppercase(),
                 };
-                let known = declared.clone().any(|own| own == *name);
-                (kind, places, if known { "-" } else { "undeclared" })
+                let reason = if declares(name) { "-" } else { "undeclared" };
+                (kind, places, reason)
             }
         };
         let places = match places.join(",") {

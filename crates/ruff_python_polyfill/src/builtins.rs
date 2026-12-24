@@ -1,5 +1,6 @@
 //! Builtin and standard-library functions and types, by qualified name.
 
+use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::num::IntErrorKind;
 use std::rc::Rc;
@@ -52,6 +53,7 @@ pub const NAMES: &[&str] = &[
     "json.dumps",
     "len",
     "list",
+    "logging.getLogger",
     "map",
     "math.ceil",
     "math.copysign",
@@ -81,8 +83,15 @@ pub const NAMES: &[&str] = &[
     "odoo.fields.Date.to_string",
     "odoo.fields.Date.today",
     "odoo.frozendict",
+    "odoo.tools.misc.StackMap",
     "odoo.translate",
     "range",
+    "re.compile",
+    "re.findall",
+    "re.fullmatch",
+    "re.match",
+    "re.search",
+    "re.sub",
     "repr",
     "reversed",
     "round",
@@ -757,8 +766,20 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let parts = items(&p.varargs())?.iter().map(iter).collect::<R<_>>()?;
             Iter::Zip { parts, strict }.into_value()
         }
+        "logging.getLogger" => {
+            p.optional("name")?;
+            Value::Logger
+        }
+        "odoo.tools.misc.StackMap" => {
+            let first = p.optional("m")?.filter(|m| !m.is_none());
+            Value::StackMap(Rc::new(RefCell::new(first.into_iter().collect())))
+        }
         _ => crate::date::call(ctx, name, &mut p)?
             .map_or_else(|| crate::sql::call(name, &mut p), |out| Ok(Some(out)))?
+            .map_or_else(
+                || crate::regex::function(ctx, name, &mut p),
+                |out| Ok(Some(out)),
+            )?
             .ok_or_else(|| Exc::not_lowered(format!("{name}()")))?,
     };
     p.finish()?;
@@ -782,6 +803,9 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
             crate::recordset::field(ctx, r, name)
         }
         Value::Records(r) if ctx.method(&r.model, name).is_some() => method(),
+        Value::Records(r) if let Some(getter) = ctx.getter(&r.model, name) => {
+            (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))))
+        }
         Value::Records(r) => {
             match find(crate::recordset::ATTRIBUTES).or_else(|| find(crate::recordset::NAMES)) {
                 Some(name) => crate::recordset::attr(ctx, r, name),
@@ -827,6 +851,30 @@ pub fn len(value: &Value) -> R<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The last map that has a key answers, and `popmap` uncovers the others.
+    #[test]
+    fn a_stack_of_maps() {
+        let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), &[], 12);
+        let map = |value| {
+            let mut map = Dict::default();
+            map.insert(Value::str("k"), Value::Int(value)).unwrap();
+            Args::new().pos(Value::dict(map))
+        };
+        let stack = call(&ctx, "odoo.tools.misc.StackMap", Args::new()).unwrap();
+        let get = || ops::getitem(&ctx, &stack, &Value::str("k"));
+        let missing = get().err().unwrap();
+        assert_eq!(&*missing.kind, "KeyError");
+        for value in [1, 2] {
+            ops::call_method(&ctx, &stack, "pushmap", map(value)).unwrap();
+        }
+        ops::call_method(&ctx, &stack, "pushmap", Args::new()).unwrap();
+        for value in [2, 2, 1] {
+            assert!(get().unwrap().py_eq(&Value::Int(value)));
+            ops::call_method(&ctx, &stack, "popmap", Args::new()).unwrap();
+        }
+        assert!(get().is_err() && !stack.truthy());
+    }
 
     /// A command begins with the constant of its name.
     #[test]

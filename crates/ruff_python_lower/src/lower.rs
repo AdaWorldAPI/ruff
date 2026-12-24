@@ -15,6 +15,7 @@ use ruff_python_ast::{
     Parameters, Pattern, Singleton, Stmt, StmtFunctionDef, StmtMatch, StmtTry, UnaryOp, WithItem,
 };
 use ruff_python_polyfill as polyfill;
+use ruff_python_polyfill::call::GETTER;
 use ruff_text_size::{Ranged, TextRange};
 
 use crate::config::Config;
@@ -363,15 +364,19 @@ impl<'a> Lowerer<'a> {
                 nth,
             } => {
                 let id = self.definitions(model, method)[*nth];
-                let Some(def) = self.slice.def(id) else {
-                    return;
-                };
-                let qualified = format!("{model}.{method}");
+                let slice = self.slice;
+                let qualified = format!("{model}.{}", method.trim_end_matches(GETTER));
                 let mut body = Body::new(self, id.module, &qualified);
                 body.owner = Some((model.clone(), method.clone(), *nth));
-                let code = body.def(def, &name);
+                let (range, code) = match slice.def(id) {
+                    Some(def) => (def.range(), body.def(def, &name)),
+                    None => {
+                        let range = slice.range(id);
+                        (range, body.class_attribute(id, range, &name))
+                    }
+                };
                 let calls = body.calls;
-                (id.module, qualified, def.range(), (code, calls))
+                (id.module, qualified, range, (code, calls))
             }
             Unit::Function {
                 module,
@@ -460,6 +465,9 @@ impl<'a> Lowerer<'a> {
                 self.out.primitives.insert((*constant).to_owned());
                 return Some(Target::Constant(constant));
             }
+            if self.config.boundary.functions.contains(&name) {
+                return Some(Target::Host(name));
+            }
             if let Some((owner, last)) = name.rsplit_once('.')
                 && let Some(module) = self.slice.module(owner)
             {
@@ -516,6 +524,8 @@ enum Target {
     /// A primitive that is a value.
     Constant(&'static str),
     Unit(Unit),
+    /// A function that the host answers.
+    Host(String),
 }
 
 /// One function being lowered.
@@ -532,6 +542,8 @@ struct Body<'l, 'a> {
     part: Part,
     /// The name of the receiver parameter, while nothing rebinds it.
     receiver: Option<String>,
+    /// The name of that parameter, whatever is bound to it: `super()` takes it.
+    first: Option<String>,
     frames: Vec<Frame>,
     blocks: Vec<Block>,
     /// The variables of the exceptions being handled, for a bare `raise`.
@@ -564,6 +576,7 @@ impl<'l, 'a> Body<'l, 'a> {
             context_manager: false,
             part: Part::Whole,
             receiver: None,
+            first: None,
             frames: Vec::new(),
             blocks: Vec::new(),
             handling: Vec::new(),
@@ -590,6 +603,13 @@ impl<'l, 'a> Body<'l, 'a> {
         self.fail(node, Reason::Syntax, what)
     }
 
+    /// A call of a function that the host answers, named by its last part.
+    fn host_edge(&mut self, function: &str, range: TextRange) {
+        let name = function.rsplit('.').next().unwrap_or(function);
+        let callee = format!("{}::host::{name}", self.l.config.namespace);
+        self.call_edge(Edge::Host, callee, range);
+    }
+
     fn call_edge(&mut self, edge: Edge, callee: String, range: TextRange) {
         self.calls.insert(Call {
             edge,
@@ -599,6 +619,31 @@ impl<'l, 'a> Body<'l, 'a> {
     }
 
     // ── functions ─────────────────────────────────────────────────────────
+
+    /// A class attribute as a method that reads it. Its value is made once.
+    fn class_attribute(&mut self, id: MethodId, range: TextRange, name: &str) -> R {
+        let slice = self.l.slice;
+        let Some((value, taken)) = slice.class_value(id) else {
+            return self.syntax(&range, "this class attribute");
+        };
+        self.frames.push(Frame {
+            locals: BTreeMap::new(),
+            function: true,
+        });
+        let mut code = String::new();
+        for (name, value) in taken {
+            let _ = writeln!(code, "let l_{name} = {};", self.expr(value)?);
+            if let Some(frame) = self.frames.last_mut() {
+                frame.locals.insert(name.to_owned(), Mode::Plain);
+            }
+        }
+        let value = self.expr(value)?;
+        self.frames.pop();
+        let key = format!("{}#{}", self.path[0], id.module);
+        Ok(format!(
+            "pub fn {name}(ctx: &rt::Ctx, _: rt::Args) -> rt::R {{\nctx.global({key:?}, |ctx| {{\n{code}Ok({value})\n}})\n}}\n"
+        ))
+    }
 
     fn def(&mut self, def: &StmtFunctionDef, name: &str) -> R {
         if def.is_async {
@@ -618,7 +663,8 @@ impl<'l, 'a> Body<'l, 'a> {
                 self.context_manager = true;
                 continue;
             }
-            if !known.as_deref().is_some_and(|d| TRANSPARENT.contains(&d)) {
+            let getter = known.as_deref() == Some("property") && self.owner.is_some();
+            if !getter && !known.as_deref().is_some_and(|d| TRANSPARENT.contains(&d)) {
                 return self.fail(
                     decorator,
                     Reason::Decorator,
@@ -632,8 +678,10 @@ impl<'l, 'a> Body<'l, 'a> {
         }
         if self.owner.is_some() {
             let first = def.parameters.iter_non_variadic_params().next();
-            self.receiver = first
-                .map(|p| p.name().to_string())
+            self.first = first.map(|p| p.name().to_string());
+            self.receiver = self
+                .first
+                .clone()
                 .filter(|_| !rebinds_first(&def.parameters, &def.body));
         }
         let body = self.function_body(&def.parameters, &def.body, &scope, def.name.as_str())?;
@@ -888,9 +936,19 @@ impl<'l, 'a> Body<'l, 'a> {
         let Some(qualified) = self.dotted(e) else {
             return self.syntax(e, "an expression as a name");
         };
+        if qualified == "__name__" {
+            let name = &self.l.slice.modules[self.module].name;
+            return Ok(format!("rt::Value::str({name:?})"));
+        }
         match self.l.resolve(&qualified) {
             Some(Target::Primitive(p)) => Ok(format!("rt::Value::Builtin({p:?})")),
             Some(Target::Constant(c)) => Ok(format!("rt::builtins::constant({c:?})?")),
+            Some(Target::Host(name)) => {
+                self.host_edge(&name, e.range());
+                Ok(format!(
+                    "rt::func({name:?}, |ctx, args| ctx.host.function(ctx, {name:?}, args))"
+                ))
+            }
             Some(Target::Unit(unit)) => {
                 let (name, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));
                 self.call_edge(Edge::Resolved, symbol, e.range());
@@ -993,6 +1051,10 @@ impl<'l, 'a> Body<'l, 'a> {
                 Expr::Yield(y) => {
                     let v = self.yielded(y.value.as_deref())?;
                     format!("yielded.push({v});\n")
+                }
+                Expr::YieldFrom(y) if self.generator.last() == Some(&true) => {
+                    let from = self.expr(&y.value)?;
+                    format!("yielded.extend(rt::iter(&{from})?.collect()?);\n")
                 }
                 value => format!("{};\n", self.expr(value)?),
             },
@@ -1670,10 +1732,18 @@ impl<'l, 'a> Body<'l, 'a> {
                 if self.dotted(e).is_some() {
                     return self.global(e);
                 }
-                let value = self.expr(&a.value)?;
                 let name = a.attr.as_str();
+                let getter = format!("{name}{GETTER}");
+                if let Expr::Call(inner) = &*a.value
+                    && matches!(&*inner.func, Expr::Name(n) if n.id.as_str() == "super")
+                    && self.mode("super").is_none()
+                {
+                    return self.super_call(e, &getter, inner, None);
+                }
+                let value = self.expr(&a.value)?;
                 // A method read as a value is reached like a call of it.
                 self.reach(&a.value, name, e.range());
+                self.reach(&a.value, &getter, e.range());
                 format!("rt::ops::attr(ctx, &{value}, {})?", string(name))
             }
             Expr::Call(c) => self.call(c)?,
@@ -2049,7 +2119,7 @@ impl<'l, 'a> Body<'l, 'a> {
             && n.id.as_str() == "super"
             && self.mode("super").is_none()
         {
-            return self.super_call(c, a.attr.as_str(), inner);
+            return self.super_call(&c.func, a.attr.as_str(), inner, Some(&c.arguments));
         }
         if let Some(qualified) = self.dotted(&c.func) {
             let Some(target) = self.l.resolve(&qualified) else {
@@ -2072,6 +2142,11 @@ impl<'l, 'a> Body<'l, 'a> {
                         self.args(&c.arguments, false)?
                     ))
                 }
+                Target::Host(name) => {
+                    self.host_edge(&name, c.range());
+                    let args = self.args(&c.arguments, false)?;
+                    Ok(format!("ctx.host.function(ctx, {name:?}, {args})?"))
+                }
                 Target::Unit(_) | Target::Constant(_) => {
                     let f = self.expr(&c.func)?;
                     Ok(format!(
@@ -2084,13 +2159,14 @@ impl<'l, 'a> Body<'l, 'a> {
         if let Expr::Attribute(a) = &*c.func {
             let name = a.attr.as_str();
             let receiver = self.expr(&a.value)?;
-            if !self.reach(&a.value, name, c.range()) && !known_method(name) {
+            let answers = self.l.config.boundary.declares(name);
+            if !self.reach(&a.value, name, c.range()) && (answers || !known_method(name)) {
                 self.call_edge(
                     Edge::Host,
                     format!("{}::host::{name}", self.l.config.namespace),
                     c.range(),
                 );
-                if !self.l.config.boundary.declares(name) {
+                if !answers {
                     let open = Residual {
                         reason: Reason::UnknownMethod,
                         what: name.to_owned(),
@@ -2195,40 +2271,61 @@ impl<'l, 'a> Body<'l, 'a> {
         true
     }
 
-    /// Whether this is `super()`, or `super(Class, self)` in a method of that
-    /// class, which is the same.
-    fn is_plain_super(&self, inner: &ExprCall) -> bool {
+    /// Of `super()` and of `super(Class, object)` in a method of that class, the
+    /// object if one is given. The search of another class begins elsewhere.
+    fn super_object<'e>(&self, inner: &'e ExprCall) -> R<Option<&'e Expr>> {
         if inner.arguments.is_empty() {
-            return true;
+            return Ok(None);
         }
-        let (Some((model, name, nth)), Some(receiver)) = (&self.owner, &self.receiver) else {
-            return false;
-        };
-        let defs = self.l.slice.methods.get(&(model.clone(), name.clone()));
-        let own = defs.and_then(|defs| self.l.slice.class_name(*defs.get(*nth)?));
-        inner.arguments.keywords.is_empty()
-            && matches!(&*inner.arguments.args, [Expr::Name(class), Expr::Name(object)]
+        let own = self.owner.as_ref().and_then(|(model, name, nth)| {
+            let defs = self.l.slice.methods.get(&(model.clone(), name.clone()))?;
+            self.l.slice.class_name(*defs.get(*nth)?)
+        });
+        match &*inner.arguments.args {
+            [Expr::Name(class), object]
                 if Some(class.id.as_str()) == own
                     && self.mode(class.id.as_str()).is_none()
-                    && object.id.as_str() == receiver)
+                    && inner.arguments.keywords.is_empty() =>
+            {
+                Ok(Some(object))
+            }
+            _ => self.fail(inner, Reason::Super, "super() of another class"),
+        }
     }
 
-    fn super_call(&mut self, c: &ExprCall, name: &str, inner: &ExprCall) -> R {
+    /// What `super()` calls the next definition on. An object that is given
+    /// must be of a model that has this definition.
+    fn super_receiver(&mut self, at: &Expr, object: Option<&Expr>, model: &str) -> R {
+        let Some(object) = object else {
+            let Some(first) = self.first.clone() else {
+                return self.fail(at, Reason::Super, "super()");
+            };
+            return self.load(at, &first);
+        };
+        let object = self.expr(object)?;
+        let heirs: Vec<String> = self.l.slice.heirs(model).into_iter().collect();
+        Ok(format!("rt::call::of_model({object}, &{heirs:?})?"))
+    }
+
+    fn super_call(
+        &mut self,
+        at: &Expr,
+        name: &str,
+        inner: &ExprCall,
+        arguments: Option<&Arguments>,
+    ) -> R {
         let function_frames = self.frames.iter().filter(|f| f.function).count();
-        let (Some((model, own, nth)), Some(receiver), true, 1) = (
-            self.owner.clone(),
-            self.receiver.clone(),
-            self.is_plain_super(inner),
-            function_frames,
-        ) else {
-            return self.fail(c, Reason::Super, format!("super().{name}"));
+        let object = self.super_object(inner)?;
+        let (Some((model, own, nth)), 1) = (self.owner.clone(), function_frames) else {
+            return self.fail(at, Reason::Super, format!("super().{name}"));
         };
         if own != name {
-            return self.fail(c, Reason::Super, format!("super().{name}"));
+            return self.fail(at, Reason::Super, format!("super().{name}"));
         }
         // Before the earliest definition of a model come those that it inherits,
         // which must be the same for whatever inherits from the model.
         let slice = self.l.slice;
+        let own_model = model.clone();
         let next = if nth > 0 {
             Definer::Model(model)
         } else {
@@ -2248,14 +2345,15 @@ impl<'l, 'a> Body<'l, 'a> {
             Definer::Model(next) => Some(next),
             Definer::Nobody if boundary.answers(name) => None,
             Definer::Nobody | Definer::Unknown => {
-                return self.fail(c, Reason::Super, format!("super().{name}"));
+                return self.fail(at, Reason::Super, format!("super().{name}"));
             }
         };
         let Some(next) = next else {
             let symbol = format!("{}::host::{name}", self.l.config.namespace);
-            self.call_edge(Edge::Host, symbol, c.range());
-            let this = self.load(&c.func, &receiver)?;
-            let args = self.args(&c.arguments, false)?;
+            self.call_edge(Edge::Host, symbol, at.range());
+            let this = self.super_receiver(at, object, &own_model)?;
+            let args =
+                arguments.map_or_else(|| Ok("rt::Args::new()".into()), |a| self.args(a, false))?;
             return Ok(format!(
                 "rt::ops::call_super(ctx, &{this}, {}, {args})?",
                 string(name)
@@ -2272,10 +2370,11 @@ impl<'l, 'a> Body<'l, 'a> {
             nth,
         };
         let (ident, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));
-        self.call_edge(Edge::Resolved, symbol, c.range());
+        self.call_edge(Edge::Resolved, symbol, at.range());
         self.l.enqueue(unit);
-        let this = self.load(&c.func, &receiver)?;
-        let args = self.args(&c.arguments, false)?;
+        let this = self.super_receiver(at, object, &own_model)?;
+        let args =
+            arguments.map_or_else(|| Ok("rt::Args::new()".into()), |a| self.args(a, false))?;
         let args = args.replacen(
             "rt::Args::new()",
             &format!("rt::Args::new().pos({this})"),

@@ -11,10 +11,12 @@ use ruff_python_ast::{
     Decorator, ExceptHandler, Expr, ExprContext, ModModule, Stmt, StmtFunctionDef,
 };
 use ruff_python_parser::parse_module;
+use ruff_python_polyfill::call::GETTER;
 use ruff_source_file::LineIndex;
-use ruff_text_size::{Ranged, TextSize};
+use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use crate::config::{Boundary, Config, is_method};
+use crate::names::Scope;
 
 pub struct Module {
     pub name: String,
@@ -362,6 +364,36 @@ fn is_field(func: &Expr) -> bool {
         if matches!(&*a.value, Expr::Name(n) if n.id.as_str() == "fields"))
 }
 
+/// The name and the value of a plain assignment.
+fn assigned(stmt: &Stmt) -> Option<(&str, &Expr)> {
+    match stmt {
+        Stmt::Assign(a) => match a.targets.as_slice() {
+            [Expr::Name(n)] => Some((n.id.as_str(), &a.value)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The name in [`Slice::methods`] of what a statement of a class defines. What
+/// is read and not called, a property or a class attribute that is no field,
+/// ends in [`GETTER`].
+fn defined(stmt: &Stmt) -> Option<String> {
+    if let Stmt::FunctionDef(f) = stmt {
+        let property =
+            |d: &Decorator| matches!(&d.expression, Expr::Name(n) if n.id.as_str() == "property");
+        let getter = if f.decorator_list.iter().any(property) {
+            GETTER
+        } else {
+            ""
+        };
+        return Some(format!("{}{getter}", f.name));
+    }
+    let (name, value) = assigned(stmt)?;
+    let field = matches!(value, Expr::Call(c) if is_field(&c.func));
+    (!field).then(|| format!("{name}{GETTER}"))
+}
+
 /// A string literal assigned to `name` in a class body.
 fn class_string(body: &[Stmt], name: &str) -> Option<String> {
     body.iter().find_map(|stmt| match stmt {
@@ -454,11 +486,8 @@ impl Slice {
                     known.push(other);
                 }
                 for (s, stmt) in class.body.iter().enumerate() {
-                    if let Stmt::FunctionDef(f) = stmt {
-                        let defs = slice
-                            .methods
-                            .entry((model.clone(), f.name.to_string()))
-                            .or_default();
+                    if let Some(name) = defined(stmt) {
+                        let defs = slice.methods.entry((model.clone(), name)).or_default();
                         // Within one class a later definition replaces the
                         // earlier; `super()` never reaches that one.
                         if defs.last().is_some_and(|d| (d.module, d.class) == (at, c)) {
@@ -485,6 +514,45 @@ impl Slice {
             },
             _ => None,
         }
+    }
+
+    pub fn range(&self, id: MethodId) -> TextRange {
+        match self.modules[id.module].ast.body.get(id.class) {
+            Some(Stmt::ClassDef(class)) => class.body[id.stmt].range(),
+            _ => TextRange::default(),
+        }
+    }
+
+    /// A class attribute: its value, and the names before it in the class that
+    /// the value takes, each with its own value, in order. `None` for one whose
+    /// names are bound in another way.
+    pub fn class_value(&self, id: MethodId) -> Option<(&Expr, Vec<(&str, &Expr)>)> {
+        let Stmt::ClassDef(class) = self.modules[id.module].ast.body.get(id.class)? else {
+            return None;
+        };
+        let (_, value) = assigned(class.body.get(id.stmt)?)?;
+        let mut taken: Vec<(usize, &str, &Expr)> = Vec::new();
+        let mut wanted = vec![(id.stmt, value)];
+        while let Some((before, value)) = wanted.pop() {
+            for name in Scope::lambda(None, value).free() {
+                let binds = |stmt: &&Stmt| Scope::statement(stmt).binds(&name);
+                let mut earlier = class.body[..before].iter().enumerate();
+                if let Some((at, stmt)) = earlier.rfind(|(_, stmt)| binds(stmt)) {
+                    let (name, value) = assigned(stmt)?;
+                    if !taken.iter().any(|(known, ..)| *known == at) {
+                        taken.push((at, name, value));
+                        wanted.push((at, value));
+                    }
+                }
+            }
+        }
+        taken.sort_by_key(|(at, ..)| *at);
+        // One name with two values in one class is no plain list of names.
+        let names: BTreeSet<&str> = taken.iter().map(|(_, name, _)| *name).collect();
+        (names.len() == taken.len()).then(|| {
+            let taken = taken.into_iter().map(|(_, name, value)| (name, value));
+            (value, taken.collect())
+        })
     }
 
     /// The name of the class that a definition is in.
@@ -603,6 +671,13 @@ impl Slice {
         (layers, places)
     }
 
+    fn has_function(&self, qualified: &str) -> bool {
+        qualified.rsplit_once('.').is_some_and(|(module, name)| {
+            let module = self.module(module);
+            module.is_some_and(|m| self.modules[m].function(name).is_some())
+        })
+    }
+
     /// A method that the slice defines is only cut off by the boundary for a
     /// declared reason.
     pub fn check_boundary(&self, boundary: &Boundary) -> Result<()> {
@@ -611,7 +686,8 @@ impl Slice {
             if reason.trim().is_empty() || reason.contains(char::is_control) {
                 bail!("the reason of {name} in [boundary.instead] must be one line of text");
             }
-            if !boundary.calls.contains(name) || self.places(name).is_empty() {
+            let function = boundary.functions.contains(name) && self.has_function(name);
+            if !function && (!boundary.calls.contains(name) || self.places(name).is_empty()) {
                 bail!("[boundary.instead] names {name}, which is no call that the slice defines");
             }
         }
@@ -624,6 +700,10 @@ impl Slice {
         }
         if let Some(name) = boundary.base.iter().find(|n| boundary.calls.contains(n)) {
             bail!("{name} is both in [boundary] calls and in its base");
+        }
+        let own = |f: &&String| self.has_function(f) && !boundary.instead.contains_key(*f);
+        if let Some(function) = boundary.functions.iter().find(own) {
+            bail!("[boundary] cuts {function} without a reason in [boundary.instead]");
         }
         let undeclared: Vec<String> = boundary
             .calls

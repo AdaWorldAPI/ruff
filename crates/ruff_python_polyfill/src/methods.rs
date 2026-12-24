@@ -15,40 +15,62 @@ pub const NAMES: &[&str] = &[
     "clear",
     "copy",
     "count",
+    "debug",
+    "difference",
     "discard",
+    "end",
     "endswith",
     "enter_context",
     "extend",
+    "findall",
+    "format",
+    "fullmatch",
     "get",
+    "group",
+    "groupdict",
+    "groups",
     "index",
+    "info",
     "insert",
+    "intersection",
     "is_integer",
+    "isdigit",
     "isoformat",
     "isoweekday",
     "issubset",
     "items",
     "join",
     "keys",
+    "ljust",
     "lower",
     "lstrip",
+    "match",
     "pop",
     "popitem",
+    "popmap",
+    "pushmap",
     "remove",
     "replace",
     "reverse",
+    "rjust",
     "rstrip",
+    "search",
     "setdefault",
     "sort",
     "split",
+    "start",
     "startswith",
     "strftime",
     "strip",
+    "sub",
     "toordinal",
     "union",
     "update",
     "upper",
     "values",
+    "warning",
     "weekday",
+    "zfill",
 ];
 
 fn text(value: &Value) -> R<Rc<str>> {
@@ -82,6 +104,9 @@ pub(crate) fn holds(value: &Value) -> bool {
 pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
     if let (Value::ExitStack(stack), "enter_context") = (value, name) {
         return crate::context::enter_context(ctx, stack, args);
+    }
+    if let (Value::Str(template), "format") = (value, name) {
+        return crate::format::template(template, &args);
     }
     let mut p = Params::new(name, args);
     let missing = || ops::no_attribute(value, name);
@@ -261,6 +286,19 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 }
             }
         }
+        Value::Set(_) | Value::FrozenSet(_) if matches!(name, "difference" | "intersection") => {
+            let mut out = value.with_set(Clone::clone);
+            for other in iter(&p.varargs())?.collect()? {
+                let other = Set::collect(iter(&other)?.collect()?)?;
+                let common = name == "intersection";
+                out.map
+                    .retain(|key, ()| other.map.contains_key(key) == common);
+            }
+            match value {
+                Value::FrozenSet(_) => Value::FrozenSet(Rc::new(out)),
+                _ => Value::set(out),
+            }
+        }
         Value::Set(s) => match name {
             "add" => {
                 let key = Key::new(p.required("elem")?)?;
@@ -318,6 +356,37 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 Value::str(parts.join(s))
             }
             "lower" => Value::str(s.to_lowercase()),
+            "isdigit" => {
+                if s.chars().any(|c| !c.is_ascii() && c.is_numeric()) {
+                    return Err(Exc::not_lowered("isdigit() beyond ASCII"));
+                }
+                Value::Bool(!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+            }
+            "ljust" | "rjust" | "zfill" => {
+                let width = p.required("width")?;
+                let Value::Int(width) = width else {
+                    return Err(Exc::type_error("the width must be an integer"));
+                };
+                let by = match p.optional("fillchar")? {
+                    _ if name == "zfill" => "0".into(),
+                    None => " ".into(),
+                    Some(by) => text(&by)?,
+                };
+                if by.chars().count() != 1 {
+                    return Err(Exc::type_error(
+                        "The fill character must be exactly one character long",
+                    ));
+                }
+                let missing = usize::try_from(width).unwrap_or(0);
+                let fill = by.repeat(missing.saturating_sub(s.chars().count()));
+                Value::str(match name {
+                    "ljust" => format!("{s}{fill}"),
+                    "zfill" if s.starts_with(['+', '-']) => {
+                        format!("{}{fill}{}", &s[..1], &s[1..])
+                    }
+                    _ => format!("{fill}{s}"),
+                })
+            }
             "upper" => Value::str(s.to_uppercase()),
             "strip" | "lstrip" | "rstrip" => {
                 let chars = p.optional("chars")?.filter(|v| !v.is_none());
@@ -355,6 +424,29 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 _ => Value::Sql(Rc::new(sql.join(args))),
             }
         }
+        // What a program logs is no part of its result.
+        Value::Logger if matches!(name, "debug" | "info" | "warning") => {
+            p.varargs();
+            p.kwargs()?;
+            Value::None
+        }
+        Value::Pattern(pattern) => {
+            crate::regex::method(ctx, pattern, name, &mut p)?.ok_or_else(missing)?
+        }
+        Value::Match(found) => found.call(name, &mut p)?.ok_or_else(missing)?,
+        Value::StackMap(maps) => match name {
+            "pushmap" => {
+                let map = p.optional("m")?.filter(|m| !m.is_none());
+                let map = map.unwrap_or_else(|| Value::dict(crate::Dict::default()));
+                maps.borrow_mut().push(map);
+                Value::None
+            }
+            "popmap" => {
+                let last = maps.borrow_mut().pop();
+                last.ok_or_else(|| Exc::new("IndexError", "pop from empty list"))?
+            }
+            _ => return Err(missing()),
+        },
         Value::Date(d) => crate::date::method(*d, name, &mut p)?.ok_or_else(missing)?,
         Value::Float(f) if name == "is_integer" => Value::Bool(f.is_finite() && f.fract() == 0.0),
         Value::Int(_) if name == "is_integer" => Value::Bool(true),
