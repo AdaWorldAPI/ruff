@@ -766,6 +766,33 @@ fn class_attributes_and_properties() {
     assert_eq!(compiled(&["late.f"]).1.len(), 1);
 }
 
+/// A property is cut off for `super()` too, and the host knows its name.
+#[test]
+fn the_boundary_cuts_a_property() {
+    let config = config(
+        &["heir._shown"],
+        "[boundary]\ncalls = ['base._shown']\ninstead = { 'base._shown' = 'x' }",
+    );
+    let read = |p: &str| Ok(if p == "base.py" { ATTRIBUTES } else { "" }.to_owned());
+    let compiled = compile(&config, &read);
+    assert!(compiled.is_err(), "a property is no root");
+    let config = self::config(
+        &["heir.show"],
+        "[boundary]\ncalls = ['base._shown']\ninstead = { 'base._shown' = 'x' }",
+    );
+    let text = ATTRIBUTES.replace(
+        "    def rebound(self):",
+        "    def show(self):\n        return self._shown\n    def rebound(self):",
+    );
+    let read = |p: &str| Ok(if p == "base.py" { &*text } else { "" }.to_owned());
+    let compiled = compile(&config, &read).unwrap();
+    let code = emit::lib_rs(&config, &compiled);
+    assert!(!code.contains("fn base___shown_get("), "{code}");
+    assert!(code.contains("\"_shown\", rt::Args::new())?"), "{code}");
+    let ledger = &report::files(&config, &compiled)["demo.boundary.tsv"];
+    assert!(ledger.contains("base._shown\tINSTEAD\t1\t"), "{ledger}");
+}
+
 /// What a model has under one name is what comes first in its lineage, be it
 /// called or read.
 #[test]
@@ -819,7 +846,8 @@ class M(Model):
     changing = []
     copied = list(changing)
     named = (saved := [])
-    later = lambda: shared
+    later = [lambda: shared]
+    bound = lambda self: 7
     mixed = [shared, lambda: shared]
     drawn = [x for x in shared]
     inner = [shared for x in ()]
@@ -838,10 +866,12 @@ class M(Model):
     def j(self):
         return self.named
     def k(self):
-        return self.call()
+        return self.call(1 / 0)
+    def l(self):
+        return self.bound()
     @property
     def call(self):
-        return lambda: 7
+        return lambda *given: 7
     def fields(self):
         return [self.one, self.two, self.three]
 ";
@@ -873,6 +903,12 @@ class M(Model):
         (true, 0),
         "{code}"
     );
+    // What it is called with comes after it.
+    let read_first =
+        "rt::call::call(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_self, \"self\")?, \"call\")?, ";
+    assert!(code.contains(read_first), "{code}");
+    // One that belongs to the class would have to be bound.
+    assert_eq!(compiled("m.l").1, 1);
     let cut = config(
         &["m.k"],
         "[boundary]\ncalls = ['call']\ninstead = { call = 'x' }",

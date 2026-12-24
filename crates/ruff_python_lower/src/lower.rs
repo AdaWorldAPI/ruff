@@ -651,6 +651,18 @@ impl<'l, 'a> Body<'l, 'a> {
                 frame.locals.insert(name.to_owned(), Mode::Plain);
             }
         }
+        // Read from a record, a function would be bound to it.
+        let is_function = value.is_lambda_expr()
+            || self.dotted(value).is_some_and(|name| {
+                let target = self.l.resolve(&name);
+                matches!(
+                    target,
+                    Some(Target::Unit(Unit::Function { .. }) | Target::Host(_))
+                )
+            });
+        if is_function {
+            return self.syntax(value, "a class attribute that is a function");
+        }
         let value = self.expr(value)?;
         self.frames.pop();
         let key = format!("{}#{}.{}", self.path[0], id.module, range.start().to_u32());
@@ -960,7 +972,7 @@ impl<'l, 'a> Body<'l, 'a> {
             Some(Target::Host(name)) => {
                 self.host_edge(&name, e.range());
                 Ok(format!(
-                    "rt::func({name:?}, |ctx, args| ctx.host.function(ctx, {name:?}, args))"
+                    "ctx.global({name:?}, |_| Ok(rt::func({name:?}, |ctx, args| ctx.host.function(ctx, {name:?}, args))))?"
                 ))
             }
             Some(Target::Unit(unit)) => {
@@ -2201,10 +2213,17 @@ impl<'l, 'a> Body<'l, 'a> {
                 None => known_method(name),
             };
             let getter = format!("{name}{GETTER}");
-            // A property may be a function.
-            let is_reached = self.reach(&a.value, name, c.range())
-                | (self.l.slice.models_with(&getter).next().is_some()
-                    && self.reach(&a.value, &getter, c.range()));
+            // A property may be a function. It is read before the arguments.
+            let is_property = self.l.slice.models_with(&getter).next().is_some()
+                && self.reach(&a.value, &getter, c.range());
+            if is_property && !answers && self.l.slice.models_with(name).next().is_none() {
+                let args = self.args(&c.arguments, false)?;
+                return Ok(format!(
+                    "rt::call::call(ctx, &rt::ops::attr(ctx, &{receiver}, {})?, {args})?",
+                    string(name)
+                ));
+            }
+            let is_reached = self.reach(&a.value, name, c.range()) | is_property;
             if !is_reached && (answers || !known) {
                 self.call_edge(
                     Edge::Host,
@@ -2395,12 +2414,14 @@ impl<'l, 'a> Body<'l, 'a> {
             }
         };
         let boundary = &self.l.config.boundary;
+        // The host is asked for a property by its name.
+        let plain = name.trim_end_matches(GETTER);
         let next = match next {
-            Definer::Model(next) if nth == 0 && boundary.cuts_only(&next, name) => {
-                Err(format!("{next}.{name}"))
+            Definer::Model(next) if nth == 0 && boundary.cuts_only(&next, plain) => {
+                Err(format!("{next}.{plain}"))
             }
             Definer::Model(next) => Ok(next),
-            Definer::Nobody if boundary.answers(name) => Err(name.to_owned()),
+            Definer::Nobody if boundary.answers(plain) => Err(plain.to_owned()),
             Definer::Nobody | Definer::Unknown => {
                 return self.fail(at, Reason::Super, format!("super().{name}"));
             }
@@ -2415,7 +2436,7 @@ impl<'l, 'a> Body<'l, 'a> {
                     .map_or_else(|| Ok("rt::Args::new()".into()), |a| self.args(a, false))?;
                 return Ok(format!(
                     "rt::ops::call_super(ctx, &{this}, {}, {args})?",
-                    string(name)
+                    string(plain)
                 ));
             }
         };
