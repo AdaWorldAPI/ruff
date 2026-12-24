@@ -241,6 +241,36 @@ fn super_of_the_earliest_definition_is_the_hosts() {
     assert!(done.py_eq(&rt::Value::Int(3)), "{done:?}");
 }
 
+/// What a mixin of the slice defines comes before the host's.
+#[test]
+fn super_does_not_skip_a_mixin_for_the_host() {
+    const MIXED: &str = "
+class Mixin(Model):
+    _name = 'mixin'
+    def unlink(self):
+        return 1
+class Between(Model):
+    _name = 'between'
+    _inherit = ['mixin']
+class Shape(Model):
+    _name = 'shape'
+    _inherit = INHERIT
+    def unlink(self):
+        return super().unlink()
+";
+    let slag = |inherit: &str| {
+        let config = config(&["shape.unlink"], "[boundary]\ncalls = ['unlink']\n");
+        let text = MIXED.replace("INHERIT", inherit);
+        let read = |p: &str| Ok(if p == "base.py" { text.as_str() } else { "" }.to_owned());
+        report::report(&config, &compile(&config, &read).unwrap()).not_lowered
+    };
+    assert_eq!(slag("['shape', 'other']"), 0);
+    assert_eq!(slag("('other', 'mixin')"), 1);
+    assert_eq!(slag("'between'"), 1);
+    // What nobody can read may be anything.
+    assert_eq!(slag("names()"), 1);
+}
+
 #[test]
 fn definitions_of_one_module_keep_apart() {
     const TWO: &str = "

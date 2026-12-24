@@ -238,6 +238,9 @@ pub struct Slice {
     pub modules: Vec<Module>,
     /// `(model, method)` to its definitions, the overriding one last.
     pub methods: BTreeMap<(String, String), Vec<MethodId>>,
+    /// A model to the others it inherits from; `None` for one that the source
+    /// does not name with a string.
+    parents: BTreeMap<String, BTreeSet<Option<String>>>,
 }
 
 /// A string literal assigned to `name` in a class body.
@@ -253,12 +256,35 @@ fn class_string(body: &[Stmt], name: &str) -> Option<String> {
     })
 }
 
+/// The models `_inherit` names in a class body, `None` for one that is not a
+/// string.
+fn inherited(body: &[Stmt]) -> Vec<Option<String>> {
+    let one = |e: &Expr| match e {
+        Expr::StringLiteral(s) => Some(s.value.to_str().to_owned()),
+        _ => None,
+    };
+    let mut out = Vec::new();
+    for stmt in body {
+        let Stmt::Assign(a) = stmt else { continue };
+        if !matches!(a.targets.as_slice(), [Expr::Name(n)] if n.id.as_str() == "_inherit") {
+            continue;
+        }
+        match &*a.value {
+            Expr::List(l) => out.extend(l.elts.iter().map(one)),
+            Expr::Tuple(t) => out.extend(t.elts.iter().map(one)),
+            e => out.push(one(e)),
+        }
+    }
+    out
+}
+
 impl Slice {
     /// Read the configured modules with `read`.
     pub fn load(config: &Config, read: &dyn Fn(&str) -> Result<String>) -> Result<Self> {
         let mut slice = Self {
             modules: Vec::new(),
             methods: BTreeMap::new(),
+            parents: BTreeMap::new(),
         };
         for spec in &config.slice.modules {
             if slice.modules.iter().any(|m| m.name == spec.name) {
@@ -276,6 +302,14 @@ impl Slice {
                 else {
                     continue;
                 };
+                let others = inherited(&class.body)
+                    .into_iter()
+                    .filter(|other| other.as_ref() != Some(&model));
+                slice
+                    .parents
+                    .entry(model.clone())
+                    .or_default()
+                    .extend(others);
                 for (s, stmt) in class.body.iter().enumerate() {
                     if let Stmt::FunctionDef(f) = stmt {
                         let defs = slice
@@ -312,6 +346,27 @@ impl Slice {
 
     pub fn module(&self, name: &str) -> Option<usize> {
         self.modules.iter().position(|m| m.name == name)
+    }
+
+    /// Whether a model may inherit `method` from another one of the slice.
+    pub fn inherits(&self, model: &str, method: &str) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut queue = vec![model.to_owned()];
+        while let Some(model) = queue.pop() {
+            for parent in self.parents.get(&model).into_iter().flatten() {
+                let Some(parent) = parent else { return true };
+                if self
+                    .methods
+                    .contains_key(&(parent.clone(), method.to_owned()))
+                {
+                    return true;
+                }
+                if seen.insert(parent.clone()) {
+                    queue.push(parent.clone());
+                }
+            }
+        }
+        false
     }
 
     /// The models that define `method`.

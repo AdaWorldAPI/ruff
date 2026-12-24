@@ -1955,9 +1955,12 @@ impl<'l, 'a> Body<'l, 'a> {
             return self.fail(c, Reason::Super, format!("super().{name}"));
         }
         // The earliest definition in the slice overrides the host's own, where
-        // the boundary says that it has one.
+        // the boundary says that it has one and no other model of the slice
+        // comes before it.
         if nth == 0 {
-            if !self.l.config.boundary.calls.iter().any(|b| b == name) {
+            if !self.l.config.boundary.calls.iter().any(|b| b == name)
+                || self.l.slice.inherits(&model, name)
+            {
                 return self.fail(c, Reason::Super, format!("super().{name}"));
             }
             let symbol = format!("{}::host::{name}", self.l.config.namespace);
