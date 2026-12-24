@@ -708,6 +708,30 @@ fn a_package_imports_from_itself() {
 }
 
 #[test]
+fn an_expression_of_a_module_binds_no_name() {
+    let slag = |statement: &str| {
+        let text = format!(
+            "KNOWN = []\ndef g(x):\n    KNOWN.append(x)\n{statement}\ndef f():\n    return KNOWN\n"
+        );
+        let config = config(&["base.f"], "");
+        let read = |p: &str| {
+            Ok(if p == "base.py" {
+                text.clone()
+            } else {
+                String::new()
+            })
+        };
+        let compiled = compile(&config, &read).unwrap();
+        report::report(&config, &compiled).slag.len()
+    };
+    assert_eq!(slag("[g(x) for x in range(3)]"), 0);
+    // It would be a name of the module, and is no local.
+    assert_eq!(slag("g(y := 1)"), 1);
+    assert_eq!(slag("[g(y := x) for x in range(3)]"), 1);
+    assert_eq!(slag("@g(y := 1)\ndef h():\n    return 1"), 1);
+}
+
+#[test]
 fn only_imports_of_one_package_may_bind_a_name_twice() {
     let slag = |text: &str| {
         let read = |p: &str| {

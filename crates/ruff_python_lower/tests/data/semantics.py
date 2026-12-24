@@ -25,6 +25,9 @@ from itertools import zip_longest
 
 from dateutil.relativedelta import relativedelta
 
+import hooks
+import registry
+
 LIMITS = {'low': 0.1, 'high': 9.5}
 LOG: list = []
 WORD = re.compile(r'\w+')
@@ -72,6 +75,16 @@ def case_division():
 
 def case_powers_and_logs():
     return [2 ** 10, 2 ** -1, 2.0 ** 0.5, (-8) ** 3, 0 ** 0, 2 ** (math.log2(1234.5678) - 50), math.log10(1 / 0.01), math.sqrt(2), math.copysign(3, -0.0)]
+
+
+def case_formats_with_a_fill():
+    n, text, x = 42, 'ab', -1.5
+    out = [f'{n:0>10}', f'{n:*<6}', f'{n:^7}', f'{-n:_=8}', f'{-n:0>6}', f'{n:>5}', f'{text:>5}', f'{text:.^7}', f'{text:0<4}', f'{text:é^5}', f'{x:x>8.2f}', f'{x:<8.1f}|', f'{x:=08.1f}', f'{-n:<05}', f'{text:>05}', f'{text:05}', f'{text: >05}', f'{n: >05}', f'{-n: >06}', f'{2147483647 - 5:0>10}']
+    try:
+        f'{text:=5}'
+    except ValueError as e:
+        out.append(str(e))
+    return out
 
 
 def case_formats():
@@ -1717,6 +1730,48 @@ def handle_some(value):
 @shouting
 def handle_double(value):
     return f"double {value}"
+
+
+[handles(name)(functools.partial(shouting(handle_double))) for name in ('b2', 'c', 'd') if name > 'b2']
+handles('partly')(functools.partial(HANDLERS.get, 'none'))
+
+
+class Holding:
+    part = functools.partial(str, 'ok')
+    whole = shouting
+
+
+def case_a_partial_function_is_not_bound():
+    return [Holding.part(), Holding().part(), Holding.whole('a'.join)(['b', 'c'])]
+
+
+def case_a_partial_function_twice_given():
+    def named(**values):
+        return values
+    out = [functools.partial(named, x=1)(x=2)]
+    for twice in (lambda: functools.partial(named)(**{'x': 1}, x=2), lambda: functools.partial(named, **{'x': 1}, x=2)):
+        try:
+            out.append(twice())
+        except TypeError as e:
+            out.append(str(e).split(') ')[-1])
+    return out
+
+
+def case_a_module_is_imported_before_its_function_is_called():
+    return [hooks.touch(), registry.NAMES]
+
+
+def case_a_partial_function():
+    def told(a, b=2, *rest, **named):
+        return [a, b, rest, named]
+    part = functools.partial(told, 1, x=3, y=4)
+    out = [part(), part(5, 6, y=7, z=8), functools.partial(part, 9)(), functools.partial(max, 2)(3), HANDLERS['c']('p'), HANDLERS['d']('q'), HANDLERS['partly']('r')]
+    for wrong in (lambda: functools.partial(), lambda: functools.partial(1)):
+        try:
+            wrong()
+        except TypeError as e:
+            out.append(str(e).split('.')[-1])
+    return out
 
 
 def case_decorated_within():

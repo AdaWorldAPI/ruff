@@ -9,6 +9,8 @@ modules = [
     { name = "semantics", path = "semantics.py" },
     # Python's own, as far as the cases ask for it.
     { name = "collections.abc", path = "iterable.py" },
+    { name = "hooks", path = "hooks.py" },
+    { name = "registry", path = "registry.py" },
 ]
 # The test adds a root for every case.
 roots = []

@@ -381,6 +381,17 @@ pub struct Func {
     pub f: Rc<Body>,
 }
 
+/// The name of what `functools.partial()` makes.
+pub(crate) const PARTIAL: &str = "functools.partial";
+
+impl Func {
+    /// Whether an instance passes itself when it is asked for this attribute of
+    /// its class. A partial function is an object, which nobody binds.
+    pub(crate) fn is_bound(&self) -> bool {
+        &*self.name != PARTIAL
+    }
+}
+
 pub fn func(name: &str, f: impl Fn(&Ctx, Args) -> R + 'static) -> Value {
     Value::Func(Func {
         name: name.into(),

@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use sha2::{Digest as _, Sha256};
 
-use crate::call::{Args, Ctx, Params, call as call_value};
+use crate::call::{Args, Ctx, PARTIAL, Params, call as call_value};
 use crate::iter::{Iter, Later, Part, Pulled, iter};
 use crate::ops::{self, Op};
 use crate::value::{Dict, Exc, R, Set, Value};
@@ -49,6 +49,7 @@ pub const NAMES: &[&str] = &[
     "filter",
     "float",
     "frozenset",
+    "functools.partial",
     "functools.reduce",
     "getattr",
     "hasattr",
@@ -806,6 +807,9 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
     {
         *first = Value::list(crate::class::items(ctx, class)?);
     }
+    if name == PARTIAL {
+        return partial(ctx, args);
+    }
     let mut p = Params::new(name, args);
     let out = match name {
         "abs" => match p.required("x")? {
@@ -1279,6 +1283,43 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
 
 fn command(code: i64, id: Value, values: Value) -> Value {
     Value::tuple(vec![Value::Int(code), id, values])
+}
+
+/// `functools.partial(function, ...)`: a function that is called with these
+/// arguments before those that it is given.
+fn partial(ctx: &Ctx, args: Args) -> R {
+    // One call may not say it twice; the later one says it instead.
+    let said_once = |args: &Args| {
+        let mut names = args.kw.iter().map(|(name, _)| name).enumerate();
+        match names.find(|(at, name)| args.kw[..*at].iter().any(|(n, _)| n == *name)) {
+            None => Ok(()),
+            Some((_, name)) => Err(Exc::type_error(format!(
+                "{PARTIAL}() got multiple values for keyword argument '{name}'"
+            ))),
+        }
+    };
+    said_once(&args)?;
+    let mut given = args.pos.into_iter();
+    let function = given
+        .next()
+        .ok_or_else(|| Exc::type_error("type 'partial' takes at least one argument"))?;
+    let is_callable = call(ctx, "callable", Args::new().pos(function.clone()))?;
+    if !is_callable.truthy() {
+        return Err(Exc::type_error("the first argument must be callable"));
+    }
+    let (given, named) = (given.collect::<Vec<_>>(), args.kw);
+    Ok(crate::call::func(PARTIAL, move |ctx, later| {
+        said_once(&later)?;
+        let mut kw = named.clone();
+        for (name, value) in later.kw {
+            match kw.iter_mut().find(|(known, _)| *known == name) {
+                Some((_, old)) => *old = value,
+                None => kw.push((name, value)),
+            }
+        }
+        let pos = given.iter().cloned().chain(later.pos).collect();
+        crate::call::call(ctx, &function, Args { pos, kw })
+    }))
 }
 
 /// `getattr` with a name only the run knows. A method comes with its record.
