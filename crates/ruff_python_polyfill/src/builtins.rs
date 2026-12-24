@@ -38,6 +38,7 @@ pub const NAMES: &[&str] = &[
     "dict",
     "dict.fromkeys",
     "enumerate",
+    "filter",
     "float",
     "frozenset",
     "getattr",
@@ -407,6 +408,11 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
     if matches!(name, "max" | "min") {
         return extreme(ctx, name, args);
     }
+    if matches!(name, "filter" | "map") && !args.kw.is_empty() {
+        return Err(Exc::type_error(format!(
+            "{name}() takes no keyword arguments"
+        )));
+    }
     let mut p = Params::new(name, args);
     let out = match name {
         "abs" => match p.required("x")? {
@@ -478,6 +484,12 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 Some(_) => return Err(Exc::type_error("enumerate() start must be an integer")),
             };
             Iter::Enumerate(Box::new(inner), Some(start)).into_value()
+        }
+        "filter" => {
+            let f = p.required("function")?;
+            let items = iter(&p.required("iterable")?)?.into_shared();
+            let ctx = ctx.clone();
+            Iter::Filter { ctx, f, items }.into_value()
         }
         "float" => match p.optional("x")? {
             None => Value::Float(0.0),
@@ -651,7 +663,7 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let f = p.required("function")?;
             let parts = items(&p.varargs())?
                 .iter()
-                .map(iter)
+                .map(|part| iter(part).map(Iter::into_shared))
                 .collect::<R<Vec<_>>>()?;
             if parts.is_empty() {
                 return Err(Exc::type_error("map() must have at least two arguments."));

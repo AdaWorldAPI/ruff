@@ -38,7 +38,13 @@ pub enum Iter {
     Map {
         ctx: Ctx,
         f: Value,
-        parts: Vec<Iter>,
+        parts: Vec<Rc<RefCell<Iter>>>,
+    },
+    /// Asks `f`, or the item itself for `None`, when an item is asked for.
+    Filter {
+        ctx: Ctx,
+        f: Value,
+        items: Rc<RefCell<Iter>>,
     },
     Shared(Rc<RefCell<Iter>>),
 }
@@ -53,10 +59,10 @@ fn entry(dict: &Dict, part: Part, at: usize) -> Option<Value> {
 }
 
 /// The next item of each iterable, or nothing when one has no more.
-fn arguments(parts: &mut [Iter]) -> R<Option<Args>> {
+fn arguments(parts: &[Rc<RefCell<Iter>>]) -> R<Option<Args>> {
     let mut args = Args::new();
     for part in parts {
-        match part.next()? {
+        match Iter::Shared(Rc::clone(part)).next()? {
             Some(item) => args = args.pos(item),
             None => return Ok(None),
         }
@@ -64,13 +70,38 @@ fn arguments(parts: &mut [Iter]) -> R<Option<Args>> {
     Ok(Some(args))
 }
 
-/// What the function of a map makes of them. `StopIteration` ends the loop
-/// that asked, not the map.
-fn mapped(ctx: &Ctx, f: &Value, args: Args) -> R<Option<Value>> {
+/// What `f` makes of them. `StopIteration` ends the loop that asked, not the
+/// iterator.
+fn answer(ctx: &Ctx, f: &Value, args: Args) -> R<Option<Value>> {
     match call(ctx, f, args) {
         Err(e) if &*e.kind == "StopIteration" => Ok(None),
         done => done.map(Some),
     }
+}
+
+/// The next item of a map.
+fn mapped(ctx: &Ctx, f: &Value, parts: &[Rc<RefCell<Iter>>]) -> R<Option<Value>> {
+    match arguments(parts)? {
+        Some(args) => answer(ctx, f, args),
+        None => Ok(None),
+    }
+}
+
+/// The next item of a filter. Without a function an item answers for itself.
+fn filtered(ctx: &Ctx, f: &Value, items: &Rc<RefCell<Iter>>) -> R<Option<Value>> {
+    while let Some(item) = Iter::Shared(Rc::clone(items)).next()? {
+        let keeps = match f {
+            Value::None => item.truthy(),
+            f => match answer(ctx, f, Args::new().pos(item.clone()))? {
+                Some(keeps) => keeps.truthy(),
+                None => return Ok(None),
+            },
+        };
+        if keeps {
+            return Ok(Some(item));
+        }
+    }
+    Ok(None)
 }
 
 impl Iter {
@@ -148,21 +179,24 @@ impl Iter {
                 }
                 (!row.is_empty()).then(|| Value::tuple(row))
             }
-            Self::Map { ctx, f, parts } => match arguments(parts)? {
-                Some(args) => mapped(ctx, f, args)?,
-                None => None,
-            },
+            Self::Map { ctx, f, parts } => mapped(ctx, f, parts)?,
+            Self::Filter { ctx, f, items } => filtered(ctx, f, items)?,
             Self::Shared(inner) => {
                 let again = |_| Exc::not_lowered("an iterator that is advanced while it advances");
-                // The function of a map may ask the same map for more.
-                let (ctx, f, args) = match &mut *inner.try_borrow_mut().map_err(again)? {
-                    Self::Map { ctx, f, parts } => match arguments(parts)? {
-                        Some(args) => (ctx.clone(), f.clone(), args),
-                        None => return Ok(None),
-                    },
+                // The functions behind a map or a filter may ask the same one
+                // for more, so it is not borrowed while they run.
+                let (ctx, f, from, maps) = match &mut *inner.try_borrow_mut().map_err(again)? {
+                    Self::Map { ctx, f, parts } => (ctx.clone(), f.clone(), parts.clone(), true),
+                    Self::Filter { ctx, f, items } => {
+                        (ctx.clone(), f.clone(), vec![Rc::clone(items)], false)
+                    }
                     other => return other.next(),
                 };
-                return mapped(&ctx, &f, args);
+                return if maps {
+                    mapped(&ctx, &f, &from)
+                } else {
+                    filtered(&ctx, &f, &from[0])
+                };
             }
         })
     }
@@ -182,8 +216,16 @@ impl Iter {
         Ok(out)
     }
 
+    /// The iterator as one that several may advance.
+    pub(crate) fn into_shared(self) -> Rc<RefCell<Self>> {
+        match self {
+            Self::Shared(inner) => inner,
+            own => Rc::new(RefCell::new(own)),
+        }
+    }
+
     pub(crate) fn into_value(self) -> Value {
-        Value::Iter(Rc::new(RefCell::new(self)))
+        Value::Iter(self.into_shared())
     }
 }
 

@@ -429,6 +429,52 @@ def case_object_is_only_itself():
     ]
 
 
+def case_filter_is_lazy():
+    asked = []
+
+    def large(n):
+        asked.append(n)
+        return n > 2
+
+    kept = filter(large, [1, 2, 3, 4])
+    before = list(asked)
+    first = next(kept)
+    after = list(asked)
+    return [
+        before, first, after, list(kept), asked, ' - '.join(filter(None, ('a', '', None, 'b'))),
+        list(filter(None, [0, 1, [], [0]])), isinstance(kept, filter), isinstance(kept, map), next(filter(None, []), 'none'),
+    ]
+
+
+def case_filter_ends_where_its_function_stops():
+    held = [iter([1, 0]), 7]
+    kept = filter(lambda n: next(held[0]), [1, 2, 3, 4])
+    first = list(kept)
+    held[0] = iter([1])
+    return [first, list(kept)]
+
+
+def case_filter_may_ask_itself():
+    held = []
+    kept = filter(lambda n: n == 1 and next(held[0], None), [1, 1, 2, 3, 1])
+    held.append(kept)
+    # Its source may ask it too, and so may that of a map.
+    held.append(filter(None, map(lambda n: next(held[1], 0) if n == 1 else n, [1, 2])))
+    held.append(map(lambda n: n * 10, map(lambda n: next(held[2], 0) if n == 1 else n, [1, 2, 3])))
+    return [list(kept), list(held[1]), list(held[2])]
+
+
+def case_iter_of_an_iterator_is_the_iterator():
+    held = []
+    kept = filter(lambda n: next(held[0], 0) if n == 1 else True, [1, 2])
+    held.append(iter(kept))
+    return [iter(kept) is kept, list(held[0])]
+
+
+def case_filter_takes_no_names():
+    return filter(function=None, iterable=[0, 1])
+
+
 def case_truth():
     one = 1
     return [bool(v) for v in (0, 0.0, -0.0, '', '0', [], [0], {}, None, (), (None,), 1e-300)] + [not [], not 'a', one == True, one is None, None is None]
