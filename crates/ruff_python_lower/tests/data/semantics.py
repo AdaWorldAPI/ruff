@@ -17,7 +17,7 @@ import types
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from contextlib import ExitStack, contextmanager, nullcontext
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from functools import cached_property
 from itertools import zip_longest
 
@@ -1234,6 +1234,31 @@ def case_moments():
         early.isoformat(), late.isoformat(), isinstance(late, date), isinstance(late, datetime), early is early, early is late,
         [late.year, late.month, late.day, late.hour, late.minute, late.second, late.microsecond],
     ]
+
+
+def case_moments_as_text():
+    out = []
+    for day in (date(2024, 1, 1), date(2024, 12, 30), date(2021, 1, 3), date(2023, 1, 1), date(2020, 12, 31), date(2024, 2, 29), date(2017, 1, 1)):
+        at = datetime.combine(day, time.min).replace(hour=day.day % 24, minute=5, microsecond=7)
+        out.append(at.strftime('%Y %y %m %d %j %W %U %V %G %g %w %u %H %I %M %S %f %%'))
+        out.append(day.strftime('%j %W %w %V %G %H:%M:%S'))
+    return out + [datetime.combine(date(2024, 2, 29), time.max), datetime(2024, 1, 31).replace(month=3, second=9, tzinfo=None), datetime(2024, 1, 31).tzinfo]
+
+
+def case_moments_read():
+    out = []
+    for text, how in [
+        ('2024-02-29 23:05:07', '%Y-%m-%d %H:%M:%S'), ('2024-02-29', '%Y-%m-%d'), ('2024-2-9', '%Y-%m-%d'), ('2024-02-29 23:05', '%Y-%m-%d %H:%M'),
+        ('20240111', '%Y%m%d'), ('2024111', '%Y%m%d'), ('2024101', '%Y%m%d'), ('2024-02-29  \t 1:5:7', '%Y-%m-%d %H:%M:%S'), ('2024-01- 5', '%Y-%m-%d'),
+        ('2024-02-29t01', '%Y-%m-%dT%H'), ('12:30', '%H:%M'), ('2024-02-29 23:05:07 ', '%Y-%m-%d %H:%M:%S'), ('2024-02-30', '%Y-%m-%d'),
+        ('2024-13-01', '%Y-%m-%d'), ('2024-02-29 23:05:07.5', '%Y-%m-%d %H:%M:%S'), ('x', '%Y'), ('', '%Y'), ('2024-01-01 00:00:61', '%Y-%m-%d %H:%M:%S'),
+        ("it's", '%Y'), ('2024', '%Y '), ('2024 ', '%Y '), ('2024-01-32', '%Y-%m-%d'), ('24-01-01', '%Y-%m-%d'),
+    ]:
+        try:
+            out.append(datetime.strptime(text, how))
+        except ValueError as e:
+            out.append(str(e))
+    return out
 
 
 def case_inverted():

@@ -389,6 +389,7 @@ pub(crate) fn attr(value: &Value, name: &str) -> Option<Value> {
             "minute" => Some(Value::Int(minute)),
             "second" => Some(Value::Int(second)),
             "microsecond" => Some(Value::Int(microsecond)),
+            "tzinfo" => Some(Value::None),
             _ => attr(&Value::Date(moment.date), name),
         };
     }
@@ -418,8 +419,15 @@ fn int(value: &Value) -> R<i64> {
     }
 }
 
-/// `date.strftime` for `%Y`, `%y`, `%m`, `%d` and `%%`.
-fn strftime(date: Date, template: &str) -> R<String> {
+/// `strftime` of a day, or of a time of it, for what has the same result in
+/// every language.
+fn strftime(date: Date, time: [i64; 4], template: &str) -> R<String> {
+    let [hour, minute, second, microsecond] = time;
+    let day_of_year = date.ordinal() - days_before_year(date.year);
+    // Weeks begin with the first Monday, or the first Sunday, of the year.
+    let week = |since: i64| (day_of_year + 6 - since) / 7;
+    // An ISO week is of the year that its Thursday is in.
+    let thursday = || Date::from_ordinal(date.ordinal() - date.weekday() + 3);
     let mut out = String::new();
     let mut chars = template.chars();
     while let Some(c) = chars.next() {
@@ -430,9 +438,26 @@ fn strftime(date: Date, template: &str) -> R<String> {
         let _ = match chars.next() {
             // Below 1000 the width depends on the C library.
             Some('Y') if date.year >= 1000 => write!(out, "{}", date.year),
+            Some('G') if date.year > 1000 => write!(out, "{}", thursday()?.year),
             Some('y') => write!(out, "{:02}", date.year % 100),
+            Some('g') => write!(out, "{:02}", thursday()?.year % 100),
             Some('m') => write!(out, "{:02}", date.month),
             Some('d') => write!(out, "{:02}", date.day),
+            Some('j') => write!(out, "{day_of_year:03}"),
+            Some('W') => write!(out, "{:02}", week(date.weekday())),
+            Some('U') => write!(out, "{:02}", week((date.weekday() + 1) % 7)),
+            Some('V') => {
+                let thursday = thursday()?;
+                let day = thursday.ordinal() - days_before_year(thursday.year);
+                write!(out, "{:02}", (day + 6) / 7)
+            }
+            Some('w') => write!(out, "{}", (date.weekday() + 1) % 7),
+            Some('u') => write!(out, "{}", date.weekday() + 1),
+            Some('H') => write!(out, "{hour:02}"),
+            Some('I') => write!(out, "{:02}", (hour + 11) % 12 + 1),
+            Some('M') => write!(out, "{minute:02}"),
+            Some('S') => write!(out, "{second:02}"),
+            Some('f') => write!(out, "{microsecond:06}"),
             Some('%') => write!(out, "%"),
             _ => {
                 return Err(Exc::not_lowered(format!("strftime({template:?})")));
@@ -441,6 +466,137 @@ fn strftime(date: Date, template: &str) -> R<String> {
     }
     Ok(out)
 }
+
+/// What the directives of a `strptime` format may read at the start of a text,
+/// in the order in which Python's `_strptime` tries it.
+fn readings(directive: char, text: &str) -> R<Vec<usize>> {
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    let number = |width: usize| text[..width].parse::<i64>().unwrap_or(-1);
+    let two = |least: i64, most: i64| digits >= 2 && (least..=most).contains(&number(2));
+    let one = |least: i64| digits >= 1 && number(1) >= least;
+    let mut out = Vec::new();
+    let (both, single) = match directive {
+        'Y' => {
+            if digits >= 4 {
+                out.push(4);
+            }
+            return Ok(out);
+        }
+        'm' => (two(1, 12), one(1)),
+        'd' => (two(1, 31), one(1)),
+        'H' => (two(0, 23), one(0)),
+        'M' => (two(0, 59), one(0)),
+        'S' => (two(0, 61), one(0)),
+        _ => return Err(Exc::not_lowered(format!("strptime() with %{directive}"))),
+    };
+    out.extend(both.then_some(2));
+    out.extend(single.then_some(1));
+    // A day may have a space for its first digit.
+    let spaced = text.strip_prefix(' ').and_then(|t| t.bytes().next());
+    if directive == 'd' && spaced.is_some_and(|b| (b'1'..=b'9').contains(&b)) {
+        out.push(2);
+    }
+    Ok(out)
+}
+
+/// Read `text` as `format` says; how much is left of it.
+fn read<'t>(format: &str, text: &'t str, found: &mut Vec<(char, i64)>) -> R<Option<&'t str>> {
+    let mut chars = format.chars();
+    let Some(c) = chars.next() else {
+        return Ok(Some(text));
+    };
+    if c.is_whitespace() {
+        // Any amount of it stands for any other.
+        let format = format.trim_start();
+        let mut rest = text.trim_start();
+        while rest.len() < text.len() {
+            if let Some(left) = read(format, rest, found)? {
+                return Ok(Some(left));
+            }
+            let before = text[..text.len() - rest.len()].chars().next_back();
+            let from = text.len() - rest.len() - before.map_or(0, char::len_utf8);
+            rest = &text[from..];
+        }
+        return Ok(None);
+    }
+    if c == '%' {
+        let Some(directive) = chars.next() else {
+            return Err(Exc::not_lowered(format!("strptime() with {format:?}")));
+        };
+        for width in readings(directive, text)? {
+            let value = text[..width].trim_start().parse().unwrap_or(0);
+            let known = found.len();
+            found.push((directive, value));
+            if let Some(left) = read(chars.as_str(), &text[width..], found)? {
+                return Ok(Some(left));
+            }
+            found.truncate(known);
+        }
+        return Ok(None);
+    }
+    match text.chars().next() {
+        Some(t) if t.eq_ignore_ascii_case(&c) => read(chars.as_str(), &text[t.len_utf8()..], found),
+        _ => Ok(None),
+    }
+}
+
+/// `datetime.strptime(text, format)`.
+fn strptime(text: &str, format: &str) -> R<DateTime> {
+    if !text.is_ascii() || !format.is_ascii() {
+        // `\d` takes the digits of every script.
+        return Err(Exc::not_lowered(format!("strptime({text:?}, {format:?})")));
+    }
+    let mut found = Vec::new();
+    let Some(left) = read(format, text, &mut found)? else {
+        let (text, format) = (crate::format::quoted(text), crate::format::quoted(format));
+        return Err(value_error(format!(
+            "time data {text} does not match format {format}"
+        )));
+    };
+    if !left.is_empty() {
+        return Err(value_error(format!("unconverted data remains: {left}")));
+    }
+    let part = |directive, other| {
+        let given = found.iter().find(|(d, _)| *d == directive);
+        given.map_or(other, |(_, value)| *value)
+    };
+    let date = Date::new(part('Y', 1900), part('m', 1), part('d', 1))?;
+    DateTime::new(date, [part('H', 0), part('M', 0), part('S', 0), 0])
+}
+
+/// `datetime.name(...)`; `None` when a time has no such method here.
+pub(crate) fn moment(at: &DateTime, name: &'static str, p: &mut Params) -> R<Option<Value>> {
+    Ok(Some(match name {
+        "date" => Value::Date(at.date),
+        "isoformat" => Value::str(at.to_string().replacen(' ', "T", 1)),
+        "strftime" => match p.required("format")? {
+            Value::Str(template) => Value::str(strftime(at.date, at.parts(), &template)?),
+            _ => return Err(Exc::type_error("strftime() argument 1 must be str")),
+        },
+        "replace" => {
+            let mut part = |name, now| p.optional(name)?.map_or(Ok(now), |v| int(&v));
+            let Date { year, month, day } = at.date;
+            let (year, month, day) = (
+                part("year", year)?,
+                part("month", month)?,
+                part("day", day)?,
+            );
+            let mut time = at.parts();
+            for (at, name) in time.iter_mut().zip(TIME) {
+                *at = part(name, *at)?;
+            }
+            // Without a zone it has none to lose.
+            if p.optional("tzinfo")?.is_some_and(|zone| !zone.is_none()) {
+                return Err(Exc::not_lowered("a time in a zone"));
+            }
+            Value::DateTime(Rc::new(DateTime::new(Date::new(year, month, day)?, time)?))
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// The parts of a time of day, as Python names them.
+const TIME: [&str; 4] = ["hour", "minute", "second", "microsecond"];
 
 /// `date.name(...)`; `None` when a date has no such method here.
 pub(crate) fn method(date: Date, name: &'static str, p: &mut Params) -> R<Option<Value>> {
@@ -459,7 +615,7 @@ pub(crate) fn method(date: Date, name: &'static str, p: &mut Params) -> R<Option
         "isoformat" => Value::str(date.to_string()),
         "toordinal" => Value::Int(date.ordinal()),
         "strftime" => match p.required("format")? {
-            Value::Str(template) => Value::str(strftime(date, &template)?),
+            Value::Str(template) => Value::str(strftime(date, [0; 4], &template)?),
             _ => return Err(Exc::type_error("strftime() argument 1 must be str")),
         },
         _ => return Ok(None),
@@ -548,8 +704,7 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
                 *part = int(&p.required(name)?)?;
             }
             let mut time = [0; 4];
-            let names = ["hour", "minute", "second", "microsecond"];
-            for (part, name) in time.iter_mut().zip(names) {
+            for (part, name) in time.iter_mut().zip(TIME) {
                 if let Some(given) = p.optional(name)? {
                     *part = int(&given)?;
                 }
@@ -558,6 +713,35 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
             let time = DateTime::new(Date::new(year, month, day)?, time)?;
             Value::DateTime(Rc::new(time))
         }
+        "datetime.datetime.now" => {
+            let zone = p.optional("tz")?.filter(|zone| !zone.is_none());
+            Value::DateTime(Rc::new(ctx.host.now(zone.as_ref())?))
+        }
+        "datetime.datetime.combine" => {
+            let (date, time) = (p.required("date")?, p.required("time")?);
+            let date = match date {
+                Value::Date(date) => date,
+                Value::DateTime(at) => at.date,
+                other => {
+                    let what = other.type_name();
+                    return Err(Exc::type_error(format!(
+                        "combine() argument 1 must be datetime.date, not {what}"
+                    )));
+                }
+            };
+            let time = match time {
+                Value::Builtin("datetime.time.min") => [0; 4],
+                Value::Builtin("datetime.time.max") => [23, 59, 59, 999_999],
+                _ => return Err(Exc::not_lowered("a time of day")),
+            };
+            Value::DateTime(Rc::new(DateTime::new(date, time)?))
+        }
+        "datetime.datetime.strptime" => match (p.required("date_string")?, p.required("format")?) {
+            (Value::Str(text), Value::Str(format)) => {
+                Value::DateTime(Rc::new(strptime(&text, &format)?))
+            }
+            _ => return Err(Exc::type_error("strptime() takes a text and a format")),
+        },
         "datetime.date.fromisoformat" => match p.required("date_string")? {
             Value::Str(s) => Value::Date(Date::parse(&s)?),
             _ => {
@@ -585,8 +769,8 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
         }
         "odoo.fields.Date.to_string" => match p.required("value")? {
             v if !v.truthy() => Value::Bool(false),
-            Value::Date(d) => Value::str(strftime(d, "%Y-%m-%d")?),
-            Value::DateTime(d) => Value::str(strftime(d.date, "%Y-%m-%d")?),
+            Value::Date(d) => Value::str(strftime(d, [0; 4], "%Y-%m-%d")?),
+            Value::DateTime(d) => Value::str(strftime(d.date, [0; 4], "%Y-%m-%d")?),
             other => return Err(ops::no_attribute(&other, "strftime")),
         },
         "datetime.timedelta" => {

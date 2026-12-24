@@ -33,6 +33,8 @@ class Token:
         return self.shape.sized('hash')
 
     def __eq__(self, other):
+        if other.fails is None:
+            raise TypeError('no comparison')
         return self.shape.sized('eq') == other.shape.sized('eq')
 
 class Shape(models.Model):
@@ -54,6 +56,8 @@ class Shape(models.Model):
             self.by_token(Token(self, True))
         except ValueError as e:
             found.append(str(e))
+        self.width = 50
+        found.append(self.by_token(Token(self, None)))
         return found + [self.nested('n'), self.nested('n')]
 
     @remembered('what')
@@ -262,7 +266,7 @@ fn the_generated_methods_run() {
     let tokens = rt::ops::call_method(&ctx, &first, "tokens", rt::Args::new()).unwrap();
     assert_eq!(
         rt::format::repr(&tokens),
-        "[3, 3, 'no hash', 'last', 'last']"
+        "[3, 3, 'no hash', 50, 'last', 'last']"
     );
     rt::ops::setitem(&ctx, &first, rt::Value::str("width"), rt::Value::Int(3)).unwrap();
     let circles = total(records("circle", vec![1])).unwrap();

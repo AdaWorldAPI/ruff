@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use crate::call::{Args, Ctx};
-use crate::date::Date;
+use crate::date::{Date, DateTime};
 use crate::value::{Env, Exc, R, Records, Value};
 
 /// What the runtime must know of a field before it reads one.
@@ -60,6 +60,12 @@ pub trait Host {
         Err(Exc::not_lowered("the current day"))
     }
 
+    /// The current time without its zone: of the clock, or as it is in `zone`,
+    /// which is what [`Host::env_attr`] gives as an environment's `tz`.
+    fn now(&self, _zone: Option<&Value>) -> R<DateTime> {
+        Err(Exc::not_lowered("the current time"))
+    }
+
     /// A method neither compiled nor a recordset primitive.
     fn call(&self, _ctx: &Ctx, records: &Records, name: &str, _args: Args) -> R {
         Err(Exc::not_lowered(format!("{}.{name}()", records.model)))
@@ -86,6 +92,7 @@ pub struct MemoryHost {
     pub rows: RefCell<BTreeMap<(String, i64), BTreeMap<String, Value>>>,
     pub env: BTreeMap<String, Value>,
     pub today: Option<Date>,
+    pub now: Option<DateTime>,
 }
 
 impl MemoryHost {
@@ -136,6 +143,11 @@ impl Host for MemoryHost {
             .get(name)
             .cloned()
             .ok_or_else(|| Exc::not_lowered(format!("env.{name}")))
+    }
+
+    fn now(&self, _zone: Option<&Value>) -> R<DateTime> {
+        let now = self.now.clone();
+        now.ok_or_else(|| Exc::not_lowered("the current time"))
     }
 
     fn today(&self, _env: Option<&Env>) -> R<Date> {

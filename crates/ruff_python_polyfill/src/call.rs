@@ -108,8 +108,11 @@ impl Ctx {
         let known = self.results.borrow().get(&place).cloned();
         // The last first: `make` may have kept another result for the same key.
         for (other, value) in known.into_iter().flatten().rev() {
-            if settled(Ok(other == key))? {
-                return Ok(value);
+            match settled(Ok(other == key)) {
+                Ok(true) => return Ok(value),
+                Ok(false) => {}
+                Err(e) if &*e.kind == "TypeError" => return make(),
+                Err(e) => return Err(e),
             }
         }
         let made = make()?;

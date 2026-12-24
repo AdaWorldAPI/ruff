@@ -75,7 +75,7 @@ fn bytes_repr(bytes: &[u8]) -> String {
     out
 }
 
-fn quoted(s: &str) -> String {
+pub(crate) fn quoted(s: &str) -> String {
     let quote = if s.contains('\'') && !s.contains('"') {
         '"'
     } else {

@@ -116,8 +116,6 @@ pub const NAMES: &[&str] = &[
     "types.MappingProxyType",
     "warnings.warn",
     "zip",
-    // Of a time of day only the names: `isinstance(_, datetime)` is answered,
-    // and calling one is an error.
 ];
 
 /// Names that are a value, not a callable.
