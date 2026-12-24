@@ -1117,6 +1117,7 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
                 ops::call_method(ctx, &of, name, args)
             }))
         }
+        Value::Records(r) if let Some(value) = ctx.host.model_attr(&r.model, name) => Ok(value),
         Value::Records(r) if let Some(getter) = ctx.getter(&r.model, name) => {
             (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))))
         }

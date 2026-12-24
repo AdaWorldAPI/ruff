@@ -179,13 +179,13 @@ pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
         let bound = Rc::clone(r);
         return Ok(func(name, move |ctx, args| call(ctx, &bound, name, args)));
     }
+    if let Some(value) = ctx.host.model_attr(&r.model, name) {
+        return Ok(value);
+    }
     if let Some(getter) = ctx.getter(&r.model, name) {
         return (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))));
     }
-    match ctx.host.model_attr(&r.model, name) {
-        Some(value) => Ok(value),
-        None => field(ctx, r, name),
-    }
+    field(ctx, r, name)
 }
 
 /// The values of a dotted path, as `mapped` reads it.
@@ -446,24 +446,37 @@ mod tests {
 
     #[test]
     fn a_model_has_attributes_from_the_host() {
-        let method = crate::Method {
-            model: "own",
-            name: "_rec_name@get",
-            f: |_, _| Ok(Value::str("own")),
-        };
-        let ctx = Ctx::new(Rc::new(Named), Box::leak(Box::new([method])), 12);
+        const fn method(model: &'static str) -> crate::Method {
+            crate::Method {
+                model,
+                name: "_rec_name@get",
+                f: |_, _| Ok(Value::str("own")),
+            }
+        }
+        const METHODS: &[crate::Method] = &[method("m"), method("own")];
+        let ctx = Ctx::new(Rc::new(Named), METHODS, 12);
+        // Of a model without a record as well.
+        let none = |model| Value::records(model, vec![], Rc::new(Env::default()));
         let read = |model| {
-            // Of a model without a record as well.
-            let Value::Records(none) = Value::records(model, vec![], Rc::new(Env::default()))
-            else {
+            let Value::Records(none) = none(model) else {
                 panic!("no records");
             };
             attr(&ctx, &none, "_rec_name").map(|name| crate::format::str(&name))
         };
+        // What the framework made of it comes before what the class says.
         assert_eq!(read("m"), Ok("title".into()));
-        // What its class has comes first.
         assert_eq!(read("own"), Ok("own".into()));
         assert_eq!(&*read("n").unwrap_err().kind, "AttributeError");
+        // By a name that only the run knows it is the same.
+        for (model, expected) in [("m", "title"), ("own", "own"), ("n", "none")] {
+            let args = crate::Args::new()
+                .pos(none(model))
+                .pos(Value::str("_rec_name"));
+            let has = crate::builtins::call(&ctx, "hasattr", args.clone()).unwrap();
+            assert_eq!(has.truthy(), model != "n");
+            let named = crate::builtins::call(&ctx, "getattr", args.pos(Value::str("none")));
+            assert_eq!(crate::format::str(&named.unwrap()), expected);
+        }
     }
 
     #[test]

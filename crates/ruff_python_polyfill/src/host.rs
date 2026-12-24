@@ -22,8 +22,9 @@ pub enum FieldType {
 pub trait Host {
     fn field_type(&self, model: &str, name: &str) -> Option<FieldType>;
 
-    /// An attribute of a model that no compiled class has, as the framework sets
-    /// it when it loads the model. `None` when there is none.
+    /// An attribute of a model as the framework has it once the model is loaded,
+    /// which comes before what a compiled class says. `None` when the host knows
+    /// nothing of it.
     fn model_attr(&self, _model: &str, _name: &str) -> Option<Value> {
         None
     }
