@@ -28,8 +28,8 @@ pub enum Iter {
         len: usize,
     },
     Fixed(std::vec::IntoIter<Value>),
-    /// The same value without an end.
-    Repeat(Value),
+    /// The same value so many times, or without an end.
+    Repeat(Value, Option<i64>),
     /// With the next index, unless it leaves 64 bits.
     Enumerate(Box<Iter>, Option<i64>),
     Zip {
@@ -54,6 +54,8 @@ pub enum Iter {
         items: Rc<RefCell<Iter>>,
     },
     Shared(Rc<RefCell<Iter>>),
+    /// An object with `__next__`.
+    Object(Value),
 }
 
 fn entry(dict: &Dict, part: Part, at: usize) -> Option<Value> {
@@ -149,7 +151,11 @@ impl Iter {
                 self.or_done(item)
             }
             Self::Fixed(items) => items.next(),
-            Self::Repeat(value) => Some(value.clone()),
+            Self::Repeat(value, None) => Some(value.clone()),
+            Self::Repeat(value, Some(left)) => (*left > 0).then(|| {
+                *left -= 1;
+                value.clone()
+            }),
             Self::Enumerate(inner, n) => match inner.next()? {
                 Some(item) => {
                     let Some(at) = *n else {
@@ -199,12 +205,25 @@ impl Iter {
                 }
                 (!row.is_empty()).then(|| Value::tuple(row))
             }
+            Self::Object(object) => match crate::class::special(object, "__next__", &[]) {
+                Err(e) if &*e.kind == "StopIteration" => None,
+                given => given?,
+            },
             Self::Map { ctx, f, parts } => mapped(ctx, f, parts)?,
             Self::Filter { ctx, f, items } => filtered(ctx, f, items)?,
             Self::Shared(inner) => {
                 let again = |_| Exc::not_lowered("an iterator that is advanced while it advances");
                 // The functions behind a map or a filter may ask the same one
                 // for more, so it is not borrowed while they run.
+                let object = match &*inner.try_borrow().map_err(|_| {
+                    Exc::not_lowered("an iterator that is advanced while it advances")
+                })? {
+                    Self::Object(object) => Some(object.clone()),
+                    _ => None,
+                };
+                if let Some(object) = object {
+                    return Self::Object(object).next();
+                }
                 let (ctx, f, from, maps) = match &mut *inner.try_borrow_mut().map_err(again)? {
                     Self::Map { ctx, f, parts } => (ctx.clone(), f.clone(), parts.clone(), true),
                     Self::Filter { ctx, f, items } => {
@@ -229,7 +248,7 @@ impl Iter {
     }
 
     pub fn collect(mut self) -> R<Vec<Value>> {
-        if matches!(self, Self::Repeat(_)) {
+        if matches!(self, Self::Repeat(_, None)) {
             return Err(Exc::not_lowered("all items of what has no end"));
         }
         let mut out = Vec::new();

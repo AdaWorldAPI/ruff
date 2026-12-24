@@ -120,8 +120,9 @@ pub struct Boundary {
     pub intake: BTreeMap<String, Vec<String>>,
 }
 
-/// Begins the path of a module that lies beside the config file.
-pub const BESIDE: &str = "./";
+/// Begins the path of a module that lies beside the config file: no path has
+/// this character.
+pub const BESIDE: &str = "\0";
 
 impl Config {
     /// One step along the aliases: of the name, or of the longest prefix that

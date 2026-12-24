@@ -32,6 +32,7 @@ p.finish()?;
 return Ok(rt::ops::binary(rt::ops::Op::Pow, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "radius")?, &rt::Value::Int(2))?);
 Ok(rt::Value::None)
     };
+    rt::call::pending()?;
     rt::call::left(run(ctx, args), "circle.area")
 }
 
@@ -44,6 +45,7 @@ p.finish()?;
 return Ok(rt::ops::binary(rt::ops::Op::Mul, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "width")?, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "height")?)?);
 Ok(rt::Value::None)
     };
+    rt::call::pending()?;
     rt::call::left(run(ctx, args), "shape.area")
 }
 
@@ -56,6 +58,7 @@ p.finish()?;
 return Ok(rt::ops::binary(rt::ops::Op::Add, &self::shape__area__0(ctx, rt::Args::new().pos(rt::call::load(&l_self, "self")?))?, &rt::Value::Int(1))?);
 Ok(rt::Value::None)
     };
+    rt::call::pending()?;
     rt::call::left(run(ctx, args), "shape.area")
 }
 
@@ -71,6 +74,7 @@ while let Some(v3) = it2.next()? { l_vals = v3;
 x1.push(rt::ops::getitem(ctx, &rt::call::load(&l_vals, "vals")?, &rt::Value::str("name"))?); } rt::Value::list(x1) });
 Ok(rt::Value::None)
     };
+    rt::call::pending()?;
     rt::call::left(run(ctx, rt::call::create_multi(args)), "shape.create")
 }
 
@@ -86,6 +90,7 @@ while let Some(v4) = it3.next()? { l_shape = v4;
 x2.push(rt::ops::call_method(ctx, &rt::call::load(&l_shape, "shape")?, "area", rt::Args::new())?); } rt::Value::list(x2) }))?);
 Ok(rt::Value::None)
     };
+    rt::call::pending()?;
     rt::call::left(run(ctx, args), "shape.total")
 }
 
@@ -99,6 +104,7 @@ p.finish()?;
 return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::ops::call_super(ctx, &rt::call::load(&l_self, "self")?, "unlink", rt::Args::new().pos(rt::call::load(&l_reason, "reason")?))?, &rt::Value::Int(1))?);
 Ok(rt::Value::None)
     };
+    rt::call::pending()?;
     rt::call::left(run(ctx, args), "shape.unlink")
 }
 

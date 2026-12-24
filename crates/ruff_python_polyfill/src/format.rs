@@ -102,6 +102,18 @@ fn quoted(s: &str) -> String {
     out
 }
 
+/// `str(value)`, unless a special method raised.
+pub fn text(value: &Value) -> R<String> {
+    let text = str(value);
+    crate::call::settled(Ok(text))
+}
+
+/// `repr(value)`, unless a special method raised.
+pub fn shown(value: &Value) -> R<String> {
+    let text = repr(value);
+    crate::call::settled(Ok(text))
+}
+
 /// `repr(value)`.
 pub fn repr(value: &Value) -> String {
     let join = |items: &mut dyn Iterator<Item = String>| items.collect::<Vec<_>>().join(", ");
@@ -121,16 +133,17 @@ pub fn repr(value: &Value) -> String {
         Value::Domain(d) => repr(&Value::list(d.items())),
         Value::Tuple(t) if t.len() == 1 => format!("({},)", repr(&t[0])),
         Value::Tuple(t) => format!("({})", join(&mut t.iter().map(repr))),
-        Value::List(l) => format!("[{}]", join(&mut l.borrow().iter().map(repr))),
+        // The text of an object in it may change it meanwhile.
+        Value::List(l) => {
+            let item = |at: usize| l.borrow().get(at).cloned();
+            let items = (0..).map_while(item).map(|item| repr(&item));
+            format!("[{}]", join(&mut items.into_iter()))
+        }
         Value::Dict(_) | Value::FrozenDict(_) => {
-            let body = value.with_dict(|d| {
-                join(
-                    &mut d
-                        .map
-                        .iter()
-                        .map(|(k, v)| format!("{}: {}", repr(&k.0), repr(v))),
-                )
-            });
+            let map = value.with_dict(|d| d.map.clone());
+            let shown =
+                |(k, v): (&crate::value::Key, &Value)| format!("{}: {}", repr(&k.0), repr(v));
+            let body = join(&mut map.iter().map(shown));
             if let Value::Dict(d) = value
                 && let Some(Value::Builtin("collections.Counter")) = d.borrow().factory
             {
@@ -142,7 +155,8 @@ pub fn repr(value: &Value) -> String {
             }
         }
         Value::Set(_) | Value::FrozenSet(_) => {
-            let body = value.with_set(|s| join(&mut s.map.keys().map(|k| repr(&k.0))));
+            let map = value.with_set(|s| s.map.clone());
+            let body = join(&mut map.keys().map(|k| repr(&k.0)));
             match value {
                 _ if body.is_empty() => format!("{}()", value.type_name()),
                 Value::FrozenSet(_) => format!("frozenset({{{body}}})"),

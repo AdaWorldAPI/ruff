@@ -163,7 +163,7 @@ impl Dict {
 
     pub fn insert(&mut self, key: Value, value: Value) -> R<()> {
         self.map.insert(Key::new(key)?, value);
-        Ok(())
+        crate::call::settled(Ok(()))
     }
 }
 
@@ -178,7 +178,7 @@ impl Set {
         for value in values {
             set.map.insert(Key::new(value)?, ());
         }
-        Ok(set)
+        crate::call::settled(Ok(set))
     }
 
     pub fn contains(&self, value: &Value) -> bool {
@@ -232,35 +232,22 @@ impl Eq for Key {}
 
 impl Hash for Key {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        hash_value(&self.0, state);
+        number(&self.0).hash(state);
     }
 }
 
-/// Values that are equal in Python hash alike: `1`, `1.0` and `True`; two
+/// What [`number`] does not say itself. Values that are equal in Python hash alike: `1`, `1.0` and `True`; two
 /// recordsets of the same ids in any order; two frozen dictionaries of the
 /// same items in any order.
 fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
     match value {
-        Value::Bool(b) => i64::from(*b).hash(state),
-        Value::Int(i) => i.hash(state),
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "checked: the value is integral and in range"
-        )]
-        // From -2**63 to below 2**63: every float an `i64` may equal.
-        Value::Float(f)
-            if f.fract() == 0.0
-                && (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(f) =>
-        {
-            (*f as i64).hash(state);
-        }
         Value::Float(f) => f.to_bits().hash(state),
         Value::Str(s) => s.hash(state),
         Value::Date(d) => d.hash(state),
         Value::DateTime(d) => d.hash(state),
         Value::Bytes(b) => b.hash(state),
         Value::Days(n) => n.hash(state),
-        Value::Tuple(items) => items.iter().for_each(|v| hash_value(v, state)),
+        Value::Tuple(items) => items.iter().for_each(|v| number(v).hash(state)),
         Value::Records(r) => {
             r.model.hash(state);
             let mut ids = r.ids.to_vec();
@@ -274,11 +261,6 @@ fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
         Value::Field(f) => f.hash(state),
         Value::Object(o) => Rc::as_ptr(o).hash(state),
         Value::Class(c) => c.name.hash(state),
-        // One that equals a number hashes as that.
-        Value::Instance(i) => match i.number.or_else(|| class::hash(value)) {
-            Some(n) => n.hash(state),
-            None => Rc::as_ptr(i).hash(state),
-        },
         _ => 0u8.hash(state),
     }
 }
@@ -287,9 +269,36 @@ fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
 /// may rely on, as Python's is not.
 pub(crate) fn hash_number(value: &Value) -> R<i64> {
     let key = Key::new(value.clone())?;
-    let mut state = std::hash::DefaultHasher::new();
-    key.hash(&mut state);
-    Ok(i64::from_ne_bytes(state.finish().to_ne_bytes()))
+    crate::call::settled(Ok(number(&key.0)))
+}
+
+/// The number that a value hashes as: an integer as itself, and an object as
+/// what its `__hash__` gives, so that it can equal another value as a key.
+fn number(value: &Value) -> i64 {
+    match value {
+        Value::Bool(b) => i64::from(*b),
+        Value::Int(i) => *i,
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "checked: the value is integral and in range"
+        )]
+        // From -2**63 to below 2**63: every float an `i64` may equal.
+        Value::Float(f)
+            if f.fract() == 0.0
+                && (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(f) =>
+        {
+            *f as i64
+        }
+        Value::Instance(i) => match i.number.or_else(|| class::hash(value)) {
+            Some(n) => n,
+            None => Rc::as_ptr(i).addr().cast_signed() as i64,
+        },
+        value => {
+            let mut state = rustc_hash::FxHasher::default();
+            hash_value(value, &mut state);
+            state.finish().cast_signed()
+        }
+    }
 }
 
 impl Value {
@@ -456,7 +465,7 @@ impl Value {
             }
             (Self::Domain(a), Self::Domain(b)) => a.same(b),
             (Self::Tuple(a), Self::Tuple(b)) => eq_all(a, b),
-            (Self::List(a), Self::List(b)) => Rc::ptr_eq(a, b) || eq_all(&a.borrow(), &b.borrow()),
+            (Self::List(a), Self::List(b)) => Rc::ptr_eq(a, b) || list_eq(a, b),
             (Self::Dict(_) | Self::FrozenDict(_), Self::Dict(_) | Self::FrozenDict(_)) => {
                 self.with_dict(|a| other.with_dict(|b| dict_eq(a, b)))
             }
@@ -530,6 +539,24 @@ impl Value {
             _ => f(&Set::default()),
         }
     }
+}
+
+/// Two lists item by item as they are at that time: an object in one may change
+/// it when it is compared.
+fn list_eq(a: &RefCell<Vec<Value>>, b: &RefCell<Vec<Value>>) -> bool {
+    let lengths = || a.borrow().len() == b.borrow().len();
+    let item = |list: &RefCell<Vec<Value>>, at: usize| list.borrow().get(at).cloned();
+    if !lengths() {
+        return false;
+    }
+    let mut at = 0;
+    while let (Some(x), Some(y)) = (item(a, at), item(b, at)) {
+        if !x.py_eq(&y) {
+            return false;
+        }
+        at += 1;
+    }
+    lengths()
 }
 
 fn eq_all(a: &[Value], b: &[Value]) -> bool {

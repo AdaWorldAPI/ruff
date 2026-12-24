@@ -3679,6 +3679,7 @@ dependencies = [
  "crc32fast",
  "fancy-regex",
  "indexmap",
+ "rustc-hash",
  "sha2",
  "unicode-ident",
 ]

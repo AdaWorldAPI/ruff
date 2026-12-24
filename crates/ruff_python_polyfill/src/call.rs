@@ -83,7 +83,12 @@ impl Ctx {
             return Ok(());
         }
         self.bind(name, Value::None);
-        run(self)
+        let done = run(self);
+        if done.is_err() {
+            // As Python forgets a module whose import failed.
+            self.globals.borrow_mut().remove(name);
+        }
+        done
     }
 
     /// Bind a module-level name.
@@ -364,6 +369,12 @@ pub fn raise(ctx: &Ctx, value: &Value) -> Exc {
         },
         _ => Exc::type_error("exceptions must derive from BaseException"),
     }
+}
+
+/// What a special method raised where nothing could say so belongs to who
+/// calls, and not to the function or the `try` that begins.
+pub fn pending() -> R<()> {
+    settled(Ok(()))
 }
 
 /// How something ended, unless a special method raised before that where

@@ -447,6 +447,14 @@ fn inclusion(sub: bool, sup: bool) -> Option<Ordering> {
 /// The order of two values, for `<` and its kin. `None` when neither is less
 /// and they are not equal (a NaN).
 pub fn compare(a: &Value, b: &Value) -> R<Option<Ordering>> {
+    let order = order(a, b);
+    if may_ask(a) || may_ask(b) {
+        return crate::call::settled(order);
+    }
+    order
+}
+
+fn order(a: &Value, b: &Value) -> R<Option<Ordering>> {
     match (num(a), num(b)) {
         (Some(Num::Int(x)), Some(Num::Int(y))) => return Ok(Some(x.cmp(&y))),
         (Some(Num::Float(x)), Some(Num::Float(y))) => return Ok(x.partial_cmp(&y)),
@@ -510,33 +518,66 @@ pub fn compare(a: &Value, b: &Value) -> R<Option<Ordering>> {
 
 pub fn lt(a: &Value, b: &Value) -> R<bool> {
     if let Some(out) = class::operate(a, b, "__lt__", "__gt__")? {
-        return Ok(out.truthy());
+        return truth(&out);
     }
     Ok(compare(a, b)? == Some(Ordering::Less))
 }
 
 pub fn gt(a: &Value, b: &Value) -> R<bool> {
     match class::operate(a, b, "__gt__", "__lt__")? {
-        Some(out) => Ok(out.truthy()),
+        Some(out) => truth(&out),
         None => lt(b, a),
     }
 }
 
 pub fn ge(a: &Value, b: &Value) -> R<bool> {
     match class::operate(a, b, "__ge__", "__le__")? {
-        Some(out) => Ok(out.truthy()),
+        Some(out) => truth(&out),
         None => le(b, a),
     }
 }
 
 pub fn le(a: &Value, b: &Value) -> R<bool> {
     if let Some(out) = class::operate(a, b, "__le__", "__ge__")? {
-        return Ok(out.truthy());
+        return truth(&out);
     }
     Ok(matches!(
         compare(a, b)?,
         Some(Ordering::Less | Ordering::Equal)
     ))
+}
+
+/// Whether comparing a value or asking it may run a special method.
+fn may_ask(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::Instance(_)
+            | Value::List(_)
+            | Value::Tuple(_)
+            | Value::Dict(_)
+            | Value::FrozenDict(_)
+            | Value::Set(_)
+            | Value::FrozenSet(_)
+            | Value::View(..)
+    )
+}
+
+/// `bool(value)`.
+pub fn truth(value: &Value) -> R<bool> {
+    let is = value.truthy();
+    if matches!(value, Value::Instance(_)) {
+        return crate::call::settled(Ok(is));
+    }
+    Ok(is)
+}
+
+/// `a == b`.
+pub fn eq(a: &Value, b: &Value) -> R<bool> {
+    let equal = a.py_eq(b);
+    if may_ask(a) || may_ask(b) {
+        return crate::call::settled(Ok(equal));
+    }
+    Ok(equal)
 }
 
 /// `a is b`, for the operands the compiler lets through: singletons and
@@ -583,6 +624,11 @@ pub fn is(a: &Value, b: &Value) -> bool {
 
 /// `item in container`.
 pub fn contains(ctx: &Ctx, container: &Value, item: &Value) -> R<bool> {
+    let has = has_item(ctx, container, item);
+    crate::call::settled(has)
+}
+
+fn has_item(ctx: &Ctx, container: &Value, item: &Value) -> R<bool> {
     let hashed = || Key::new(item.clone());
     match container {
         Value::Dict(d) | Value::View(d, Part::Keys) => Ok(d.borrow().map.contains_key(&hashed()?)),
@@ -601,7 +647,7 @@ pub fn contains(ctx: &Ctx, container: &Value, item: &Value) -> R<bool> {
         Value::Instance(_)
             if let Some(has) = class::special(container, "__contains__", &[item])? =>
         {
-            Ok(has.truthy())
+            truth(&has)
         }
         Value::Fields(model) => match item {
             Value::Str(name) => Ok(&**name == "id" || ctx.host.field_type(model, name).is_some()),
@@ -888,7 +934,7 @@ pub fn call_method(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> 
         Value::Env(_) => call(ctx, &attr(ctx, value, name)?, args),
         Value::Field(field) => ctx.host.field_call(ctx, &field.0, &field.1, name, args),
         Value::Class(_) | Value::Instance(_) => class::call_method(ctx, value, name, args),
-        other => crate::methods::call(ctx, other, name, args),
+        other => crate::call::settled(crate::methods::call(ctx, other, name, args)),
     }
 }
 

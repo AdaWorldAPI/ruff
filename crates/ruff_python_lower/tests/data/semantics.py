@@ -1695,3 +1695,226 @@ def case_decorated_within():
 
 def case_registered_at_import():
     return [sorted(HANDLERS), HANDLERS['a'](1), HANDLERS['aa'](2), handle_double('x'), handle_some('y'), HANDLERS['b'] is handle_some, sorted(NAMES_SEEN), next(zip([1], itertools.repeat(None)))]
+
+
+def case_split_by_a_pattern():
+    return [re.split('[,;]', '60,61;;7'), re.split('(,)|;', 'a,b;c'), re.split(',', 'a,b,c', maxsplit=1), re.split(',', ''), re.split('x*', 'axb'), re.compile(r'\\s').split('a b')]
+
+
+class Reflecting:
+    def __init__(self, *args):
+        self.args = args
+
+    def __add__(self, other):
+        return NotImplemented
+
+    def __radd__(self, other):
+        return 'reflected'
+
+    def __sub__(self, other):
+        return 'left'
+
+    def __rsub__(self, other):
+        return 'right'
+
+    def __lt__(self, other):
+        return NotImplemented
+
+    def __gt__(self, other):
+        return True
+
+
+class ReflectingHeir(Reflecting):
+    pass
+
+
+class ReflectingOtherwise(Reflecting):
+    def __radd__(self, other):
+        return 'otherwise'
+
+    def __rsub__(self, other):
+        return 'otherwise'
+
+
+class Odd:
+    def __init__(self, given, *args):
+        super().__init__(*args)
+        self.given = given
+
+    def __bool__(self):
+        return self.given
+
+    def __len__(self):
+        return self.given
+
+    def __hash__(self):
+        return self.given
+
+
+class Long:
+    def __init__(self, size):
+        self.size = size
+
+    def __len__(self):
+        return self.size
+
+
+def case_class_operators_reflected():
+    a, b, c = Reflecting(), ReflectingHeir(), ReflectingOtherwise()
+    return [a + b, a + c, a - b, a - c, b - a, a < Reflecting(), a < b, 1 + a]
+
+
+def case_class_operator_of_one_class():
+    return Reflecting() + Reflecting()
+
+
+def case_class_without_a_truth():
+    return bool(Odd(1))
+
+
+def case_class_without_a_length():
+    return bool(Long(-1))
+
+
+def case_class_with_a_length_that_is_none():
+    return len(Long('a'))
+
+
+def case_class_with_a_hash_that_is_none():
+    return {Odd('a')}
+
+
+def case_class_object_takes_nothing():
+    return Odd(True, 1)
+
+
+def case_class_results_that_fit():
+    return [bool(Odd(True)), hash(Odd(True)), len(Long(True)), bool(Long(0))]
+
+
+def case_error_name_is_gone_after_a_break():
+    for _ in [1]:
+        try:
+            raise ValueError
+        except ValueError as e:
+            break
+    return e
+
+
+def case_import_of_another_function():
+    def inner():
+        from datetime import date as sorted
+        return sorted(2024, 1, 1)
+    return [inner(), sorted([2, 1])]
+
+
+def case_class_comparison_that_raises_before_a_call():
+    def careful():
+        try:
+            return 'fine'
+        except ValueError:
+            return 'caught what is not its own'
+    same = [Comparable(1)] == [None]
+    try:
+        return careful()
+    except ValueError:
+        return 'caught what came before'
+
+
+def case_repeats_without_making_them():
+    return next(iter(itertools.repeat('x', 10 ** 15)))
+
+
+class Rebinding:
+    LIMIT = 1
+    first = [LIMIT]
+
+    def again(self):
+        return self.LIMIT
+    LIMIT = 2
+
+
+class Late(enum.IntEnum):
+    A = 10
+    B = 1
+    C = enum.auto()
+
+
+class Countdown:
+    def __init__(self, start):
+        self.left = start
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if not self.left:
+            raise StopIteration
+        self.left -= 1
+        return self.left
+
+
+class Meddling:
+    def __init__(self, items):
+        self.items = items
+
+    def __repr__(self):
+        self.items.clear()
+        return 'gone'
+
+    def __eq__(self, other):
+        self.items.append(other)
+        return True
+
+
+class LikeOne:
+    def __init__(self, like):
+        self.like = like
+
+    def __eq__(self, other):
+        return other == self.like
+
+    def __hash__(self):
+        return hash(self.like)
+
+
+def case_class_rebound_and_late():
+    count = Countdown(3)
+    items = []
+    items.extend([1, Meddling(items), 2])
+    twice = []
+    twice.append(Meddling(twice))
+    return [Rebinding().again(), Late.C, [next(count), list(count), list(count)], repr(items), items, twice == [5], len(twice), {LikeOne(1): 'v'}[1], {LikeOne('a'): 'w'}['a'], {LikeOne((1, 'a')): 'x'}[(1, 'a')], {1: 2}[LikeOne(1)]]
+
+
+def case_class_failure_stops_what_follows():
+    events = []
+    try:
+        [Comparable(1)] == [None]
+        events.append('after')
+    except ValueError:
+        events.append('caught')
+    try:
+        events.append(None in [Comparable(1)])
+    except ValueError:
+        events.append('caught again')
+    return events
+
+
+def outer_and_own():
+    sorted = lambda: 'outer'
+
+    def inner():
+        from calendar import isleap as sorted
+        return sorted(2024)
+    return [inner(), sorted()]
+
+
+def case_import_before_what_is_around():
+    return outer_and_own()
+
+
+def case_not_lowered_is_an_import_that_may_not_happen():
+    if LIMITS['low'] > 1:
+        from calendar import isleap as leap
+    return leap(2024)

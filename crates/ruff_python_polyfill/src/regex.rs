@@ -273,6 +273,23 @@ pub(crate) fn method(ctx: &Ctx, given: &str, name: &str, p: &mut Params) -> R<Op
             };
             Value::list(found.into_iter().map(part).collect())
         }
+        "split" => {
+            let whole = text(&p.required("string")?)?;
+            let most = match p.optional("maxsplit")? {
+                None | Some(Value::Int(0)) => usize::MAX,
+                Some(Value::Int(n)) => usize::try_from(n).unwrap_or(0),
+                _ => return Err(Exc::type_error("maxsplit must be an integer")),
+            };
+            let (mut out, mut done) = (Vec::new(), 0);
+            for found in Match::all(given, &whole)?.into_iter().take(most) {
+                let (start, end) = found.span();
+                out.push(Value::str(&whole[done..start]));
+                out.extend((1..found.groups.len()).map(|i| found.slice(i, &Value::None)));
+                done = end;
+            }
+            out.push(Value::str(&whole[done..]));
+            Value::list(out)
+        }
         "sub" => {
             let by = p.required("repl")?;
             let whole = text(&p.required("string")?)?;

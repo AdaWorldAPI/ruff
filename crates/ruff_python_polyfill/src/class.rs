@@ -341,7 +341,15 @@ pub fn super_attr(ctx: &Ctx, of: &str, first: &Value, name: &str) -> R {
     let first = first.clone();
     Ok(match name {
         "__new__" => Value::Builtin("object.__new__"),
-        "__init__" => func(name, |_, _| Ok(Value::None)),
+        "__init__" => func(name, |_, args: Args| {
+            if args.pos.is_empty() && args.kw.is_empty() {
+                Ok(Value::None)
+            } else {
+                Err(Exc::type_error(
+                    "object.__init__() takes exactly one argument (the instance to initialize)",
+                ))
+            }
+        }),
         "__setattr__" => func(name, move |ctx, mut args: Args| {
             args.pos.insert(0, first.clone());
             crate::builtins::call(ctx, "object.__setattr__", args)
@@ -501,23 +509,37 @@ fn is_heir(a: &Value, b: &Value) -> bool {
     }
 }
 
+/// Whether `b` has another method `name` than `a`.
+fn has_its_own(a: &Value, b: &Value, name: &str) -> R<bool> {
+    let method = |value: &Value| match value {
+        Value::Instance(i) => find(&i.ctx()?, i.class, name, None, false),
+        _ => Ok(None),
+    };
+    Ok(match (method(a)?, method(b)?) {
+        (Some(a), Some(b)) => !std::ptr::eq(a, b),
+        (_, b) => b.is_some(),
+    })
+}
+
 /// `a op b` by the special methods of the two, where one is an object of the
-/// program.
+/// program. For arithmetic, objects of one class have had their say with the
+/// first method, and that of an heir comes first only when it is its own. A
+/// comparison knows neither rule.
 pub(crate) fn operate(a: &Value, b: &Value, name: &str, reflected: &str) -> R<Option<Value>> {
     if !matches!(a, Value::Instance(_)) && !matches!(b, Value::Instance(_)) {
         return Ok(None);
     }
+    let compares = matches!(name, "__lt__" | "__le__" | "__gt__" | "__ge__");
     let same =
         matches!((a, b), (Value::Instance(a), Value::Instance(b)) if a.class.name == b.class.name);
-    let heir = is_heir(a, b);
-    if heir && let Some(value) = answer(b, reflected, a)? {
+    let first = is_heir(a, b) && (compares || has_its_own(a, b, reflected)?);
+    if first && let Some(value) = answer(b, reflected, a)? {
         return Ok(Some(value));
     }
     if let Some(value) = answer(a, name, b)? {
         return Ok(Some(value));
     }
-    // Objects of one class have had their say.
-    if same || heir {
+    if first || same && !compares {
         return Ok(None);
     }
     answer(b, reflected, a)
@@ -529,8 +551,10 @@ pub(crate) fn equal(a: &Value, b: &Value) -> bool {
         let heir = is_heir(a, b);
         let (first, second) = if heir { (b, a) } else { (a, b) };
         for (this, other) in [(first, second), (second, first)] {
-            if let Some(value) = answer(this, "__eq__", other)? {
-                return Ok(value.truthy());
+            match answer(this, "__eq__", other)? {
+                Some(Value::Bool(equal)) => return Ok(equal),
+                Some(_) => return Err(Exc::not_lowered("an __eq__ that gives no bool")),
+                None => {}
             }
         }
         // Numbers, or the same object.
@@ -547,11 +571,11 @@ pub(crate) fn equal(a: &Value, b: &Value) -> bool {
 /// The hash of an object that says what it is; `None` for one that is hashed by
 /// what object it is.
 pub(crate) fn hash(value: &Value) -> Option<i64> {
-    let given = special(value, "__hash__", &[]).map(|given| {
-        given.and_then(|given| match given {
-            Value::Int(n) => Some(n),
-            _ => None,
-        })
+    let given = special(value, "__hash__", &[]).and_then(|given| match given {
+        None => Ok(None),
+        Some(Value::Int(n)) => Ok(Some(n)),
+        Some(Value::Bool(b)) => Ok(Some(b.into())),
+        Some(_) => Err(Exc::type_error("__hash__ method should return an integer")),
     });
     kept(given, None)
 }
@@ -582,13 +606,39 @@ pub(crate) fn check_hashable(value: &Value) -> R<()> {
     Err(Exc::type_error(message))
 }
 
+/// `len(value)`; `None` for an object without one.
+pub(crate) fn len(value: &Value) -> R<Option<i64>> {
+    let length = match special(value, "__len__", &[])? {
+        None => return Ok(None),
+        Some(Value::Int(n)) => n,
+        Some(Value::Bool(b)) => b.into(),
+        Some(other) => {
+            return Err(Exc::type_error(format!(
+                "'{}' object cannot be interpreted as an integer",
+                other.type_name()
+            )));
+        }
+    };
+    if length < 0 {
+        return Err(Exc::new("ValueError", "__len__() should return >= 0"));
+    }
+    Ok(Some(length))
+}
+
 pub(crate) fn truthy(value: &Value) -> bool {
     let decide = || -> R<bool> {
-        if let Some(answer) = special(value, "__bool__", &[])? {
-            return Ok(answer.truthy());
+        match special(value, "__bool__", &[])? {
+            None => {}
+            Some(Value::Bool(answer)) => return Ok(answer),
+            Some(other) => {
+                return Err(Exc::type_error(format!(
+                    "__bool__ should return bool, returned {}",
+                    other.type_name()
+                )));
+            }
         }
-        if let Some(length) = special(value, "__len__", &[])? {
-            return Ok(length.truthy());
+        if let Some(length) = len(value)? {
+            return Ok(length != 0);
         }
         Ok(!matches!(value, Value::Instance(i) if i.number == Some(0)))
     };
@@ -627,6 +677,16 @@ pub(crate) fn text(value: &Value, name: &str) -> String {
 pub(crate) fn iter(value: &Value) -> R<Option<crate::Iter>> {
     match value {
         Value::Instance(_) => match special(value, "__iter__", &[])? {
+            // One that advances itself, or any other iterator.
+            Some(items @ Value::Instance(_)) => {
+                if !has(&items, "__next__")? {
+                    return Err(Exc::type_error(format!(
+                        "iter() returned non-iterator of type '{}'",
+                        items.type_name()
+                    )));
+                }
+                Ok(Some(crate::Iter::Object(items)))
+            }
             Some(items) => crate::iter(&items).map(Some),
             None => Ok(None),
         },

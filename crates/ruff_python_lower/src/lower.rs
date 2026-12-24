@@ -224,6 +224,19 @@ struct Frame {
     locals: BTreeMap<String, Mode>,
     /// A function body, as opposed to a comprehension within one.
     function: bool,
+    /// What the function imports itself: local to qualified name.
+    imports: BTreeMap<String, String>,
+}
+
+impl Frame {
+    /// Of what is no function of the source.
+    fn plain() -> Self {
+        Self {
+            locals: BTreeMap::new(),
+            function: true,
+            imports: BTreeMap::new(),
+        }
+    }
 }
 
 /// What `break`, `continue` and `return` have to leave, innermost last.
@@ -575,10 +588,7 @@ impl<'a> Lowerer<'a> {
                 };
                 let qualified = format!("{}.{constant}", self.slice.modules[*module].name);
                 let mut body = Body::new(self, *module, &qualified);
-                body.frames.push(Frame {
-                    locals: BTreeMap::new(),
-                    function: true,
-                });
+                body.frames.push(Frame::plain());
                 let code = body.expr(value).map(|v| {
                     format!(
                         "pub fn {name}(ctx: &rt::Ctx) -> rt::R {{\n    ctx.global({qualified:?}, |ctx| Ok({v}))\n}}\n"
@@ -700,8 +710,6 @@ struct Body<'l, 'a> {
     within: Option<String>,
     /// Whether that member takes the object or the class first.
     bound: bool,
-    /// What the function imports itself: local to qualified name.
-    imports: BTreeMap<String, String>,
     /// Whether the function is a context manager.
     context_manager: bool,
     /// Which part of a context manager is lowered.
@@ -741,7 +749,6 @@ impl<'l, 'a> Body<'l, 'a> {
             owner: None,
             within: None,
             bound: false,
-            imports: BTreeMap::new(),
             context_manager: false,
             part: Part::Whole,
             receiver: None,
@@ -790,12 +797,13 @@ impl<'l, 'a> Body<'l, 'a> {
     // ── functions ─────────────────────────────────────────────────────────
 
     /// What a function imports is known by name in it and what is in it.
-    fn import(&mut self, scope: &Scope) {
+    fn imported_names(&self, scope: &Scope) -> BTreeMap<String, String> {
         let module = &self.l.slice.modules[self.module];
-        for (local, (level, from, name)) in &scope.imports {
+        let names = scope.imports.iter().map(|(local, (level, from, name))| {
             let base = module.import_base(*level, from.as_deref());
-            self.imports.insert(local.clone(), format!("{base}.{name}"));
-        }
+            (local.clone(), format!("{base}.{name}"))
+        });
+        names.collect()
     }
 
     /// A class attribute as a method that reads it. Its value is made once.
@@ -804,10 +812,7 @@ impl<'l, 'a> Body<'l, 'a> {
         let Some((value, taken)) = slice.class_value(id) else {
             return self.syntax(&range, "this class attribute");
         };
-        self.frames.push(Frame {
-            locals: BTreeMap::new(),
-            function: true,
-        });
+        self.frames.push(Frame::plain());
         let mut code = String::new();
         for (name, model, nth) in taken {
             // The very value that this name has, not another one like it.
@@ -874,10 +879,7 @@ impl<'l, 'a> Body<'l, 'a> {
     fn import_module(&mut self, name: &str) -> R {
         let source = &self.l.slice.modules[self.module];
         let wanted = self.l.imported(self.module).clone();
-        self.frames.push(Frame {
-            locals: BTreeMap::new(),
-            function: true,
-        });
+        self.frames.push(Frame::plain());
         let mut code = String::new();
         for (function, decorators) in source.decorated() {
             if !wanted.contains(function.name.as_str()) {
@@ -954,7 +956,6 @@ impl<'l, 'a> Body<'l, 'a> {
             }
         }
         let mut scope = Scope::function(&def.parameters, &def.body);
-        self.import(&scope);
         if self.context_manager {
             scope.captured.extend(scope.bound.iter().cloned());
         }
@@ -969,7 +970,7 @@ impl<'l, 'a> Body<'l, 'a> {
         let body = self.function_body(&def.parameters, &def.body, &scope, def.name.as_str())?;
         let frame = self.path[0].clone();
         Ok(format!(
-            "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\n    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {{\n{body}    }};\n    rt::call::left(run(ctx, {args}), {frame:?})\n}}\n"
+            "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\n    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {{\n{body}    }};\n    rt::call::pending()?;\n    rt::call::left(run(ctx, {args}), {frame:?})\n}}\n"
         ))
     }
 
@@ -1082,6 +1083,7 @@ impl<'l, 'a> Body<'l, 'a> {
         self.frames.push(Frame {
             locals,
             function: true,
+            imports: self.imported_names(scope),
         });
         Ok(code)
     }
@@ -1180,7 +1182,12 @@ impl<'l, 'a> Body<'l, 'a> {
     fn class_has(&self, name: &str) -> Option<(String, String)> {
         let class = self.within.clone()?;
         let name = mangled(&class, name);
-        let member = self.l.slice.classes.get(&class)?.members.get(&name)?;
+        let of = self.l.slice.classes.get(&class)?;
+        // Which of several it has here is not kept.
+        let member = of
+            .members
+            .get(&name)
+            .filter(|_| !of.rebound.contains(&name))?;
         (member.bind == Bind::Value).then_some((class, name))
     }
 
@@ -1213,7 +1220,13 @@ impl<'l, 'a> Body<'l, 'a> {
         self.frames
             .iter()
             .rev()
-            .find_map(|f| f.locals.get(name).copied())
+            .find_map(|f| {
+                if f.imports.contains_key(name) {
+                    return Some(None);
+                }
+                f.locals.get(name).map(|mode| Some(*mode))
+            })
+            .flatten()
     }
 
     /// The qualified name an expression spells through imports, when its root
@@ -1225,7 +1238,8 @@ impl<'l, 'a> Body<'l, 'a> {
                 if self.mode(name).is_some() {
                     return None;
                 }
-                if let Some(imported) = self.imports.get(name) {
+                let mut frames = self.frames.iter().rev();
+                if let Some(imported) = frames.find_map(|f| f.imports.get(name)) {
                     return Some(imported.clone());
                 }
                 let module = &self.l.slice.modules[self.module];
@@ -1423,7 +1437,8 @@ impl<'l, 'a> Body<'l, 'a> {
             Stmt::ImportFrom(from)
                 if from.names.iter().all(|alias| {
                     let local = alias.asname.as_ref().unwrap_or(&alias.name);
-                    self.imports.contains_key(local.as_str())
+                    let function = self.frames.iter().rev().find(|f| f.function);
+                    function.is_some_and(|f| f.imports.contains_key(local.as_str()))
                 }) =>
             {
                 String::new()
@@ -1571,7 +1586,6 @@ impl<'l, 'a> Body<'l, 'a> {
                     made.push(by);
                 }
                 let scope = Scope::function(&f.parameters, &f.body);
-                self.import(&scope);
                 self.path.push(f.name.to_string());
                 let body = self.function_body(&f.parameters, &f.body, &scope, f.name.as_str());
                 self.path.pop();
@@ -1707,7 +1721,7 @@ impl<'l, 'a> Body<'l, 'a> {
         let body = lower(self);
         self.blocks.pop();
         Ok(format!(
-            "rt::call::settled((|| {{\n{}Ok(rt::Flow::Next)\n}})())",
+            "{{ rt::call::pending()?; rt::call::settled((|| {{\n{}Ok(rt::Flow::Next)\n}})()) }}",
             body?
         ))
     }
@@ -1782,16 +1796,25 @@ impl<'l, 'a> Body<'l, 'a> {
         let ruff_python_ast::ExceptHandler::ExceptHandler(h) = handler;
         let kinds = self.caught(h)?;
         self.handling.push(error.to_owned());
-        let body = self.block(&h.body);
+        let body = match &h.name {
+            Some(name) => self.named_handler(name, &h.body, error),
+            None => self.block(&h.body),
+        };
         self.handling.pop();
-        let mut body = body?;
-        if let Some(name) = &h.name {
-            let value = format!("rt::Value::Error(std::rc::Rc::new({error}.clone()))");
-            body.insert_str(0, &self.store_name(name, &value));
-            // The name is gone after the clause.
-            body.push_str(&self.store_name(name, "rt::Value::Unbound"));
-        }
-        Ok((kinds, body))
+        Ok((kinds, body?))
+    }
+
+    /// The statements of an `except ... as name`, after which the name is gone,
+    /// however they were left.
+    fn named_handler(&mut self, name: &str, body: &[Stmt], error: &str) -> R {
+        let value = format!("rt::Value::Error(std::rc::Rc::new({error}.clone()))");
+        let bind = self.store_name(name, &value);
+        let body = self.enclosed(|this| this.block(body))?;
+        let gone = self.store_name(name, "rt::Value::Unbound");
+        let (flow, arms, raised) = (self.temp("flow"), self.flow_arms(""), self.temp("e"));
+        Ok(format!(
+            "{bind}let {flow}: rt::R<rt::Flow> = {body};\n{gone}match {flow} {{\n{arms}Err({raised}) => return Err({raised}),\n}}\n"
+        ))
     }
 
     // ── context managers ──────────────────────────────────────────────────
@@ -2059,7 +2082,9 @@ impl<'l, 'a> Body<'l, 'a> {
     /// A pattern as a condition that also binds its names.
     fn pattern(&mut self, pattern: &Pattern, subject: &str) -> R {
         Ok(match pattern {
-            Pattern::MatchValue(v) => format!("{subject}.py_eq(&{})", self.expr(&v.value)?),
+            Pattern::MatchValue(v) => {
+                format!("rt::ops::eq(&{subject}, &{})?", self.expr(&v.value)?)
+            }
             Pattern::MatchSingleton(s) => {
                 let value = match s.value {
                     Singleton::None => NONE,
@@ -2133,7 +2158,7 @@ impl<'l, 'a> Body<'l, 'a> {
                 format!("({})", parts.join(op))
             }
             Expr::Compare(c) => self.compare(c)?,
-            e => format!("({}).truthy()", self.expr(e)?),
+            e => format!("rt::ops::truth(&{})?", self.expr(e)?),
         })
     }
 
@@ -2145,8 +2170,8 @@ impl<'l, 'a> Body<'l, 'a> {
             let right = self.temp("c");
             let _ = write!(code, "let {right} = {}; ", self.expr(&c.operands[i + 1])?);
             let test = match op {
-                CmpOp::Eq => format!("{left}.py_eq(&{right})"),
-                CmpOp::NotEq => format!("!{left}.py_eq(&{right})"),
+                CmpOp::Eq => format!("rt::ops::eq(&{left}, &{right})?"),
+                CmpOp::NotEq => format!("!rt::ops::eq(&{left}, &{right})?"),
                 CmpOp::Lt => format!("rt::ops::lt(&{left}, &{right})?"),
                 CmpOp::LtE => format!("rt::ops::le(&{left}, &{right})?"),
                 CmpOp::Gt => format!("rt::ops::gt(&{left}, &{right})?"),
@@ -2235,7 +2260,7 @@ impl<'l, 'a> Body<'l, 'a> {
                     let v = self.temp("b");
                     let _ = write!(
                         code,
-                        "{{ let {v} = {}; if {}{v}.truthy() {{ {v} }} else ",
+                        "{{ let {v} = {}; if {}rt::ops::truth(&{v})? {{ {v} }} else ",
                         self.expr(value)?,
                         if and { "!" } else { "" }
                     );
@@ -2353,9 +2378,11 @@ impl<'l, 'a> Body<'l, 'a> {
                     let value = self.expr(&i.expression)?;
                     let value = match i.conversion {
                         ConversionFlag::None => value,
-                        ConversionFlag::Str => format!("rt::Value::str(rt::format::str(&{value}))"),
+                        ConversionFlag::Str => {
+                            format!("rt::Value::str(rt::format::text(&{value})?)")
+                        }
                         ConversionFlag::Repr => {
-                            format!("rt::Value::str(rt::format::repr(&{value}))")
+                            format!("rt::Value::str(rt::format::shown(&{value})?)")
                         }
                         ConversionFlag::Ascii => return self.syntax(i, "the conversion !a"),
                     };
@@ -2364,7 +2391,7 @@ impl<'l, 'a> Body<'l, 'a> {
                         self.interpolated(s.elements.iter(), &mut spec)?;
                     }
                     parts.push(if spec.is_empty() {
-                        format!("rt::format::str(&{value})")
+                        format!("rt::format::text(&{value})?")
                     } else {
                         // Python evaluates the value before its specification.
                         format!(
@@ -2439,6 +2466,7 @@ impl<'l, 'a> Body<'l, 'a> {
         self.frames.push(Frame {
             locals,
             function: false,
+            imports: BTreeMap::new(),
         });
         let inner = self.comprehension_loops(elements, generators, &it, emit);
         self.frames.pop();
@@ -2537,14 +2565,18 @@ impl<'l, 'a> Body<'l, 'a> {
             ("any", None) => {
                 let l = label.clone();
                 (
-                    Box::new(move |p| format!("if ({}).truthy() {{ break {l} {TRUE}; }}", p[0])),
+                    Box::new(move |p| {
+                        format!("if rt::ops::truth(&{})? {{ break {l} {TRUE}; }}", p[0])
+                    }),
                     FALSE.into(),
                 )
             }
             ("all", None) => {
                 let l = label.clone();
                 (
-                    Box::new(move |p| format!("if !({}).truthy() {{ break {l} {FALSE}; }}", p[0])),
+                    Box::new(move |p| {
+                        format!("if !rt::ops::truth(&{})? {{ break {l} {FALSE}; }}", p[0])
+                    }),
                     TRUE.into(),
                 )
             }

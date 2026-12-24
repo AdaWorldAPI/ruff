@@ -211,6 +211,7 @@ impl Module {
                 .map(|base| self.qualified(base).unwrap_or_else(|| "?".into()))
                 .collect(),
             members: BTreeMap::new(),
+            rebound: BTreeSet::new(),
             items: Vec::new(),
             open: Vec::new(),
         };
@@ -223,7 +224,24 @@ impl Module {
             let mut names = config.names(base).filter_map(|n| root(&n));
             names.any(|root| root != Root::Object)
         });
+        let mut bound = BTreeSet::new();
         for (stmt_at, stmt) in class.body.iter().enumerate() {
+            // A setter has the name of its property.
+            let is_setter = stmt.as_function_def_stmt().is_some_and(|f| {
+                let mut by = f.decorator_list.iter().map(|d| &d.expression);
+                by.any(|by| matches!(by, Expr::Attribute(a) if a.attr.as_str() == "setter"))
+            });
+            // Within another statement it may be bound or not.
+            let within = !matches!(
+                stmt,
+                Stmt::Assign(_) | Stmt::AnnAssign(_) | Stmt::FunctionDef(_)
+            );
+            for name in Scope::statement(stmt).bound {
+                let name = mangled(short, &name);
+                if !is_setter && !bound.insert(name.clone()) || within {
+                    out.rebound.insert(name);
+                }
+            }
             let id = MethodId {
                 module,
                 class: at,
@@ -265,7 +283,10 @@ impl Module {
                     Some((name, value)) => {
                         let bind = Bind::Value;
                         if is_enum && !name.starts_with('_') {
-                            let last = out.items.last().map_or(Some(0), |(_, n)| *n);
+                            // `auto()` goes on from the greatest.
+                            let numbers: Option<Vec<i64>> =
+                                out.items.iter().map(|(_, n)| *n).collect();
+                            let last = numbers.map(|n| n.into_iter().max().unwrap_or(0));
                             out.items
                                 .push((name.to_owned(), self.enum_number(value, last)));
                         }
@@ -273,8 +294,11 @@ impl Module {
                         out.members.insert(name, PlainMember { id, bind });
                     }
                     None => {
-                        let names = Scope::statement(stmt).bound;
-                        out.open.extend(names.iter().map(|n| mangled(short, n)));
+                        for name in Scope::statement(stmt).bound {
+                            let name = mangled(short, &name);
+                            out.members.remove(&name);
+                            out.open.push(name);
+                        }
                     }
                 },
             }
@@ -702,6 +726,8 @@ pub struct Plain {
     pub bases: Vec<String>,
     /// By name, that of a setter with [`SETTER`].
     pub members: BTreeMap<String, PlainMember>,
+    /// Those of them that its body binds more than once.
+    pub rebound: BTreeSet<String>,
     /// The members of an enumeration, in the order of the source, each with its
     /// value where that is an integer.
     pub items: Vec<(String, Option<i64>)>,
@@ -920,9 +946,13 @@ impl Slice {
             }
             let own = MethodId { stmt: at, ..id };
             let mut classes = self.classes.iter();
-            if let Some((class, _)) =
+            if let Some((class, of)) =
                 classes.find(|(_, c)| (c.module, c.class) == (id.module, id.class))
             {
+                // The table has the last value of a name, not this one.
+                if of.rebound.contains(&mangled(class, name)) {
+                    return None;
+                }
                 taken.push((name, class.clone(), 0));
                 continue;
             }
@@ -1202,7 +1232,9 @@ impl Slice {
             }
             match root(base) {
                 Some(Root::Object) => {}
-                Some(other) => *made_of = other,
+                // Whatever else it has, one that nobody knows stays.
+                Some(other) if *made_of != Root::Unknown => *made_of = other,
+                Some(_) => {}
                 None => *made_of = Root::Unknown,
             }
         }

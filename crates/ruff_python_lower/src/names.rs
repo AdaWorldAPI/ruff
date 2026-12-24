@@ -18,6 +18,8 @@ pub(crate) struct Scope {
     /// of the function around it.
     named: Names,
     pub yields: bool,
+    /// How many statements are around what is looked at.
+    depth: usize,
     /// What only the imports of a function bind, by qualified base and name:
     /// the level, the module and the name there.
     pub imports: std::collections::BTreeMap<String, (u32, Option<String>, String)>,
@@ -95,7 +97,7 @@ impl Scope {
     pub(crate) fn free(&self) -> Names {
         self.used
             .union(&self.captured)
-            .filter(|n| !self.bound.contains(*n))
+            .filter(|n| !self.bound.contains(*n) && !self.imports.contains_key(*n))
             .cloned()
             .collect()
     }
@@ -115,6 +117,7 @@ impl Scope {
 
 impl<'a> Visitor<'a> for Scope {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        self.depth += 1;
         match stmt {
             Stmt::FunctionDef(f) => {
                 self.bound.insert(f.name.to_string());
@@ -130,12 +133,11 @@ impl<'a> Visitor<'a> for Scope {
                     let local = alias.asname.as_ref().unwrap_or(&alias.name).to_string();
                     let module = from.module.as_ref().map(ToString::to_string);
                     let own = (from.level, module, alias.name.to_string());
-                    // Two imports of one name leave it to the run.
-                    if self
-                        .imports
-                        .insert(local.clone(), own.clone())
-                        .is_some_and(|o| o != own)
-                    {
+                    // Two imports of one name, one within another statement and
+                    // one after a use of the name leave it to the run.
+                    let used = self.used.contains(&local) || self.captured.contains(&local);
+                    let again = self.imports.insert(local.clone(), own).is_some();
+                    if used || again || self.depth > 1 {
                         self.bound.insert(local);
                     }
                 }
@@ -145,6 +147,7 @@ impl<'a> Visitor<'a> for Scope {
                 .extend(n.names.iter().map(ToString::to_string)),
             stmt => walk_stmt(self, stmt),
         }
+        self.depth -= 1;
     }
 
     fn visit_except_handler(&mut self, handler: &'a ExceptHandler) {

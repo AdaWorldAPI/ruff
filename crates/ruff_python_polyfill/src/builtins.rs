@@ -102,6 +102,7 @@ pub const NAMES: &[&str] = &[
     "re.fullmatch",
     "re.match",
     "re.search",
+    "re.split",
     "re.sub",
     "repr",
     "reversed",
@@ -384,6 +385,10 @@ fn round(value: &Value, digits: &Value) -> R {
 fn is_instance(value: &Value, class: &Value) -> R<bool> {
     match class {
         Value::Class(class) => match (class.name, value) {
+            // Whatever can be asked for its items is one.
+            ("collections.abc.Iterable", Value::Instance(_)) => {
+                crate::class::has(value, "__iter__")
+            }
             (_, Value::Instance(i)) => Ok(i.class.derives_from(class.name)),
             // Those that Python registers there.
             ("collections.abc.Set", value) => Ok(matches!(
@@ -394,6 +399,16 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
                 Ok(matches!(value, Value::Dict(_) | Value::FrozenDict(_)))
             }
             ("collections.abc.Iterable", value) if crate::iter::is_iterable(value) => Ok(true),
+            (
+                "collections.abc.Iterable",
+                Value::None
+                | Value::Bool(_)
+                | Value::Int(_)
+                | Value::Float(_)
+                | Value::Date(_)
+                | Value::DateTime(_)
+                | Value::Func(_),
+            ) => Ok(false),
             (name, _) if name.starts_with("collections.abc.") => {
                 Err(Exc::not_lowered(format!("isinstance(_, {name})")))
             }
@@ -646,6 +661,10 @@ fn parse_float(s: &str) -> R {
 
 /// `name(...)`.
 pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
+    crate::call::settled(answer(ctx, name, args))
+}
+
+fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
     if matches!(name, "max" | "min") {
         return extreme(ctx, name, args);
     }
@@ -832,9 +851,10 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let (ctx, parts) = (ctx.clone(), vec![items]);
             Iter::Map { ctx, f, parts }.into_value()
         }
-        "binascii.crc32" => match p.required("data")? {
-            Value::Bytes(bytes) => Value::Int(i64::from(crc32fast::hash(&bytes))),
-            other => {
+        "binascii.crc32" => match (p.required("data")?, p.optional("crc")?) {
+            (Value::Bytes(bytes), None) => Value::Int(i64::from(crc32fast::hash(&bytes))),
+            (Value::Bytes(_), Some(_)) => return Err(Exc::not_lowered("crc32() that goes on")),
+            (other, _) => {
                 return Err(Exc::type_error(format!(
                     "a bytes-like object is required, not '{}'",
                     other.type_name()
@@ -845,13 +865,12 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let object = p.required("object")?;
             let Some(times) = p.optional("times")? else {
                 p.finish()?;
-                return Ok(Iter::Repeat(object).into_value());
+                return Ok(Iter::Repeat(object, None).into_value());
             };
             let Value::Int(times) = times else {
                 return Err(Exc::type_error("repeat() times must be an integer"));
             };
-            let times = usize::try_from(times).unwrap_or(0);
-            crate::iter::generator(vec![object; times])
+            Iter::Repeat(object, Some(times)).into_value()
         }
         "iter" => iterate(ctx, &p.required("iterable")?)?.into_value(),
         "len" => Value::Int(len(&p.required("obj")?)?),
@@ -916,6 +935,12 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
         "next" => {
             let it = p.required("iterator")?;
             let default = p.optional("default")?;
+            let it = match it {
+                Value::Instance(_) if crate::class::has(&it, "__next__")? => {
+                    Iter::Object(it).into_value()
+                }
+                it => it,
+            };
             let Value::Iter(it) = &it else {
                 return Err(Exc::type_error(format!(
                     "'{}' object is not an iterator",
@@ -1164,11 +1189,7 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
 /// `len(value)`.
 pub fn len(value: &Value) -> R<i64> {
     let n = match value {
-        Value::Instance(_)
-            if let Some(Value::Int(n)) = crate::class::special(value, "__len__", &[])? =>
-        {
-            return Ok(n);
-        }
+        Value::Instance(_) if let Some(n) = crate::class::len(value)? => return Ok(n),
         Value::Bytes(b) => b.len(),
         Value::Str(s) => s.chars().count(),
         Value::Tuple(t) => t.len(),
