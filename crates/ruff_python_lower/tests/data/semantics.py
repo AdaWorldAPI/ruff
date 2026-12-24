@@ -74,6 +74,16 @@ def case_powers_and_logs():
     return [2 ** 10, 2 ** -1, 2.0 ** 0.5, (-8) ** 3, 0 ** 0, 2 ** (math.log2(1234.5678) - 50), math.log10(1 / 0.01), math.sqrt(2), math.copysign(3, -0.0)]
 
 
+def case_formats_with_a_fill():
+    n, text, x = 42, 'ab', -1.5
+    out = [f'{n:0>10}', f'{n:*<6}', f'{n:^7}', f'{-n:_=8}', f'{-n:0>6}', f'{n:>5}', f'{text:>5}', f'{text:.^7}', f'{text:0<4}', f'{text:é^5}', f'{x:x>8.2f}', f'{x:<8.1f}|', f'{x:=08.1f}', f'{-n:<05}', f'{text:>05}', f'{text:05}', f'{text: >05}', f'{n: >05}', f'{-n: >06}', f'{2147483647 - 5:0>10}']
+    try:
+        f'{text:=5}'
+    except ValueError as e:
+        out.append(str(e))
+    return out
+
+
 def case_formats():
     x = 1234.56789
     n = 3

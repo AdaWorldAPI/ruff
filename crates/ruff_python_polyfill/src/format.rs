@@ -395,14 +395,21 @@ fn number(value: &Value, kind: char, precision: usize) -> R<String> {
     })
 }
 
-/// `format(value, spec)`, for the specifications `[0][width][.precision][type]`
-/// with the types `s d f e %`.
+/// `format(value, spec)`, for the specifications
+/// `[[fill]align][0][width][.precision][type]` with the types `s d f e x %`.
 pub fn format(value: &Value, spec: &str) -> R<String> {
     if spec.is_empty() {
         return Ok(str(value));
     }
     let unsupported = || Exc::not_lowered(format!("the format specification '{spec}'"));
-    let mut rest = spec;
+    let is_align = |c: &char| matches!(c, '<' | '>' | '=' | '^');
+    let mut start = spec.chars();
+    let (first, second) = (start.next(), start.next());
+    let (fill, align, mut rest) = match (first, second.filter(is_align)) {
+        (Some(fill), Some(align)) => (fill, Some(align), start.as_str()),
+        (Some(align), None) if is_align(&align) => (' ', Some(align), &spec[1..]),
+        _ => (' ', None, spec),
+    };
     let zero = rest.starts_with('0');
     let digits = |s: &str| s.chars().take_while(char::is_ascii_digit).count();
     let n = digits(rest);
@@ -436,14 +443,31 @@ pub fn format(value: &Value, spec: &str) -> R<String> {
         ),
         _ => return Err(unsupported()),
     };
-    let pad = width.saturating_sub(body.chars().count());
-    Ok(if zero && right {
-        let (sign, digits) = body.strip_prefix('-').map_or(("", &*body), |d| ("-", d));
-        format!("{sign}{}{digits}", "0".repeat(pad))
-    } else if right {
-        " ".repeat(pad) + &body
+    if align == Some('=') && !right {
+        let why = "'=' alignment not allowed in string format specifier";
+        return Err(Exc::new("ValueError", why));
+    }
+    // A zero before the width fills, and it is put behind the sign of a number.
+    let fill = if zero && fill == ' ' && !spec.starts_with(' ') {
+        '0'
     } else {
-        body + &" ".repeat(pad)
+        fill
+    };
+    let align = align.unwrap_or(match (right, zero) {
+        (true, true) => '=',
+        (true, false) => '>',
+        (false, _) => '<',
+    });
+    let pad = width.saturating_sub(body.chars().count());
+    let filled = |n: usize| fill.to_string().repeat(n);
+    Ok(match align {
+        '=' => {
+            let (sign, digits) = body.strip_prefix('-').map_or(("", &*body), |d| ("-", d));
+            format!("{sign}{}{digits}", filled(pad))
+        }
+        '>' => filled(pad) + &body,
+        '^' => filled(pad / 2) + &body + &filled(pad - pad / 2),
+        _ => body + &filled(pad),
     })
 }
 
