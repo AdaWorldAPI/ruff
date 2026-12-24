@@ -464,6 +464,13 @@ def case_filter_may_ask_itself():
     return [list(kept), list(held[1]), list(held[2])]
 
 
+def case_iter_of_an_iterator_is_the_iterator():
+    held = []
+    kept = filter(lambda n: next(held[0], 0) if n == 1 else True, [1, 2])
+    held.append(iter(kept))
+    return [iter(kept) is kept, list(held[0])]
+
+
 def case_filter_takes_no_names():
     return filter(function=None, iterable=[0, 1])
 

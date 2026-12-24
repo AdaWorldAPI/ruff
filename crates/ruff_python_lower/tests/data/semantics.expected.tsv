@@ -26,6 +26,7 @@ case_getattr	[2024, 'none', True, False]
 case_identity	[True, False, True, True, True, True, False]
 case_integer_edges	[False, True, True, [9007199254740992.0, 9007199254740993], 'i', 'i', 'ab', [], (1, 1), 'x', 1000, -7, 10.5]
 case_isinstance	[True, True, False, True, True, True]
+case_iter_of_an_iterator_is_the_iterator	[True, [1]]
 case_key_error	!KeyError
 case_keyword_twice	!TypeError
 case_keywords_named_like_parameters	[{'iterable': 5}, {'other': 1, 'key': 2}, 1]

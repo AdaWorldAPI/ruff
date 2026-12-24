@@ -225,7 +225,7 @@ impl Iter {
     }
 
     pub(crate) fn into_value(self) -> Value {
-        Value::Iter(Rc::new(RefCell::new(self)))
+        Value::Iter(self.into_shared())
     }
 }
 
