@@ -535,15 +535,21 @@ fn what_the_host_answers_instead_of_the_slice_needs_a_reason() {
     assert!(undeclared.contains(": area (base.py:"), "{undeclared}");
     let unknown = refused("[boundary]\ncalls = ['elsewhere']\ninstead = { elsewhere = 'x' }");
     assert!(unknown.contains("names elsewhere"), "{unknown}");
+    for reason in ["", "two\\nlines", "a\\tcell"] {
+        let instead = format!("[boundary]\ncalls = ['area']\ninstead = {{ area = \"{reason}\" }}");
+        assert!(refused(&instead).contains("the reason of area"), "{reason}");
+    }
 
     let config = config(
         &["shape.total"],
         "[boundary]\ncalls = ['elsewhere', 'fetchall', 'area']\ninstead = { area = 'measured' }\nintake = { sql = ['cursor.py'], orm = ['model.py'] }",
     );
-    let read = |p: &str| match p {
-        "cursor.py" => Ok("class Cursor:\n    def fetchall(self):\n        pass\n".to_owned()),
+    let read = |p: &str| {
+        match p {
+        "cursor.py" => Ok("def own():\n    def elsewhere():\n        pass\nclass Cursor:\n    if own:\n        def fetchall(self):\n            pass\n".to_owned()),
         "model.py" => Ok("def browse():\n    pass\n".to_owned()),
         p => read(p),
+    }
     };
     let compiled = compile(&config, &read).unwrap();
     let files = report::files(&config, &compiled);
@@ -557,7 +563,7 @@ fn what_the_host_answers_instead_of_the_slice_needs_a_reason() {
     assert!(rows[0][3].contains("base.py:") && rows[0][3].contains(",ext.py:"));
     assert_eq!(rows[0][4], "measured");
     assert_eq!(rows[1], ["elsewhere", "NOT_FOUND", "0", "-", "-"]);
-    assert_eq!(rows[2], ["fetchall", "SQL", "0", "cursor.py:2", "-"]);
+    assert_eq!(rows[2], ["fetchall", "SQL", "0", "cursor.py:6", "-"]);
 
     // `elsewhere` is answered by no known layer, and nothing claims one.
     let facts = ruff_spo_triplet::from_ndjson(&files["demo.boundary.spo.ndjson"]).unwrap();

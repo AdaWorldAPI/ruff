@@ -284,6 +284,20 @@ pub struct Slice {
     intake: Vec<(String, Module)>,
 }
 
+/// The functions of a module and the methods of its classes, also below an `if`
+/// or a `try`. What is local to a function is not among them.
+#[derive(Default)]
+struct Definitions<'a>(Vec<&'a StmtFunctionDef>);
+
+impl<'a> Visitor<'a> for Definitions<'a> {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        match stmt {
+            Stmt::FunctionDef(f) => self.0.push(f),
+            stmt => walk_stmt(self, stmt),
+        }
+    }
+}
+
 /// A method or a field that a class puts on a model.
 #[derive(Debug, Clone)]
 pub struct Member {
@@ -475,17 +489,11 @@ impl Slice {
     pub fn layers(&self, method: &str) -> (BTreeSet<&str>, Vec<String>) {
         let (mut layers, mut places) = (BTreeSet::new(), Vec::new());
         for (layer, module) in &self.intake {
-            let inner = module.ast.body.iter().flat_map(|stmt| match stmt {
-                Stmt::ClassDef(class) => class.body.as_slice(),
-                _ => std::slice::from_ref(stmt),
-            });
-            for stmt in inner {
-                if let Stmt::FunctionDef(f) = stmt
-                    && f.name.as_str() == method
-                {
-                    layers.insert(layer.as_str());
-                    places.push(module.loc(f));
-                }
+            let mut defs = Definitions::default();
+            defs.visit_body(&module.ast.body);
+            for f in defs.0.iter().filter(|f| f.name.as_str() == method) {
+                layers.insert(layer.as_str());
+                places.push(module.loc(*f));
             }
         }
         (layers, places)
@@ -494,7 +502,11 @@ impl Slice {
     /// A method that the slice defines is only cut off by the boundary for a
     /// declared reason.
     pub fn check_boundary(&self, boundary: &Boundary) -> Result<()> {
-        for name in boundary.instead.keys() {
+        for (name, reason) in &boundary.instead {
+            // It is a cell of the table that `report` writes.
+            if reason.trim().is_empty() || reason.contains(char::is_control) {
+                bail!("the reason of {name} in [boundary.instead] must be one line of text");
+            }
             if !boundary.calls.contains(name) || self.places(name).is_empty() {
                 bail!("[boundary.instead] names {name}, which is no call that the slice defines");
             }
