@@ -674,6 +674,20 @@ impl<'a> Lowerer<'a> {
                     }));
                 }
             }
+            if let Some((class, last)) = name.rsplit_once('.')
+                && let Some((owner, class)) = class.rsplit_once('.')
+                && let Some(module) = self.slice.module(owner)
+                && let Some((model, nth)) = self.slice.static_method(module, class, last)
+                // The host is asked with records, of which there are none.
+                && !self.config.boundary.cuts(model, last)
+                && !self.config.boundary.answers(last)
+            {
+                return Some(Target::Static(Unit::Method {
+                    model: model.to_owned(),
+                    name: last.to_owned(),
+                    nth,
+                }));
+            }
         }
         None
     }
@@ -695,6 +709,8 @@ enum Target {
     /// A primitive that is a value.
     Constant(&'static str),
     Unit(Unit),
+    /// A static method of a model, which its class names.
+    Static(Unit),
     /// A class that is no model.
     Class(String),
     /// A function that the host answers.
@@ -919,7 +935,7 @@ impl<'l, 'a> Body<'l, 'a> {
         if def.is_async {
             return self.syntax(def, "an async function");
         }
-        let mut args = "args";
+        let (mut args, mut is_static) = ("args", false);
         // How those of a class bind it is in the table of the class, and what
         // others of the slice do with it happens at the import.
         let imported = self.within.is_none()
@@ -942,6 +958,11 @@ impl<'l, 'a> Body<'l, 'a> {
             };
             if is("odoo.api.model_create_multi") {
                 args = "rt::call::create_multi(args)";
+                continue;
+            }
+            if self.owner.is_some() && known.as_deref() == Some("staticmethod") {
+                args = "rt::call::of_static(args)";
+                is_static = true;
                 continue;
             }
             if known.as_deref() == Some("contextlib.contextmanager") {
@@ -976,7 +997,7 @@ impl<'l, 'a> Body<'l, 'a> {
         if self.context_manager {
             scope.captured.extend(scope.bound.iter().cloned());
         }
-        if self.owner.is_some() || self.bound {
+        if self.owner.is_some() && !is_static || self.bound {
             let first = def.parameters.iter_non_variadic_params().next();
             self.first = first.map(|p| p.name().to_string());
             self.receiver = self
@@ -1406,6 +1427,14 @@ impl<'l, 'a> Body<'l, 'a> {
                 self.host_edge(&name, e.range());
                 Ok(format!(
                     "ctx.global({name:?}, |_| Ok(rt::func({name:?}, |ctx, args| ctx.host.function(ctx, {name:?}, args))))?"
+                ))
+            }
+            Some(Target::Static(unit)) => {
+                let (name, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));
+                self.call_edge(Edge::Resolved, symbol, e.range());
+                self.l.enqueue(unit);
+                Ok(format!(
+                    "ctx.global({qualified:?}, |_| Ok(rt::func({qualified:?}, |ctx, args| self::{name}(ctx, rt::call::on_class(args)))))?"
                 ))
             }
             Some(Target::Unit(unit)) => {
@@ -2739,6 +2768,13 @@ impl<'l, 'a> Body<'l, 'a> {
                         "self::{name}(ctx, {})?",
                         self.args(&c.arguments, false)?
                     ))
+                }
+                Target::Static(unit) => {
+                    let (name, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));
+                    self.call_edge(Edge::Resolved, symbol, c.range());
+                    self.l.enqueue(unit);
+                    let args = self.args(&c.arguments, false)?;
+                    Ok(format!("self::{name}(ctx, rt::call::on_class({args}))?"))
                 }
                 Target::Host(name) => {
                     self.host_edge(&name, c.range());

@@ -989,6 +989,41 @@ impl Slice {
         }
     }
 
+    /// The static method that a class of a model has, by the module and the name
+    /// of the class: its model, and which definition it is. `None` where the
+    /// name of the class or the one of the method is bound again later.
+    pub fn static_method(&self, module: usize, class: &str, name: &str) -> Option<(&str, usize)> {
+        let body = &self.modules[module].ast.body;
+        let last = |body: &[Stmt], name: &str| {
+            let binds = |stmt: &Stmt| match stmt {
+                Stmt::ClassDef(class) => class.name.as_str() == name,
+                stmt => Scope::statement(stmt).binds(name),
+            };
+            body.iter().rposition(binds)
+        };
+        let at = last(body, class)?;
+        let Stmt::ClassDef(of) = &body[at] else {
+            return None;
+        };
+        let own = last(&of.body, name)?;
+        let mut named = self
+            .methods
+            .iter()
+            .filter(|((_, method), _)| method == name);
+        named.find_map(|((model, _), defs)| {
+            let is_it = |id: &MethodId| {
+                let is_static = |f: &StmtFunctionDef| {
+                    let names = f.decorator_list.iter().map(|d| &d.expression);
+                    let mut names = names.filter_map(|d| self.modules[module].qualified(d));
+                    names.any(|name| name == "staticmethod")
+                };
+                (id.module, id.class, id.stmt) == (module, at, own)
+                    && self.def(*id).is_some_and(is_static)
+            };
+            Some((&**model, defs.iter().rposition(is_it)?))
+        })
+    }
+
     pub fn range(&self, id: MethodId) -> TextRange {
         match self.modules[id.module].ast.body.get(id.class) {
             Some(Stmt::ClassDef(class)) => class.body[id.stmt].range(),
