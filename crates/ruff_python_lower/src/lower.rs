@@ -191,6 +191,7 @@ const TRANSPARENT: &[&str] = &[
     "odoo.api.depends_context",
     "odoo.api.constrains",
     "odoo.api.onchange",
+    "odoo.api.ondelete",
     "odoo.api.readonly",
     "odoo.api.private",
 ];
@@ -603,9 +604,9 @@ impl<'l, 'a> Body<'l, 'a> {
         self.fail(node, Reason::Syntax, what)
     }
 
-    /// A call of a function that the host answers, named by its last part.
+    /// A call of a function that the host answers.
     fn host_edge(&mut self, function: &str, range: TextRange) {
-        let name = function.rsplit('.').next().unwrap_or(function);
+        let name = self.l.config.boundary.asked(function);
         let callee = format!("{}::host::{name}", self.l.config.namespace);
         self.call_edge(Edge::Host, callee, range);
     }
@@ -1045,8 +1046,8 @@ impl<'l, 'a> Body<'l, 'a> {
                     if self.frames.len() > 1 || self.part != Part::Exit {
                         return self.syntax(stmt, "this yield of a context manager");
                     }
-                    let _ = self.yielded(y.value.as_deref())?;
-                    "return Err(rt::context::second_yield());\n".into()
+                    let value = self.yielded(y.value.as_deref())?;
+                    format!("let _ = {value};\nreturn Err(rt::context::second_yield());\n")
                 }
                 Expr::Yield(y) => {
                     let v = self.yielded(y.value.as_deref())?;
@@ -1317,10 +1318,33 @@ impl<'l, 'a> Body<'l, 'a> {
             self.enclosed(|body| body.try_except(t))?
         };
         let flow = self.temp("flow");
-        let last = self.block(&t.finalbody)?;
+        let last = self.finally(&t.finalbody, &flow)?;
         let (arms, error) = (self.flow_arms(""), self.temp("e"));
         Ok(format!(
             "{{\nlet {flow}: rt::R<rt::Flow> = {inner};\n{last}match {flow} {{\n{arms}Err({error}) => return Err({error}),\n}}\n}}\n"
+        ))
+    }
+
+    /// The statements of a `finally`, after what it surrounds ended as `flow`.
+    /// A bare `raise` there raises what is pending, or else what is handled
+    /// around the `try`.
+    fn finally(&mut self, stmts: &[Stmt], flow: &str) -> R {
+        let around = match self.handling.last() {
+            Some(error) => format!("{error}.clone()"),
+            None => "rt::context::nothing_to_raise()".into(),
+        };
+        let pending = self.temp("pending");
+        self.handling.push(pending.clone());
+        let code = self.block(stmts);
+        self.handling.pop();
+        let code = code?;
+        if !code.contains(&format!("Err({pending})"))
+            && !code.contains(&format!("{pending}.clone()"))
+        {
+            return Ok(code);
+        }
+        Ok(format!(
+            "let {pending} = match &{flow} {{\nErr(e) => e.clone(),\nOk(_) => {around},\n}};\n{code}"
         ))
     }
 
@@ -1497,7 +1521,7 @@ impl<'l, 'a> Body<'l, 'a> {
                 "Err({error}) if matches!(&*{error}.kind, {kinds}) => {body},"
             );
         }
-        let last = self.block(&t.finalbody)?;
+        let last = self.finally(&t.finalbody, &flow)?;
         let _ = write!(
             code,
             "{flow} => {flow},\n}};\n{last}match {flow} {{\n{}Err({error}) => return Err({error}),\n}}\n",
@@ -2159,7 +2183,7 @@ impl<'l, 'a> Body<'l, 'a> {
         if let Expr::Attribute(a) = &*c.func {
             let name = a.attr.as_str();
             let receiver = self.expr(&a.value)?;
-            let answers = self.l.config.boundary.declares(name);
+            let answers = self.l.config.boundary.answers(name);
             if !self.reach(&a.value, name, c.range()) && (answers || !known_method(name)) {
                 self.call_edge(
                     Edge::Host,
@@ -2224,8 +2248,8 @@ impl<'l, 'a> Body<'l, 'a> {
         }
     }
 
-    /// Compile what `receiver.name` may reach in the slice. `false` when that
-    /// is nothing.
+    /// Compile what `receiver.name` may reach in the slice, up to where the
+    /// boundary cuts it. `false` when the slice has nothing of the kind.
     fn reach(&mut self, receiver: &Expr, name: &str, range: TextRange) -> bool {
         let slice = self.l.slice;
         // The records of a model may be of one that inherits from it.
@@ -2241,15 +2265,28 @@ impl<'l, 'a> Body<'l, 'a> {
             models
         });
         let mut models = match known {
-            Some(models) if !models.is_empty() => models,
-            _ => slice.models_with(name).map(Into::into).collect(),
+            Some(models) => models,
+            None => slice.models_with(name).map(Into::into).collect(),
         };
         // The boundary wins over a definition in the slice: it cuts there.
         let boundary = &self.l.config.boundary;
         let all = models.len();
-        models.retain(|model| !boundary.cuts(model, name));
+        let mut cut = BTreeSet::new();
+        models.retain(|model| {
+            let crossed = boundary.crossed(model, name);
+            let stays = crossed.is_none();
+            cut.extend(crossed);
+            stays
+        });
+        if all > 0 && boundary.answers(name) {
+            cut.insert(name.to_owned());
+        }
+        for crossed in cut {
+            let host = format!("{}::host::{crossed}", self.l.config.namespace);
+            self.call_edge(Edge::Host, host, range);
+        }
         if models.is_empty() {
-            return false;
+            return all > 0;
         }
         if let (Some(model), 1) = (models.first(), all) {
             if self.receiver_model(receiver).is_some() {
@@ -2257,10 +2294,6 @@ impl<'l, 'a> Body<'l, 'a> {
                 self.call_edge(Edge::Resolved, symbol, range);
                 return true;
             }
-        }
-        if models.len() < all || boundary.answers(name) {
-            let host = format!("{}::host::{name}", self.l.config.namespace);
-            self.call_edge(Edge::Host, host, range);
         }
         let any = format!("{}::any::{name}", self.l.config.namespace);
         for model in &models {
@@ -2341,23 +2374,28 @@ impl<'l, 'a> Body<'l, 'a> {
         };
         let boundary = &self.l.config.boundary;
         let next = match next {
-            Definer::Model(next) if nth == 0 && boundary.cuts_only(&next, name) => None,
-            Definer::Model(next) => Some(next),
-            Definer::Nobody if boundary.answers(name) => None,
+            Definer::Model(next) if nth == 0 && boundary.cuts_only(&next, name) => {
+                Err(format!("{next}.{name}"))
+            }
+            Definer::Model(next) => Ok(next),
+            Definer::Nobody if boundary.answers(name) => Err(name.to_owned()),
             Definer::Nobody | Definer::Unknown => {
                 return self.fail(at, Reason::Super, format!("super().{name}"));
             }
         };
-        let Some(next) = next else {
-            let symbol = format!("{}::host::{name}", self.l.config.namespace);
-            self.call_edge(Edge::Host, symbol, at.range());
-            let this = self.super_receiver(at, object, &own_model)?;
-            let args =
-                arguments.map_or_else(|| Ok("rt::Args::new()".into()), |a| self.args(a, false))?;
-            return Ok(format!(
-                "rt::ops::call_super(ctx, &{this}, {}, {args})?",
-                string(name)
-            ));
+        let next = match next {
+            Ok(next) => next,
+            Err(crossed) => {
+                let symbol = format!("{}::host::{crossed}", self.l.config.namespace);
+                self.call_edge(Edge::Host, symbol, at.range());
+                let this = self.super_receiver(at, object, &own_model)?;
+                let args = arguments
+                    .map_or_else(|| Ok("rt::Args::new()".into()), |a| self.args(a, false))?;
+                return Ok(format!(
+                    "rt::ops::call_super(ctx, &{this}, {}, {args})?",
+                    string(name)
+                ));
+            }
         };
         let nth = if nth > 0 {
             nth - 1

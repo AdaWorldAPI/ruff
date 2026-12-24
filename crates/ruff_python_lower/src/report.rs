@@ -116,7 +116,7 @@ fn crossings<'a>(config: &'a Config, compiled: &'a Compiled) -> Crossings<'a> {
         callers.entry(name).or_default();
     }
     for function in &config.boundary.functions {
-        let name = function.rsplit('.').next().unwrap_or(function);
+        let name = config.boundary.asked(function);
         callers.entry(name).or_default();
     }
     // The stub of what was not lowered asks nobody.
@@ -142,18 +142,23 @@ pub(crate) fn iri(ns: &str, model: &str, name: &str) -> String {
 fn facts(config: &Config, compiled: &Compiled, callers: &Crossings<'_>) -> Vec<Triple> {
     let ns = &config.namespace;
     let method = |model: &str, name: &str| iri(ns, model, name);
+    // A declared `model.method` names its model itself.
+    let crossed = |name: &str| match name.rsplit_once('.') {
+        Some((model, name)) => method(model, name),
+        None => method("any", name),
+    };
     let known = Provenance::Authoritative;
     let mut facts = Vec::new();
     for (name, callers) in callers {
-        let any = method("any", name);
+        let any = crossed(name);
         for caller in callers {
             let (model, own) = caller.rsplit_once('.').unwrap_or(("", caller));
             let caller = method(model, own);
             facts.push(Triple::new(caller, Predicate::CrossesTo, &any, known));
         }
         if config.boundary.instead.contains_key(*name) {
-            for model in compiled.slice.models_with(name) {
-                let own = method(model, name);
+            let owns = compiled.slice.models_with(name).map(|m| method(m, name));
+            for own in owns.chain(name.contains('.').then(|| any.clone())) {
                 facts.push(Triple::new(
                     own,
                     Predicate::AnsweredBy,

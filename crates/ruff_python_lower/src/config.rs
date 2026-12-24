@@ -97,10 +97,22 @@ impl Boundary {
         self.calls.iter().any(|call| is_method(call, model, method))
     }
 
-    /// Whether a call of `method` that leaves the slice is declared.
-    pub fn declares(&self, method: &str) -> bool {
-        let cut = |call: &String| call.rsplit_once('.').is_some_and(|(_, m)| m == method);
-        self.answers(method) || self.calls.iter().any(cut)
+    /// The declared call that cuts off this method: `model.method` where the
+    /// model is named, or else `method`.
+    pub fn crossed(&self, model: &str, method: &str) -> Option<String> {
+        if self.cuts_only(model, method) {
+            return Some(format!("{model}.{method}"));
+        }
+        self.cuts(model, method).then(|| method.to_owned())
+    }
+
+    /// How the ledger names a function of the host: by its last part, as the
+    /// intake is searched, unless it is cut off of the slice.
+    pub fn asked<'a>(&self, function: &'a str) -> &'a str {
+        if self.instead.contains_key(function) {
+            return function;
+        }
+        function.rsplit('.').next().unwrap_or(function)
     }
 
     /// Whether the host answers `method` of any model.

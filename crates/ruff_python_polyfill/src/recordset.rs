@@ -25,7 +25,9 @@ pub const NAMES: &[&str] = &[
 ];
 
 /// What [`attr`] answers besides fields and methods.
-pub(crate) const ATTRIBUTES: &[&str] = &["_fields", "_ids", "_name", "_origin", "env", "id", "ids"];
+pub(crate) const ATTRIBUTES: &[&str] = &[
+    "_fields", "_ids", "_name", "_origin", "env", "id", "ids", "pool",
+];
 
 pub(crate) fn with_ids(r: &Records, ids: Vec<i64>) -> Value {
     Value::records(&r.model, ids, Rc::clone(&r.env))
@@ -155,6 +157,7 @@ pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
         // Ids here are of stored records, so a record is its own origin.
         "_origin" => return Ok(Value::Records(Rc::clone(r))),
         "_fields" => return Ok(Value::Fields(Rc::clone(&r.model))),
+        "pool" => return ctx.host.env_attr(&r.env, "registry"),
         _ => {}
     }
     if ctx.method(&r.model, name).is_some() || NAMES.contains(&name) {

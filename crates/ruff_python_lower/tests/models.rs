@@ -429,6 +429,19 @@ fn the_boundary_cuts_one_model() {
     assert!(slag.is_empty(), "{slag:?}");
     assert!(rows.contains("UNRESOLVED_CALL demo::shape::total dynamic"));
 
+    // The ledger names the model of such a call as well.
+    let config = self::config(&["shape.total"], cut);
+    let read = |p: &str| Ok(if p == "base.py" { BASE } else { EXTENSION }.to_owned());
+    let files = report::files(&config, &compile(&config, &read).unwrap());
+    let ledger = &files["demo.boundary.tsv"];
+    for name in ["circle.area", "shape.area"] {
+        let row = |l: &&str| l.starts_with(&format!("{name}\tINSTEAD\t1\t"));
+        assert!(ledger.lines().any(|l| row(&l)), "{ledger}");
+        let facts = &files["demo.boundary.spo.ndjson"];
+        assert!(facts.contains(&format!("demo:{name}")), "{facts}");
+    }
+    assert_eq!(ledger.lines().count(), 4, "{ledger}");
+
     let read = |p: &str| Ok(if p == "base.py" { BASE } else { EXTENSION }.to_owned());
     for (boundary, why) in [
         (
@@ -438,7 +451,7 @@ fn the_boundary_cuts_one_model() {
         ("calls = ['a.b']\ninstead = { 'a.b' = 'x' }", "names a.b"),
         ("calls = ['exists']\nbase = ['exists']", "exists is both"),
     ] {
-        let config = config(&["shape.total"], &format!("[boundary]\n{boundary}"));
+        let config = self::config(&["shape.total"], &format!("[boundary]\n{boundary}"));
         let error = compile(&config, &read).err().unwrap().to_string();
         assert!(error.contains(why), "{error}");
     }
@@ -794,6 +807,27 @@ class M(Model):
     assert!(
         code.contains("ctx.host.function(ctx, \"base.own\", ") && !code.contains("fn base__own(")
     );
+}
+
+/// A call on a model that is known, and that has no such method, is not one of
+/// the method that another model has.
+#[test]
+fn a_known_model_reaches_no_other() {
+    let text = "class A(Model):\n    _name = 'a'\n    def f(self):\n        return self.area()\n\
+                class B(Model):\n    _name = 'b'\n    def area(self):\n        return 1\n";
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let compile = |boundary: &str| {
+        let config = self::config(&["a.f"], boundary);
+        let compiled = compile(&config, &read).unwrap();
+        let open = compiled.program.open.iter().map(|o| o.what.clone());
+        (emit::lib_rs(&config, &compiled), open.collect::<Vec<_>>())
+    };
+    let (code, open) = compile("");
+    assert!(!code.contains("fn b__area("));
+    assert_eq!(open, ["area"]);
+    // That the method of the other model is cut off does not declare it.
+    let cut = "[boundary]\ncalls = ['b.area']\ninstead = { 'b.area' = 'x' }";
+    assert_eq!(compile(cut).1, ["area"]);
 }
 
 #[test]

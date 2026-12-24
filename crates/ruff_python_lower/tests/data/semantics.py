@@ -800,7 +800,7 @@ def guarded(log, kind):
 
 
 @contextmanager
-def chosen(log, inner):
+def branching(log, inner):
     """A yield in each branch, one of them inside another manager."""
     if inner == 'none':
         log.append('no yield')
@@ -891,17 +891,17 @@ def case_with_branches():
     out = []
     for inner in (True, False):
         log = []
-        with chosen(log, inner) as value:
+        with branching(log, inner) as value:
             log.append(value)
         out.append(log)
     log = []
     try:
-        with chosen(log, 'none'):
+        with branching(log, 'none'):
             log.append('never')
     except RuntimeError:
         log.append('did not yield')
     try:
-        with chosen(log, True):
+        with branching(log, True):
             raise ValueError
     except ValueError:
         log.append('through both')
@@ -1129,7 +1129,7 @@ def case_str_padding():
     ]
 
 
-def case_set_methods():
+def case_set_intersection():
     some = {1, 2, 3}
     return [
         sorted(some.intersection([2, 3, 4], (3,))), sorted(some.difference([1], {2})), sorted(some.intersection()), frozenset([1]).difference([1]),
@@ -1151,3 +1151,64 @@ def flattened(items):
 
 def case_yield_from():
     return list(flattened(['ab', (1, 2), {'k': 0}, 'stop', 'c']))
+
+
+@contextmanager
+def failing_again():
+    yield
+    yield 1 / 0
+
+
+def case_with_evaluates_the_second_yield():
+    with failing_again():
+        pass
+
+
+def case_a_raise_in_finally_raises_what_is_pending():
+    out = []
+    for inner in (True, False):
+        try:
+            try:
+                raise ValueError
+            except ValueError:
+                try:
+                    if inner:
+                        raise TypeError
+                finally:
+                    raise
+        except TypeError:
+            out.append('type error')
+        except ValueError:
+            out.append('value error')
+    try:
+        try:
+            out.append('nothing to raise')
+        finally:
+            raise
+    except RuntimeError:
+        out.append('runtime error')
+    return out
+
+
+def case_managers_are_equal_to_themselves():
+    null, stack = nullcontext(), ExitStack()
+    return [
+        null == null, null == nullcontext(), [stack, null].count(stack), isinstance(stack, ExitStack), isinstance(null, nullcontext),
+        isinstance(noted([], 'a'), nullcontext), isinstance(null, ExitStack), WORD == re.compile(r'\w+'), WORD == null,
+    ]
+
+
+@contextmanager
+def replacing():
+    try:
+        yield
+    finally:
+        raise ValueError
+
+
+def case_not_lowered_is_not_replaced_by_an_exit():
+    try:
+        with replacing():
+            return date(2024, 1, 1) + relativedelta(hours=1)
+    except ValueError:
+        return 'replaced'

@@ -353,6 +353,11 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
             | ("object", _) => true,
             ("dateutil.relativedelta.relativedelta", v) => matches!(v, Value::Delta(_)),
             ("odoo.SQL", v) => matches!(v, Value::Sql(_)),
+            ("contextlib.ExitStack", v) => matches!(v, Value::ExitStack(_)),
+            ("contextlib.nullcontext", v) => {
+                matches!(v, Value::Manager(m) if matches!(**m, crate::context::Manager::Null(_)))
+            }
+            ("odoo.tools.misc.StackMap", v) => matches!(v, Value::StackMap(_)),
             // It is kept as a plain dictionary, so the two cannot be told apart.
             ("collections.OrderedDict", Value::Dict(_)) => {
                 return Err(Exc::not_lowered("isinstance(_, OrderedDict)"));
