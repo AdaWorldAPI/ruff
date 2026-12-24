@@ -1678,6 +1678,17 @@ fn terms_know_their_module() {
     let terms: Vec<&str> = files["demo.terms.tsv"].lines().skip(2).collect();
     let expected = [r#"base "One\t%s""#, r#"base "Three""#, r#"base "Two""#];
     assert_eq!(terms, expected.map(|row| row.replacen(' ', "\t", 1)));
+    // Whoever translates in an object reads its `env`, so its class keeps that.
+    let helper = "from odoo import _\nclass Helper:\n    @property\n    def env(self):\n        \
+                  return 1\n    def text(self):\n        return _('Four')\n\
+                  class M(Model):\n    _name = 'm'\n    def f(self):\n        \
+                  return Helper().text()\n";
+    let read = |p: &str| Ok(if p == "base.py" { helper } else { "" }.to_owned());
+    let mut plain = self::config(&["m.f"], "classes = ['base']");
+    plain.aliases.clone_from(&config.aliases);
+    let compiled = compile(&plain, &read).unwrap();
+    let code = emit::lib_rs(&plain, &compiled);
+    assert!(code.contains("name: \"env\""), "{code}");
     // Without a text the table is there and empty, in place of an old one.
     let config = self::config(&["m.f"], "");
     let read = |p: &str| {

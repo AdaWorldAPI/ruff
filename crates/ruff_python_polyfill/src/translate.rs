@@ -32,8 +32,10 @@ pub fn told(ctx: &Ctx, module: &str, args: Args, [context, kwargs, own]: [Value;
     let found = of(&context).or_else(|| inner.as_ref().and_then(of));
     let found = match (found, &own) {
         (None, Value::Records(r)) => language(&r.env.context),
-        (None, Value::Instance(_)) => match crate::class::attr(ctx, &own, "env")? {
-            Some(Value::Env(env)) => language(&env.context),
+        (None, Value::Instance(_)) => match crate::class::attr(ctx, &own, "env") {
+            Ok(Some(Value::Env(env))) => language(&env.context),
+            // `getattr(self, 'env', None)`.
+            Err(e) if &*e.kind != "AttributeError" => return Err(e),
             _ => None,
         },
         (found, _) => found,
@@ -111,19 +113,42 @@ pub(crate) fn text(ctx: &Ctx, module: &str, language: &str, args: Args) -> R {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::class::{Class, Root};
+    use crate::class::{Bind, Class, Member, Root};
     use crate::format::{repr, str};
     use crate::host::{FieldType, Host};
     use crate::value::Records;
 
-    static HELPERS: &[Class] = &[Class {
-        name: "m.Helper",
-        mro: &["m.Helper"],
-        root: Root::Object,
-        members: &[],
-        missing: &[],
-        items: &[],
-    }];
+    const fn class(name: &'static [&'static str; 1], members: &'static [Member]) -> Class {
+        Class {
+            name: name[0],
+            mro: name,
+            root: Root::Object,
+            members,
+            missing: &[],
+            items: &[],
+        }
+    }
+
+    /// The `env` of the last two is an error of this kind.
+    static HELPERS: &[Class] = &[
+        class(&["m.Helper"], &[]),
+        class(
+            &["m.Without"],
+            &[Member {
+                name: "env",
+                bind: Bind::Property,
+                f: |_, _| Err(Exc::new("AttributeError", "env")),
+            }],
+        ),
+        class(
+            &["m.Wrong"],
+            &[Member {
+                name: "env",
+                bind: Bind::Property,
+                f: |_, _| Err(Exc::new("ValueError", "env")),
+            }],
+        ),
+    ];
 
     /// It has one Dutch text, and its user reads what it says.
     struct Texts(Option<&'static str>);
@@ -239,6 +264,14 @@ mod tests {
         assert_eq!(term(None, [none(), none(), helper(None)]), "All");
         let known = helper(Some(Value::Env(env("nl"))));
         assert_eq!(term(None, [none(), none(), known]), "Alles");
+        // One that says that it has none is asked no further, unlike one that fails.
+        let without = [1, 2].map(|at| {
+            let object = crate::call::call(&ctx, &Value::Class(&HELPERS[at]), Args::new()).unwrap();
+            let args = Args::new().pos(Value::str("All"));
+            told(&ctx, "m", args, [none(), none(), object]).map(|text| str(&text))
+        });
+        assert_eq!(without[0].as_deref().ok(), Some("All"));
+        assert_eq!(without[1].as_ref().map_err(|e| &*e.kind), Err("ValueError"));
         let mut kwargs = Dict::default();
         kwargs.insert(Value::str("context"), context("nl")).unwrap();
         assert_eq!(

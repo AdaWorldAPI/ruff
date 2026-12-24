@@ -2766,6 +2766,8 @@ impl<'l, 'a> Body<'l, 'a> {
             return match target {
                 Target::Primitive("odoo.translate") => {
                     let module = self.term(&c.arguments);
+                    // Of a `self` that is no record.
+                    self.l.name("env");
                     let locals = ["context", "kwargs", "self"].map(|name| self.peek(name));
                     let args = self.args(&c.arguments, false)?;
                     let locals = locals.join(", ");
