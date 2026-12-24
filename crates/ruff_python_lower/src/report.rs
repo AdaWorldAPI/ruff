@@ -37,6 +37,14 @@ pub fn files(config: &Config, compiled: &Compiled) -> BTreeMap<String, String> {
         format!("{ns}.boundary.tsv"),
         boundary(config, compiled, &crossings),
     );
+    let terms = &compiled.program.terms;
+    if !terms.is_empty() {
+        let mut table = String::from("#version 1\n#schema module\tterm\n");
+        for (module, term) in terms {
+            let _ = writeln!(table, "{module}\t{}", serde_json::json!(term));
+        }
+        out.insert(format!("{ns}.terms.tsv"), table);
+    }
     let facts = facts(config, compiled, &crossings);
     out.insert(format!("{ns}.boundary.spo.ndjson"), to_ndjson(&facts));
     let mut report = serde_json::to_string_pretty(&report(config, compiled)).unwrap_or_default();

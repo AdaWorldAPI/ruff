@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use crate::call::{Args, Ctx};
 use crate::date::{Date, DateTime};
@@ -83,6 +84,18 @@ pub trait Host {
     /// A method neither compiled nor a recordset primitive.
     fn call(&self, _ctx: &Ctx, records: &Records, name: &str, _args: Args) -> R {
         Err(Exc::not_lowered(format!("{}.{name}()", records.model)))
+    }
+
+    /// The language of the user, for a text that nothing else says it of. `None`
+    /// is English.
+    fn language(&self) -> R<Option<Rc<str>>> {
+        Ok(None)
+    }
+
+    /// A term of the source of `module` in another language, `None` where there
+    /// is no translation.
+    fn translation(&self, _module: &str, language: &str, _term: &str) -> R<Option<Rc<str>>> {
+        Err(Exc::not_lowered(format!("texts in {language}")))
     }
 
     /// A function that the config leaves to the host, by qualified name.

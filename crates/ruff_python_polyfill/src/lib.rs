@@ -33,6 +33,7 @@ pub mod ops;
 pub mod recordset;
 pub mod regex;
 mod sql;
+pub mod translate;
 mod value;
 
 pub use call::{Args, Cell, Ctx, Flow, Func, Function, Method, Params, func, unbound};

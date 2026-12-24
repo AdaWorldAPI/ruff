@@ -788,6 +788,10 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
     if matches!(name, "max" | "min") {
         return extreme(ctx, name, args);
     }
+    // As a value, which nobody says the module of.
+    if name == "odoo.translate" {
+        return crate::translate::here(ctx, "", [const { Value::Unbound }; 3], args);
+    }
     if matches!(name, "filter" | "map") && !args.kw.is_empty() {
         return Err(Exc::type_error(format!(
             "{name}() takes no keyword arguments"
@@ -1144,19 +1148,6 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
         "odoo.Command.link" => command(4, p.required("id")?, Value::Int(0)),
         "odoo.Command.clear" => command(5, Value::Int(0), Value::Int(0)),
         "odoo.Command.set" => command(6, Value::Int(0), p.required("ids")?),
-        "odoo.translate" => {
-            let Value::Str(source) = p.required("source")? else {
-                return Err(Exc::type_error("the source term must be a string"));
-            };
-            let (pos, kw) = (p.varargs(), p.kwargs()?);
-            if kw.truthy() {
-                crate::format::percent(&source, &kw)?
-            } else if pos.truthy() {
-                crate::format::percent(&source, &pos)?
-            } else {
-                Value::Str(source)
-            }
-        }
         "contextlib.ExitStack" => Value::ExitStack(crate::context::Stack::default()),
         "contextlib.nullcontext" => {
             let value = p.optional("enter_result")?.unwrap_or(Value::None);

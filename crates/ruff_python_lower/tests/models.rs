@@ -1640,3 +1640,30 @@ fn a_static_method_is_of_the_class_that_its_name_means() {
         assert_ne!(slag(&shape, &calls), 0, "{call}");
     }
 }
+
+/// A call of `_()` says of which module it is and what the function around it
+/// has, and the texts are listed.
+#[test]
+fn terms_know_their_module() {
+    let text = "from odoo import _\nclass M(Model):\n    _name = 'm'\n    def f(self, **kwargs):\n        \
+                return [_('One\\t%s', 1), self.env._('Two'), lambda: _('Three')]\n";
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let mut config = self::config(&["m.f"], "");
+    config
+        .aliases
+        .insert("odoo._".into(), "odoo.translate".into());
+    let compiled = compile(&config, &read).unwrap();
+    let code = emit::lib_rs(&config, &compiled);
+    let calls: Vec<&str> = code.matches("rt::translate::here(ctx, \"base\"").collect();
+    assert_eq!(calls.len(), 2, "{code}");
+    let own = "[rt::Value::Unbound, l_kwargs.clone(), l_self.clone()]";
+    assert_eq!(code.matches(own).count(), 1, "{code}");
+    assert!(
+        code.contains("rt::translate::by(ctx, \"base\", &"),
+        "{code}"
+    );
+    let files = report::files(&config, &compiled);
+    let terms: Vec<&str> = files["demo.terms.tsv"].lines().skip(2).collect();
+    let expected = [r#"base "One\t%s""#, r#"base "Three""#, r#"base "Two""#];
+    assert_eq!(terms, expected.map(|row| row.replacen(' ', "\t", 1)));
+}
