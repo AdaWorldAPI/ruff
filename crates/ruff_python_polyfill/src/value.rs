@@ -8,6 +8,7 @@ use indexmap::IndexMap;
 use crate::call::Func;
 use crate::context::{Manager, Stack};
 use crate::date::{Date, DateTime, RelativeDelta};
+use crate::domain::Domain;
 use crate::iter::{Iter, Part};
 use crate::regex::Match;
 use crate::sql::Sql;
@@ -81,6 +82,7 @@ pub enum Value {
     /// A `relativedelta`.
     Delta(Rc<RelativeDelta>),
     Sql(Rc<Sql>),
+    Domain(Rc<Domain>),
     Tuple(Rc<[Value]>),
     List(Rc<RefCell<Vec<Value>>>),
     Dict(Rc<RefCell<Dict>>),
@@ -196,6 +198,14 @@ fn check_hashable(value: &Value) -> R<()> {
         )),
         Value::Tuple(items) => items.iter().try_for_each(check_hashable),
         Value::Sql(sql) => sql.params.iter().try_for_each(check_hashable),
+        Value::Domain(domain) => match &**domain {
+            Domain::Bool(_) => Ok(()),
+            Domain::Leaf(_, _, value) => check_hashable(value),
+            Domain::Not(part) => check_hashable(&Value::Domain(Rc::clone(part))),
+            Domain::And(parts) | Domain::Or(parts) => parts
+                .iter()
+                .try_for_each(|part| check_hashable(&Value::Domain(Rc::clone(part)))),
+        },
         // `frozendict` hashes what it holds by content, lists included.
         _ => Ok(()),
     }
@@ -304,6 +314,7 @@ impl Value {
             Self::Days(_) => "datetime.timedelta",
             Self::Delta(_) => "relativedelta",
             Self::Sql(_) => "SQL",
+            Self::Domain(_) => "Domain",
             Self::Tuple(_) => "tuple",
             Self::List(_) => "list",
             Self::Dict(_) => "dict",
@@ -316,6 +327,7 @@ impl Value {
             Self::Fields(_) => "fields",
             Self::Field(_) => "Field",
             Self::Func(_) => "function",
+            Self::Builtin("NotImplemented") => "NotImplementedType",
             Self::Builtin(_) => "builtin_function_or_type",
             Self::Iter(i) => match i.try_borrow().as_deref() {
                 Ok(Iter::Map { .. }) => "map",
@@ -342,6 +354,7 @@ impl Value {
             Self::Days(n) => *n != 0,
             Self::Delta(r) => r.truthy(),
             Self::Sql(s) => !s.code.is_empty(),
+            Self::Domain(d) => !d.is_true(),
             Self::Tuple(t) => !t.is_empty(),
             Self::List(l) => !l.borrow().is_empty(),
             Self::Dict(d) | Self::View(d, _) => !d.borrow().map.is_empty(),
@@ -404,6 +417,7 @@ impl Value {
             (Self::Sql(a), Self::Sql(b)) => {
                 Rc::ptr_eq(a, b) || a.code == b.code && eq_all(&a.params, &b.params)
             }
+            (Self::Domain(a), Self::Domain(b)) => a.same(b),
             (Self::Tuple(a), Self::Tuple(b)) => eq_all(a, b),
             (Self::List(a), Self::List(b)) => Rc::ptr_eq(a, b) || eq_all(&a.borrow(), &b.borrow()),
             (Self::Dict(_) | Self::FrozenDict(_), Self::Dict(_) | Self::FrozenDict(_)) => {

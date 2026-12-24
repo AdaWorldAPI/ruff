@@ -76,6 +76,9 @@ pub const NAMES: &[&str] = &[
     "odoo.Command.unlink",
     "odoo.Command.update",
     "odoo.Model",
+    "odoo.Domain",
+    "odoo.Domain.AND",
+    "odoo.Domain.OR",
     "odoo.SQL",
     "odoo.SQL.identifier",
     "odoo.fields.Date.context_today",
@@ -108,6 +111,7 @@ pub const NAMES: &[&str] = &[
 
 /// Names that are a value, not a callable.
 pub const CONSTANTS: &[&str] = &[
+    "NotImplemented",
     "datetime.date.max",
     "datetime.date.min",
     "odoo.Command.CLEAR",
@@ -117,6 +121,9 @@ pub const CONSTANTS: &[&str] = &[
     "odoo.Command.SET",
     "odoo.Command.UNLINK",
     "odoo.Command.UPDATE",
+    "odoo.Domain.FALSE",
+    "odoo.Domain.NEGATIVE_OPERATORS",
+    "odoo.Domain.TRUE",
 ];
 
 /// The value of one of [`CONSTANTS`].
@@ -133,6 +140,12 @@ pub fn constant(name: &str) -> R {
     };
     if let Some(number) = command {
         return Ok(Value::Int(number));
+    }
+    if let Some(domain) = crate::domain::constant(name)? {
+        return Ok(domain);
+    }
+    if name == "NotImplemented" {
+        return Ok(Value::Builtin("NotImplemented"));
     }
     crate::date::constant(name)
         .map(Value::Date)
@@ -357,6 +370,7 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
             | ("object", _) => true,
             ("dateutil.relativedelta.relativedelta", v) => matches!(v, Value::Delta(_)),
             ("odoo.SQL", v) => matches!(v, Value::Sql(_)),
+            ("odoo.Domain", v) => matches!(v, Value::Domain(_)),
             ("contextlib.ExitStack", v) => matches!(v, Value::ExitStack(_)),
             ("contextlib.nullcontext", v) => {
                 matches!(v, Value::Manager(m) if matches!(**m, crate::context::Manager::Null(_)))
@@ -792,6 +806,7 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
         },
         _ => crate::date::call(ctx, name, &mut p)?
             .map_or_else(|| crate::sql::call(name, &mut p), |out| Ok(Some(out)))?
+            .map_or_else(|| crate::domain::call(name, &mut p), |out| Ok(Some(out)))?
             .map_or_else(
                 || crate::regex::function(ctx, name, &mut p),
                 |out| Ok(Some(out)),

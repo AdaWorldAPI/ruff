@@ -262,6 +262,7 @@ pub fn iter(value: &Value) -> R<Iter> {
     Ok(match value {
         Value::List(l) => Iter::List(Rc::clone(l), 0),
         Value::Tuple(t) => Iter::Fixed(Vec::from(&**t).into_iter()),
+        Value::Domain(d) => Iter::Fixed(d.items().into_iter()),
         Value::Dict(d) => dict(d, Part::Keys),
         Value::View(d, part) => dict(d, *part),
         Value::FrozenDict(d) => Iter::Fixed(

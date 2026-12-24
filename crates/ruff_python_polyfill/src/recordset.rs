@@ -26,7 +26,16 @@ pub const NAMES: &[&str] = &[
 
 /// What [`attr`] answers besides fields and methods.
 pub(crate) const ATTRIBUTES: &[&str] = &[
-    "_fields", "_ids", "_name", "_origin", "_table", "env", "id", "ids", "pool",
+    "_fields",
+    "_ids",
+    "_name",
+    "_origin",
+    "_prefetch_ids",
+    "_table",
+    "env",
+    "id",
+    "ids",
+    "pool",
 ];
 
 pub(crate) fn with_ids(r: &Records, ids: Vec<i64>) -> Value {
@@ -152,7 +161,10 @@ pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
         "id" => return id(r),
         "ids" => return Ok(Value::list(r.ids.iter().map(|i| Value::Int(*i)).collect())),
         "env" => return Ok(Value::Env(Rc::clone(&r.env))),
-        "_ids" => return Ok(Value::tuple(r.ids.iter().map(|i| Value::Int(*i)).collect())),
+        // Which records are fetched together is up to the host.
+        "_ids" | "_prefetch_ids" => {
+            return Ok(Value::tuple(r.ids.iter().map(|i| Value::Int(*i)).collect()));
+        }
         "_name" => return Ok(Value::Str(Rc::clone(&r.model))),
         "_table" if ctx.getter(&r.model, "_table").is_none() => {
             return Ok(Value::str(r.model.replace('.', "_")));

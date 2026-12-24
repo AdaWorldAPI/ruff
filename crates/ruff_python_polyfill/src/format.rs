@@ -116,6 +116,7 @@ pub fn repr(value: &Value) -> String {
         Value::Days(n) => crate::date::span_repr(*n),
         Value::Delta(r) => r.repr(),
         Value::Sql(s) => s.repr(),
+        Value::Domain(d) => repr(&Value::list(d.items())),
         Value::Tuple(t) if t.len() == 1 => format!("({},)", repr(&t[0])),
         Value::Tuple(t) => format!("({})", join(&mut t.iter().map(repr))),
         Value::List(l) => format!("[{}]", join(&mut l.borrow().iter().map(repr))),
@@ -155,6 +156,7 @@ pub fn repr(value: &Value) -> String {
             ),
         },
         Value::Func(f) => format!("<function {}>", f.name),
+        Value::Builtin("NotImplemented") => "NotImplemented".into(),
         Value::Builtin(n) => format!("<built-in {n}>"),
         other => format!("<{}>", other.type_name()),
     }

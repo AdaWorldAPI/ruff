@@ -1229,6 +1229,15 @@ def case_moments():
     ]
 
 
+def case_inverted():
+    return [~5, ~-1, ~0]
+
+
+def case_not_implemented():
+    value = NotImplemented
+    return [value is NotImplemented, value is None, value == NotImplemented]
+
+
 def case_moment_out_of_range():
     return datetime(2024, 2, 29, 24)
 

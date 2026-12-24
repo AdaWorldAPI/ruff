@@ -1823,7 +1823,8 @@ impl<'l, 'a> Body<'l, 'a> {
             Expr::UnaryOp(u) => match u.op {
                 UnaryOp::Not => format!("rt::Value::Bool({})", self.cond(e)?),
                 UnaryOp::USub => format!("rt::ops::neg(&{})?", self.expr(&u.operand)?),
-                UnaryOp::UAdd | UnaryOp::Invert => return self.syntax(e, "this unary operator"),
+                UnaryOp::Invert => format!("rt::ops::invert(&{})?", self.expr(&u.operand)?),
+                UnaryOp::UAdd => return self.syntax(e, "this unary operator"),
             },
             Expr::BoolOp(b) => {
                 let and = b.op == ruff_python_ast::BoolOp::And;
