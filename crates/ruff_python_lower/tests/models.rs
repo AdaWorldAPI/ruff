@@ -31,6 +31,10 @@ class Shape(models.Model):
     def unlink(self, reason):
         return super().unlink(reason) + 1
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        return [vals['name'] for vals in vals_list]
+
     def names(self):
         def each():
             for shape in self:
@@ -96,7 +100,7 @@ fn config(roots: &[&str], extra: &str) -> Config {
 
 /// What `models.generated.rs` is compiled from.
 fn running() -> Config {
-    let roots = &["shape.total", "shape.area", "shape.unlink"];
+    let roots = &["shape.total", "shape.area", "shape.unlink", "shape.create"];
     config(roots, "[boundary]\ncalls = ['unlink']\n")
 }
 
@@ -203,6 +207,34 @@ fn an_extension_overrides_and_super_reaches_what_it_overrides() {
     );
 }
 
+#[test]
+fn one_record_is_created_as_several_are() {
+    let ctx = rt::Ctx::new(Rc::new(Unlinks), generated::METHODS, 12);
+    let none = rt::Value::records("shape", Vec::new(), Rc::default());
+    let values = |name: &str| {
+        let mut values = rt::Dict::default();
+        values
+            .insert(rt::Value::str("name"), rt::Value::str(name))
+            .unwrap();
+        rt::Value::dict(values)
+    };
+    let create = |args| {
+        let made = rt::ops::call_method(&ctx, &none, "create", args).unwrap();
+        rt::format::repr(&made)
+    };
+    let args = rt::Args::new;
+    assert_eq!(create(args().pos(values("a"))), "['a']");
+    assert_eq!(create(args().kw("vals_list", values("a"))), "['a']");
+    let context = args()
+        .kw("context", values("b"))
+        .kw("vals_list", values("a"));
+    let context = rt::call::create_multi(context);
+    assert_eq!(rt::format::repr(&context.kw[0].1), "{'name': 'b'}");
+    assert_eq!(rt::format::repr(&context.kw[1].1), "[{'name': 'a'}]");
+    let both = rt::Value::list(vec![values("a"), values("b")]);
+    assert_eq!(create(args().pos(both)), "['a', 'b']");
+}
+
 /// A host whose own `unlink` counts the records.
 struct Unlinks;
 
@@ -239,6 +271,35 @@ fn super_of_the_earliest_definition_is_the_hosts() {
     let args = rt::Args::new().pos(rt::Value::str("why"));
     let done = rt::ops::call_method(&ctx, &two, "unlink", args).unwrap();
     assert!(done.py_eq(&rt::Value::Int(3)), "{done:?}");
+}
+
+#[test]
+fn super_may_name_its_own_class() {
+    let slag = |arguments: &str| {
+        let config = config(&["shape.area"], "");
+        let text = EXTENSION.replace("super()", &format!("super({arguments})"));
+        let read = |p: &str| Ok(if p == "base.py" { BASE } else { &text }.to_owned());
+        let compiled = compile(&config, &read).unwrap();
+        let code = emit::lib_rs(&config, &compiled);
+        let resolved = code.contains("self::shape__area__0(ctx, rt::Args::new().pos(");
+        let slag = report::report(&config, &compiled).not_lowered;
+        assert_eq!(resolved, slag == 0, "{arguments}");
+        slag
+    };
+    assert_eq!(slag("Shape, self"), 0);
+    // Another class begins the search elsewhere, and another object is not
+    // the one the method was called on.
+    assert_eq!(slag("Circle, self"), 1);
+    assert_eq!(slag("Shape, other"), 1);
+    // Nor is a local variable the class whose name it has.
+    let text = EXTENSION.replace(
+        "return super()",
+        "Shape = None\n        return super(Shape, self)",
+    );
+    let read = |p: &str| Ok(if p == "base.py" { BASE } else { &text }.to_owned());
+    let config = config(&["shape.area"], "");
+    let compiled = compile(&config, &read).unwrap();
+    assert_eq!(report::report(&config, &compiled).not_lowered, 1);
 }
 
 /// What a mixin of the slice defines comes before the host's.

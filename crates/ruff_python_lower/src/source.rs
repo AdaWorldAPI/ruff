@@ -344,6 +344,14 @@ impl Slice {
         }
     }
 
+    /// The name of the class that a definition is in.
+    pub fn class_name(&self, id: MethodId) -> Option<&str> {
+        match self.modules[id.module].ast.body.get(id.class)? {
+            Stmt::ClassDef(class) => Some(class.name.as_str()),
+            _ => None,
+        }
+    }
+
     pub fn module(&self, name: &str) -> Option<usize> {
         self.modules.iter().position(|m| m.name == name)
     }

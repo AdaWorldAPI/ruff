@@ -23,7 +23,7 @@
 
 use ruff_python_polyfill as rt;
 
-/// `circle.area`, base.py:28-29
+/// `circle.area`, base.py:32-33
 pub fn circle__area(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -59,6 +59,21 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("shape.area"))
 }
 
+/// `shape.create`, base.py:19-21
+pub fn shape__create(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("create", args);
+let mut l_self = p.required("self")?;
+let mut l_vals_list = p.required("vals_list")?;
+p.finish()?;
+return Ok({ let mut x1: Vec<rt::Value> = Vec::new(); let mut it2 = rt::iter(&rt::call::load(&l_vals_list, "vals_list")?)?; let mut l_vals = rt::Value::Unbound;
+while let Some(v3) = it2.next()? { l_vals = v3;
+x1.push(rt::ops::getitem(ctx, &rt::call::load(&l_vals, "vals")?, &rt::Value::str("name"))?); } rt::Value::list(x1) });
+Ok(rt::Value::None)
+    };
+    run(ctx, rt::call::create_multi(args)).map_err(|e| e.at("shape.create"))
+}
+
 /// `shape.total`, base.py:9-11
 pub fn shape__total(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -91,6 +106,7 @@ Ok(rt::Value::None)
 pub static METHODS: &[rt::Method] = &[
     rt::Method { model: "circle", name: "area", f: circle__area },
     rt::Method { model: "shape", name: "area", f: shape__area },
+    rt::Method { model: "shape", name: "create", f: shape__create },
     rt::Method { model: "shape", name: "total", f: shape__total },
     rt::Method { model: "shape", name: "unlink", f: shape__unlink },
 ];

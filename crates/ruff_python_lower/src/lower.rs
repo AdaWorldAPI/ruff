@@ -590,11 +590,16 @@ impl<'l, 'a> Body<'l, 'a> {
         if def.is_async {
             return self.syntax(def, "an async function");
         }
+        let mut args = "args";
         for decorator in &def.decorator_list {
             let known = match &decorator.expression {
                 Expr::Call(c) => self.dotted(&c.func),
                 e => self.dotted(e),
             };
+            if known.as_deref() == Some("odoo.api.model_create_multi") {
+                args = "rt::call::create_multi(args)";
+                continue;
+            }
             if known.as_deref() == Some("contextlib.contextmanager") {
                 self.context_manager = true;
                 continue;
@@ -617,7 +622,7 @@ impl<'l, 'a> Body<'l, 'a> {
         let body = self.function_body(&def.parameters, &def.body, &scope, def.name.as_str())?;
         let frame = self.path[0].clone();
         Ok(format!(
-            "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\n    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {{\n{body}    }};\n    run(ctx, args).map_err(|e| e.at({frame:?}))\n}}\n"
+            "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\n    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {{\n{body}    }};\n    run(ctx, {args}).map_err(|e| e.at({frame:?}))\n}}\n"
         ))
     }
 
@@ -1941,12 +1946,30 @@ impl<'l, 'a> Body<'l, 'a> {
         true
     }
 
+    /// Whether this is `super()`, or `super(Class, self)` in a method of that
+    /// class, which is the same.
+    fn is_plain_super(&self, inner: &ExprCall) -> bool {
+        if inner.arguments.is_empty() {
+            return true;
+        }
+        let (Some((model, name, nth)), Some(receiver)) = (&self.owner, &self.receiver) else {
+            return false;
+        };
+        let defs = self.l.slice.methods.get(&(model.clone(), name.clone()));
+        let own = defs.and_then(|defs| self.l.slice.class_name(*defs.get(*nth)?));
+        inner.arguments.keywords.is_empty()
+            && matches!(&*inner.arguments.args, [Expr::Name(class), Expr::Name(object)]
+                if Some(class.id.as_str()) == own
+                    && self.mode(class.id.as_str()).is_none()
+                    && object.id.as_str() == receiver)
+    }
+
     fn super_call(&mut self, c: &ExprCall, name: &str, inner: &ExprCall) -> R {
         let function_frames = self.frames.iter().filter(|f| f.function).count();
         let (Some((model, own, nth)), Some(receiver), true, 1) = (
             self.owner.clone(),
             self.receiver.clone(),
-            inner.arguments.is_empty(),
+            self.is_plain_super(inner),
             function_frames,
         ) else {
             return self.fail(c, Reason::Super, format!("super().{name}"));

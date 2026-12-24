@@ -31,6 +31,11 @@ case_identity	[True, False, True, True, True, True, False]
 case_integer_edges	[False, True, True, [9007199254740992.0, 9007199254740993], 'i', 'i', 'ab', [], (1, 1), 'x', 1000, -7, 10.5]
 case_isinstance	[True, True, False, True, True, True]
 case_iter_of_an_iterator_is_the_iterator	[True, [1]]
+case_json	['{"a": [1, 2.0, [true, null]], "1": -0.0, "2.5": "x", "null": {}, "false": []}', '1e+16', '1e-07', '"q\\"b\\\\s/\\n\\r\\t\\b\\f\\u0000\\u001f\\u007f \\u00e9 \\u20ac \\ud83d\\ude00"', '[Infinity, -Infinity, NaN]', '[]']
+case_json_of_a_date	!TypeError
+case_json_of_a_tuple_as_key	!TypeError
+case_json_of_itself	!ValueError
+case_json_twice_the_same	'[[1], [1], {"a": [1]}]'
 case_key_error	!KeyError
 case_keyword_twice	!TypeError
 case_keywords_named_like_parameters	[{'iterable': 5}, {'other': 1, 'key': 2}, 1]
@@ -77,3 +82,4 @@ case_unbound_local	!UnboundLocalError
 case_unhashable	!TypeError
 case_views_and_sets_compare	[True, True, True, False, True, False, False, False]
 case_zero_division	!ZeroDivisionError
+case_zip_longest	[[(1, 'a'), (2, 'b'), (3, None)], [('-', 1, 'k')], [], [], [(1, 2), (3, None)]]
