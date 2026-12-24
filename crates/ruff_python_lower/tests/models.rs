@@ -54,7 +54,15 @@ class Shape(models.Model):
             self.by_token(Token(self, True))
         except ValueError as e:
             found.append(str(e))
-        return found
+        return found + [self.nested('n'), self.nested('n')]
+
+    @remembered('what')
+    def nested(self, what):
+        if self.width < 100:
+            self.width = 100
+            self.nested(what)
+            return 'last'
+        return 'first'
 
     @api.model
     def total(self, shapes):
@@ -252,7 +260,10 @@ fn the_generated_methods_run() {
     // is raised.
     ctx.forget();
     let tokens = rt::ops::call_method(&ctx, &first, "tokens", rt::Args::new()).unwrap();
-    assert_eq!(rt::format::repr(&tokens), "[3, 3, 'no hash']");
+    assert_eq!(
+        rt::format::repr(&tokens),
+        "[3, 3, 'no hash', 'last', 'last']"
+    );
     rt::ops::setitem(&ctx, &first, rt::Value::str("width"), rt::Value::Int(3)).unwrap();
     let circles = total(records("circle", vec![1])).unwrap();
     assert!(circles.py_eq(&rt::Value::Int(4)), "{circles:?}");

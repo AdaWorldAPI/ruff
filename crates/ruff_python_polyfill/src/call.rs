@@ -106,7 +106,8 @@ impl Ctx {
         let place = (function, hasher.finish());
         // Comparing may run a method of the key, which may come here too.
         let known = self.results.borrow().get(&place).cloned();
-        for (other, value) in known.into_iter().flatten() {
+        // The last first: `make` may have kept another result for the same key.
+        for (other, value) in known.into_iter().flatten().rev() {
             if settled(Ok(other == key))? {
                 return Ok(value);
             }

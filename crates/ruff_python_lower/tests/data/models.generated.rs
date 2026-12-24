@@ -23,7 +23,7 @@
 
 use ruff_python_polyfill as rt;
 
-/// `circle.area`, base.py:79-80
+/// `circle.area`, base.py:87-88
 pub fn circle__area(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -43,7 +43,7 @@ Ok(rt::Value::str("shape"))
 })?, args)
 }
 
-/// `shape.area`, base.py:60-61
+/// `shape.area`, base.py:68-69
 pub fn shape__area__0(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -86,7 +86,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.by_token")
 }
 
-/// `shape.create`, base.py:66-68
+/// `shape.create`, base.py:74-76
 pub fn shape__create(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("create", args);
@@ -102,14 +102,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, rt::call::create_multi(args)), "shape.create")
 }
 
-/// `shape.measured`, base.py:48-52
+/// `shape.measured`, base.py:56-60
 pub fn shape__measured__0(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("measured", args);
 let mut l_self = p.required("self")?;
 let mut l_by = p.optional("by")?.unwrap_or(rt::Value::Int(1));
 p.finish()?;
-let kept = ("base#1247", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "ids")?))?, rt::call::load(&l_by, "by")?]));
+let kept = ("base#1476", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "ids")?))?, rt::call::load(&l_by, "by")?]));
 ctx.remember(kept, || {
 if { let c1 = rt::call::load(&l_by, "by")?; let c2 = rt::Value::None; rt::ops::is(&c1, &c2) } {
 return Ok(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "missing")?);
@@ -139,6 +139,31 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "shape.measured")
+}
+
+/// `shape.nested`, base.py:44-50
+pub fn shape__nested(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("nested", args);
+let mut l_self = p.required("self")?;
+let mut l_what = p.required("what")?;
+p.finish()?;
+let kept = ("base#1154", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::call::load(&l_what, "what")?]));
+ctx.remember(kept, || {
+if { let c1 = rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "width")?; let c2 = rt::Value::Int(100); rt::ops::lt(&c1, &c2)? } {
+{
+let v3 = rt::Value::Int(100);
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "width", v3.clone())?;
+}
+rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "nested", rt::Args::new().pos(rt::call::load(&l_what, "what")?))?;
+return Ok(rt::Value::str("last"));
+}
+return Ok(rt::Value::str("first"));
+Ok(rt::Value::None)
+})
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "shape.nested")
 }
 
 /// `shape.sized`, base.py:26-28
@@ -205,14 +230,14 @@ Err(e7) => return Err(e7),
 Err(e4) => return Err(e4),
 }
 }
-return Ok(rt::call::load(&l_found, "found")?);
+return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_found, "found")?, &rt::Value::list(vec![rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "nested", rt::Args::new().pos(rt::Value::str("n")))?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "nested", rt::Args::new().pos(rt::Value::str("n")))?]))?);
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "shape.tokens")
 }
 
-/// `shape.total`, base.py:44-46
+/// `shape.total`, base.py:52-54
 pub fn shape__total(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("total", args);
@@ -228,7 +253,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.total")
 }
 
-/// `shape.unlink`, base.py:63-64
+/// `shape.unlink`, base.py:71-72
 pub fn shape__unlink(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("unlink", args);
@@ -242,14 +267,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.unlink")
 }
 
-/// `shape.wide`, base.py:55-55
+/// `shape.wide`, base.py:63-63
 pub fn shape__wide_get(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
-rt::ops::class_value(ctx.global("shape.wide#0.1416", |ctx| {
+rt::ops::class_value(ctx.global("shape.wide#0.1645", |ctx| {
 Ok(ctx.global("base.widened", |_| Ok(rt::func("base.widened", self::base__widened)))?)
 })?, args)
 }
 
-/// `shape.widths`, base.py:57-58
+/// `shape.widths`, base.py:65-66
 pub fn shape__widths(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("widths", args);
@@ -341,6 +366,7 @@ pub static METHODS: &[rt::Method] = &[
     rt::Method { model: "shape", name: "by_token", f: shape__by_token },
     rt::Method { model: "shape", name: "create", f: shape__create },
     rt::Method { model: "shape", name: "measured", f: shape__measured },
+    rt::Method { model: "shape", name: "nested", f: shape__nested },
     rt::Method { model: "shape", name: "sized", f: shape__sized },
     rt::Method { model: "shape", name: "tokens", f: shape__tokens },
     rt::Method { model: "shape", name: "total", f: shape__total },
