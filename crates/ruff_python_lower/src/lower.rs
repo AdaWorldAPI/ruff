@@ -2177,6 +2177,9 @@ impl<'l, 'a> Body<'l, 'a> {
                     if let Some(code) = self.short_circuit(name, &c.arguments)? {
                         return Ok(code);
                     }
+                    if let ("getattr", [object, name, ..]) = (name, &*c.arguments.args) {
+                        self.reach_named(object, name, c);
+                    }
                     let args = self.args(&c.arguments, CONSUMERS.contains(&name))?;
                     Ok(format!("rt::builtins::call(ctx, {name:?}, {args})?"))
                 }
@@ -2289,6 +2292,49 @@ impl<'l, 'a> Body<'l, 'a> {
                 _ => None,
             },
             _ => None,
+        }
+    }
+
+    /// Compile every method that `getattr(object, name)` may give: of an
+    /// f-string those with its fixed parts in their name. Of any other name
+    /// nothing is known, which the report says.
+    fn reach_named(&mut self, object: &Expr, name: &Expr, call: &ExprCall) {
+        let parts: Vec<Option<String>> = match name {
+            Expr::StringLiteral(s) => vec![Some(s.value.to_str().to_owned())],
+            Expr::FString(f) => {
+                let mut parts = Vec::new();
+                for part in &f.value {
+                    match part {
+                        FStringPartRef::Literal(text) => parts.push(Some(text.as_str().into())),
+                        FStringPartRef::FString(f) => parts.extend(f.elements.iter().map(|part| {
+                            let text = part.as_literal();
+                            text.map(|text| text.value.to_string())
+                        })),
+                    }
+                }
+                parts
+            }
+            _ => vec![None],
+        };
+        if parts.iter().all(Option::is_none) {
+            let open = Residual {
+                reason: Reason::UnknownMethod,
+                what: "getattr()".to_owned(),
+                at: self.l.slice.modules[self.module].loc(call),
+            };
+            self.l.out.open.insert(open);
+            return;
+        }
+        let names: BTreeSet<&str> = self
+            .l
+            .slice
+            .methods
+            .keys()
+            .map(|(_, method)| method.as_str())
+            .filter(|method| fits(method, &parts))
+            .collect();
+        for name in names {
+            self.reach(object, name, call.range());
         }
     }
 
@@ -2558,5 +2604,16 @@ fn expr_kind(expr: &Expr) -> &'static str {
         Expr::Starred(_) => "a starred expression",
         Expr::EllipsisLiteral(_) => "...",
         _ => "this expression",
+    }
+}
+
+/// Whether a name consists of fixed parts with anything in place of each `None`.
+fn fits(name: &str, parts: &[Option<String>]) -> bool {
+    match parts {
+        [] => name.is_empty(),
+        [Some(part), rest @ ..] => name.strip_prefix(&**part).is_some_and(|n| fits(n, rest)),
+        [None, rest @ ..] => (0..=name.len())
+            .filter(|at| name.is_char_boundary(*at))
+            .any(|at| fits(&name[at..], rest)),
     }
 }

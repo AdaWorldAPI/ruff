@@ -1238,7 +1238,7 @@ def case_hashes():
     return [
         hashlib.sha256(text.encode('utf-8')).hexdigest(), hashlib.sha256('a'.encode()).hexdigest(), hashlib.sha256().hexdigest(),
         'a'.encode() == 'a'.encode('utf-8'), 'a'.encode() == 'a', bool(''.encode()),
-        len('Grüße'.encode()), str('Grüße'.encode()), repr('\\ \'\n\t\r\0'.encode()), repr('"\''.encode()),
+        len('Grüße'.encode()), str('Grüße'.encode()), repr('\\ \'\n\t\r\0'.encode()), repr('"\''.encode()), 'a'.encode('utf-8', 'strict'), 'a'.encode(errors='ignore'),
     ]
 
 

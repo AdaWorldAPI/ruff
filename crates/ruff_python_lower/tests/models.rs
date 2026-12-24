@@ -596,6 +596,46 @@ fn a_call_that_leaves_the_slice_is_slag_until_it_is_declared() {
     );
 }
 
+/// The methods that `getattr` may give are those that the fixed parts of the
+/// name leave possible.
+#[test]
+fn a_method_by_a_name_made_of_parts_is_compiled() {
+    let text = "
+class M(Model):
+    _name = 'm'
+    def show(self):
+        return getattr(self, f'_as_{self.kind}_' 'text', None)()
+    def other(self, name):
+        return getattr(self, name)
+    def _as_long_text(self):
+        return 1
+    def _as_text(self):
+        return 2
+    def _as_long_number(self):
+        return 3
+";
+    let compiled = |root: &str| {
+        let config = config(&[root], "");
+        let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+        let compiled = compile(&config, &read).unwrap();
+        let code = emit::lib_rs(&config, &compiled);
+        (code, report::report(&config, &compiled).slag)
+    };
+    let (code, slag) = compiled("m.show");
+    let has = |name: &str| code.contains(&format!("fn m__{name}("));
+    assert!(
+        has("_as_long_text") && !has("_as_text") && !has("_as_long_number"),
+        "{code}"
+    );
+    assert!(slag.is_empty(), "{slag:?}");
+    // Of a name that says nothing, nobody knows what it gives.
+    let (_, slag) = compiled("m.other");
+    assert!(
+        slag.len() == 1 && format!("{slag:?}").contains("getattr()"),
+        "{slag:?}"
+    );
+}
+
 #[test]
 fn a_generator_needs_a_declaration() {
     let (code, _, slag) = run(&config(&["shape.names"], ""));

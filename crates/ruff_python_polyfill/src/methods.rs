@@ -402,6 +402,9 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 if to.is_some_and(|to| !matches!(&*to, "utf-8" | "utf8" | "UTF-8")) {
                     return Err(Exc::not_lowered("encode() to anything but UTF-8"));
                 }
+                // All that a text holds can be written so, whatever is to be
+                // done about what cannot.
+                p.optional("errors")?.map(|e| text(&e)).transpose()?;
                 Value::Bytes(s.as_bytes().into())
             }
             "ljust" | "rjust" | "zfill" => {
