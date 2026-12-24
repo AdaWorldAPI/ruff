@@ -1729,6 +1729,23 @@ def handle_double(value):
     return f"double {value}"
 
 
+[handles(name)(functools.partial(shouting(handle_double))) for name in ('b2', 'c', 'd') if name > 'b2']
+handles('partly')(functools.partial(HANDLERS.get, 'none'))
+
+
+def case_a_partial_function():
+    def told(a, b=2, *rest, **named):
+        return [a, b, rest, named]
+    part = functools.partial(told, 1, x=3, y=4)
+    out = [part(), part(5, 6, y=7, z=8), functools.partial(part, 9)(), functools.partial(max, 2)(3), HANDLERS['c']('p'), HANDLERS['d']('q'), HANDLERS['partly']('r')]
+    for wrong in (lambda: functools.partial(), lambda: functools.partial(1)):
+        try:
+            wrong()
+        except TypeError as e:
+            out.append(str(e).split('.')[-1])
+    return out
+
+
 def case_decorated_within():
     kept = []
 

@@ -49,6 +49,7 @@ pub const NAMES: &[&str] = &[
     "filter",
     "float",
     "frozenset",
+    "functools.partial",
     "functools.reduce",
     "getattr",
     "hasattr",
@@ -806,6 +807,9 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
     {
         *first = Value::list(crate::class::items(ctx, class)?);
     }
+    if name == "functools.partial" {
+        return partial(ctx, args);
+    }
     let mut p = Params::new(name, args);
     let out = match name {
         "abs" => match p.required("x")? {
@@ -1279,6 +1283,31 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
 
 fn command(code: i64, id: Value, values: Value) -> Value {
     Value::tuple(vec![Value::Int(code), id, values])
+}
+
+/// `functools.partial(function, ...)`: a function that is called with these
+/// arguments before those that it is given.
+fn partial(ctx: &Ctx, args: Args) -> R {
+    let mut given = args.pos.into_iter();
+    let function = given
+        .next()
+        .ok_or_else(|| Exc::type_error("type 'partial' takes at least one argument"))?;
+    let is_callable = call(ctx, "callable", Args::new().pos(function.clone()))?;
+    if !is_callable.truthy() {
+        return Err(Exc::type_error("the first argument must be callable"));
+    }
+    let (given, named) = (given.collect::<Vec<_>>(), args.kw);
+    Ok(crate::call::func("functools.partial", move |ctx, later| {
+        let mut kw = named.clone();
+        for (name, value) in later.kw {
+            match kw.iter_mut().find(|(known, _)| *known == name) {
+                Some((_, old)) => *old = value,
+                None => kw.push((name, value)),
+            }
+        }
+        let pos = given.iter().cloned().chain(later.pos).collect();
+        crate::call::call(ctx, &function, Args { pos, kw })
+    }))
 }
 
 /// `getattr` with a name only the run knows. A method comes with its record.

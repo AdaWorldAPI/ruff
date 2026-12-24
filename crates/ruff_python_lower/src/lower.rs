@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 
 use ruff_python_ast::relocate::relocate_expr;
+use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::{
     ArgOrKeyword, Arguments, CmpOp, Comprehension, ConversionFlag, Decorator as AstDecorator,
     ExceptHandlerExceptHandler, Expr, ExprCall, ExprCompare, FStringPartRef,
@@ -20,11 +21,11 @@ use ruff_python_parser::{ParseError, parse_expression, parse_expression_range};
 use ruff_python_polyfill as polyfill;
 use ruff_python_polyfill::Bind;
 use ruff_python_polyfill::call::GETTER;
-use ruff_text_size::{Ranged, TextRange};
+use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use crate::config::{Config, Decorator};
 use crate::names::Scope;
-use crate::source::{Definer, MethodId, PlainMember, SETTER, Slice, mangled};
+use crate::source::{AtImport, Definer, MethodId, PlainMember, SETTER, Slice, mangled};
 
 /// Why a function was not lowered, or a call not resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -113,7 +114,7 @@ pub enum Unit {
         name: String,
     },
     /// What a module does when it is imported: its functions that others of the
-    /// slice decorate.
+    /// slice decorate, and what it calls of the slice.
     Import {
         module: usize,
     },
@@ -276,9 +277,36 @@ pub struct Lowerer<'a> {
     /// What the program reads or calls by name: a class that it reaches is
     /// compiled as far as that.
     names: BTreeSet<String>,
-    /// The names of the functions that a module decorates with functions of the
-    /// slice when it is imported.
-    imports: BTreeMap<usize, BTreeSet<String>>,
+    /// What each module does with functions of the slice when it is imported.
+    imports: BTreeMap<usize, Imported>,
+}
+
+/// What a module does with functions of the slice when it is imported.
+#[derive(Debug, Clone, Default)]
+struct Imported {
+    /// The names of the functions that it decorates with them.
+    functions: BTreeSet<String>,
+    /// Where the expressions are that call them for what they do.
+    expressions: BTreeSet<TextSize>,
+}
+
+impl Imported {
+    fn is_empty(&self) -> bool {
+        self.functions.is_empty() && self.expressions.is_empty()
+    }
+}
+
+/// What an expression calls, wherever in it.
+#[derive(Default)]
+struct Callees<'a>(Vec<&'a Expr>);
+
+impl<'a> Visitor<'a> for Callees<'a> {
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        if let Expr::Call(call) = expr {
+            self.0.push(&call.func);
+        }
+        visitor::walk_expr(self, expr);
+    }
 }
 
 /// A special method, which nobody has to name.
@@ -305,22 +333,37 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    /// Which functions importing a module puts through others of the slice,
-    /// which may keep them somewhere or change what a constant holds.
-    fn imported(&mut self, module: usize) -> &BTreeSet<String> {
+    /// What importing a module does with functions of the slice, which may keep
+    /// something somewhere or change what a constant holds.
+    fn imported(&mut self, module: usize) -> &Imported {
         if !self.imports.contains_key(&module) {
             let source = &self.slice.modules[module];
-            let mut out = BTreeSet::new();
-            for (function, decorators) in source.decorated() {
-                for decorator in decorators {
-                    let callee = match &decorator.expression {
-                        Expr::Call(c) => &*c.func,
-                        e => e,
-                    };
-                    let name = source.qualified(callee);
-                    let target = name.and_then(|name| self.resolve(&name));
-                    if matches!(target, Some(Target::Unit(Unit::Function { .. }))) {
-                        out.insert(function.name.to_string());
+            let mut is_ours = |callee: &Expr| {
+                let name = source.qualified(callee);
+                let target = name.and_then(|name| self.resolve(&name));
+                matches!(target, Some(Target::Unit(Unit::Function { .. })))
+            };
+            let mut out = Imported::default();
+            for stmt in source.at_import() {
+                match stmt {
+                    AtImport::Decorates(function) => {
+                        let ours = function.decorator_list.iter().any(|d| {
+                            is_ours(
+                                d.expression
+                                    .as_call_expr()
+                                    .map_or(&d.expression, |c| &c.func),
+                            )
+                        });
+                        if ours {
+                            out.functions.insert(function.name.to_string());
+                        }
+                    }
+                    AtImport::Evaluates(e) => {
+                        let mut calls = Callees::default();
+                        calls.visit_expr(e);
+                        if calls.0.into_iter().any(&mut is_ours) {
+                            out.expressions.insert(e.range().start());
+                        }
                     }
                 }
             }
@@ -894,16 +937,21 @@ impl<'l, 'a> Body<'l, 'a> {
         let wanted = self.l.imported(self.module).clone();
         self.frames.push(Frame::plain());
         let mut code = String::new();
-        for (function, decorators) in source.decorated() {
-            if !wanted.contains(function.name.as_str()) {
-                continue;
-            }
+        for stmt in source.at_import() {
+            let function = match stmt {
+                AtImport::Decorates(f) if wanted.functions.contains(f.name.as_str()) => f,
+                AtImport::Evaluates(e) if wanted.expressions.contains(&e.range().start()) => {
+                    let _ = writeln!(code, "{};", self.expr(e)?);
+                    continue;
+                }
+                _ => continue,
+            };
             if source.function(&function.name).is_none() {
                 return self.syntax(function, "a decorated function that is bound twice");
             }
             // The decorators are made in order, and called in reverse.
             let mut made = Vec::new();
-            for decorator in decorators {
+            for decorator in &function.decorator_list {
                 let by = self.temp("by");
                 let _ = writeln!(code, "let {by} = {};", self.expr(&decorator.expression)?);
                 made.push(by);
@@ -941,7 +989,11 @@ impl<'l, 'a> Body<'l, 'a> {
         // others of the slice do with it happens at the import.
         let imported = self.within.is_none()
             && self.owner.is_none()
-            && self.l.imported(self.module).contains(def.name.as_str());
+            && self
+                .l
+                .imported(self.module)
+                .functions
+                .contains(def.name.as_str());
         let decorators = match self.within {
             None if !imported => &def.decorator_list,
             _ => &[][..],
@@ -2787,7 +2839,7 @@ impl<'l, 'a> Body<'l, 'a> {
                 }
                 // What the import made of it.
                 Target::Unit(Unit::Function { module, name })
-                    if self.l.imported(module).contains(&name) =>
+                    if self.l.imported(module).functions.contains(&name) =>
                 {
                     let f = self.expr(&c.func)?;
                     let args = self.args(&c.arguments, false)?;

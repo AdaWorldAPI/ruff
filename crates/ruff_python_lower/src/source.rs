@@ -32,6 +32,15 @@ pub struct Module {
     bindings: BTreeMap<String, usize>,
 }
 
+/// A statement of a module that does something when it is imported.
+#[derive(Clone, Copy)]
+pub enum AtImport<'a> {
+    /// A function goes through its decorators.
+    Decorates(&'a StmtFunctionDef),
+    /// An expression whose value nobody keeps.
+    Evaluates(&'a Expr),
+}
+
 /// The statements of a body, and those in its `if`, `try` and `with`.
 fn reached(body: &[Stmt]) -> Vec<&Stmt> {
     let mut out = Vec::new();
@@ -390,12 +399,14 @@ impl Module {
             .filter(|_| self.bindings.get(name) == Some(&count))
     }
 
-    /// The functions that something decorates when the module is imported, in
-    /// source order, each with the expressions that do.
-    pub fn decorated(&self) -> impl Iterator<Item = (&StmtFunctionDef, &[Decorator])> {
-        let functions = self.ast.body.iter().filter_map(Stmt::as_function_def_stmt);
-        let functions = functions.filter(|f| !f.decorator_list.is_empty());
-        functions.map(|f| (f, &*f.decorator_list))
+    /// What may be done when the module is imported, besides binding names, in
+    /// source order.
+    pub fn at_import(&self) -> impl Iterator<Item = AtImport<'_>> {
+        self.ast.body.iter().filter_map(|stmt| match stmt {
+            Stmt::FunctionDef(f) if !f.decorator_list.is_empty() => Some(AtImport::Decorates(f)),
+            Stmt::Expr(e) if !e.value.is_literal_expr() => Some(AtImport::Evaluates(&e.value)),
+            _ => None,
+        })
     }
 
     /// The value of a module-level constant, when its assignment is the only
