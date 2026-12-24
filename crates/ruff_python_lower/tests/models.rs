@@ -680,6 +680,26 @@ fn what_the_host_answers_instead_of_the_slice_needs_a_reason() {
     );
 }
 
+/// A stub asks the host for nothing.
+#[test]
+fn what_is_not_lowered_crosses_nowhere() {
+    let boundary = "[boundary]\ncalls = ['lock']";
+    let ledger = |body: &str| {
+        let config = config(&["m.f"], boundary);
+        let text =
+            format!("class M:\n    _name = 'm'\n    def f(self):\n        self.lock()\n{body}");
+        let read = |p: &str| Ok(if p == "base.py" { &text } else { "" }.to_owned());
+        let files = report::files(&config, &compile(&config, &read).unwrap());
+        files["demo.boundary.tsv"]
+            .lines()
+            .nth(2)
+            .map(ToOwned::to_owned)
+    };
+    assert_eq!(ledger("").unwrap(), "lock\tNOT_FOUND\t1\t-\t-");
+    let refused = ledger("        global G\n");
+    assert_eq!(refused.unwrap(), "lock\tNOT_FOUND\t0\t-\t-");
+}
+
 #[test]
 fn a_method_that_another_part_redefines_is_found_with_its_part() {
     let read = |p: &str| {
@@ -687,10 +707,10 @@ fn a_method_that_another_part_redefines_is_found_with_its_part() {
             "base.py" => BASE,
             "ext.py" => EXTENSION,
             "parts/time/models/a.py" => {
-                "class A:\n    _inherit = 'shape'\n    def area(self):\n        pass\n    def own(self):\n        pass\n    @api.constrains('radius')\n    def _check(self):\n        pass\n    radius = fields.Float()\n"
+                "class A:\n    _inherit = 'shape'\n    @api.depends('width')\n    def area(self):\n        pass\n    def own(self):\n        pass\n    @api.constrains('radius')\n    def _check(self):\n        pass\n    radius = fields.Float()\n"
             }
             "parts/tax/models/b.py" => {
-                "class B:\n    _inherit = ['circle', 'shape']\n    def total(self):\n        pass\n"
+                "if B:\n    class B:\n        _inherit = ['circle', 'shape']\n        try:\n            def total(self):\n                def area(self):\n                    pass\n        finally:\n            pass\n"
             }
             p => panic!("{p} is read"),
         }
@@ -726,6 +746,7 @@ fn a_method_that_another_part_redefines_is_found_with_its_part() {
         [
             "demo:shape has_callback constrains:demo:time/shape._check",
             "demo:time/shape.area virtually_overrides demo:shape.area",
+            "demo:shape has_callback depends:demo:time/shape.area",
             "demo:tax/shape.total virtually_overrides demo:shape.total",
         ]
     );

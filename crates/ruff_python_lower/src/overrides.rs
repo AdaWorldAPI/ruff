@@ -105,7 +105,7 @@ pub fn find(
             let Member { model, name, .. } = &member;
             let hooks = member.hooks.iter().map(|hook| Kind::Hook(hook));
             let kinds: Vec<Kind> = if known.contains(&(model.as_str(), name.as_str())) {
-                vec![Kind::Method]
+                std::iter::once(Kind::Method).chain(hooks).collect()
             } else if member.is_field && fields.contains(&(model.clone(), name.clone())) {
                 vec![Kind::Field]
             } else if models.contains(model.as_str()) {

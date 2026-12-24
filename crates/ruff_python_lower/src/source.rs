@@ -28,6 +28,36 @@ pub struct Module {
     bindings: BTreeMap<String, usize>,
 }
 
+/// The statements of a body, and those in its `if`, `try` and `with`.
+fn reached(body: &[Stmt]) -> Vec<&Stmt> {
+    let mut out = Vec::new();
+    for stmt in body {
+        let blocks: Vec<&[Stmt]> = match stmt {
+            Stmt::If(i) => {
+                let clauses = i.elif_else_clauses.iter().map(|c| &*c.body);
+                std::iter::once(&*i.body).chain(clauses).collect()
+            }
+            Stmt::Try(t) => {
+                let handlers = t.handlers.iter().map(|handler| {
+                    let ExceptHandler::ExceptHandler(h) = handler;
+                    &*h.body
+                });
+                [&*t.body, &*t.orelse, &*t.finalbody]
+                    .into_iter()
+                    .chain(handlers)
+                    .collect()
+            }
+            Stmt::With(w) => vec![&*w.body],
+            _ => {
+                out.push(stmt);
+                continue;
+            }
+        };
+        out.extend(blocks.into_iter().flat_map(reached));
+    }
+    out
+}
+
 impl Module {
     pub fn new(name: &str, path: &str, text: String) -> Result<Self> {
         let parsed = parse_module(&text).with_context(|| format!("{path} does not parse"))?;
@@ -95,7 +125,7 @@ impl Module {
     /// What the classes of this module put on the models they define or extend.
     pub fn members(&self) -> Vec<Member> {
         let mut out = Vec::new();
-        for stmt in &self.ast.body {
+        for stmt in reached(&self.ast.body) {
             let Stmt::ClassDef(class) = stmt else {
                 continue;
             };
@@ -103,7 +133,7 @@ impl Module {
                 Some(name) => vec![name],
                 None => inherited(&class.body).into_iter().flatten().collect(),
             };
-            for stmt in &class.body {
+            for stmt in reached(&class.body) {
                 let (name, is_field, hooks) = match stmt {
                     Stmt::FunctionDef(f) => {
                         let hooks = f.decorator_list.iter().filter_map(hook).collect();

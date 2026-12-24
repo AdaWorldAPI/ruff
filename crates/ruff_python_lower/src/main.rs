@@ -65,7 +65,13 @@ fn main() -> Result<ExitCode> {
     // Also without `others`, so that no table of an earlier run stays behind.
     let mut found = Vec::new();
     if !config.slice.others.is_empty() {
-        let all = ["ls-tree", "-r", "-z", "--name-only", &config.source_revision];
+        let all = [
+            "ls-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            &config.source_revision,
+        ];
         let all = String::from_utf8(git(&all)?)?;
         let paths: Vec<String> = all.split_terminator('\0').map(Into::into).collect();
         found = overrides::find(&config, &compiled, &paths, &read)?;
