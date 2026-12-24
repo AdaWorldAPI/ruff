@@ -513,6 +513,7 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                     None => usize::MAX,
                     // A negative one is no limit.
                     Some(Value::Int(n)) => usize::try_from(n).unwrap_or(usize::MAX),
+                    Some(Value::Bool(one)) => one.into(),
                     _ => return Err(Exc::type_error("maxsplit must be an integer")),
                 };
                 let mut parts = match (&sep, name == "rsplit") {

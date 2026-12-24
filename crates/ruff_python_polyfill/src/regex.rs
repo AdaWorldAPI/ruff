@@ -3,7 +3,9 @@
 //! Patterns run on `fancy-regex`, which tries alternatives in Python's order.
 //! What the two spell differently is translated first; a pattern it does not
 //! take is an error, never another meaning. Of the flags only `re.I` and `re.S`
-//! are supported, and only when a pattern is compiled.
+//! are supported, and only when a pattern is compiled. Unlike Python, the engine
+//! can go back into a positive lookahead, which shows when a group is set in one
+//! and referred to after it.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
