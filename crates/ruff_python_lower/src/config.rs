@@ -132,7 +132,9 @@ pub struct Boundary {
     #[serde(default)]
     pub instead: BTreeMap<String, String>,
     /// By class that is no model, the members that the host answers for its
-    /// objects and for those of what derives from it, each with the reason.
+    /// objects and for those of what derives from it, each with the reason. The
+    /// host is asked for the objects that it has, which are the fields: one that
+    /// the program makes itself has no such member, and says so.
     #[serde(default)]
     pub members: BTreeMap<String, BTreeMap<String, String>>,
     /// Source files that are searched for what the slice does not define, by

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use crate::call::{Args, Ctx, call};
 use crate::class;
 use crate::iter::Part;
-use crate::value::{Dict, Exc, Key, NOT_LOWERED, R, Set, Value};
+use crate::value::{Dict, Exc, Key, R, Set, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Op {
@@ -866,10 +866,9 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
             Ok(Value::str(f.name.rsplit('.').next().unwrap_or(&f.name)))
         }
         Value::Records(r) => crate::recordset::attr(ctx, r, name),
-        Value::Field(field) => match class::attr(ctx, value, name) {
-            Ok(Some(value)) => Ok(value),
-            Err(e) if &*e.kind != NOT_LOWERED => Err(e),
-            _ => ctx.host.field_attr(&field.0, &field.1, name),
+        Value::Field(field) => match class::field_member(ctx, value, field, name)? {
+            Some(value) => Ok(value),
+            None => ctx.host.field_attr(&field.0, &field.1, name),
         },
         Value::Env(env) => match name {
             "context" => Ok(Value::FrozenDict(Rc::clone(&env.context))),

@@ -506,8 +506,32 @@ fn copied(value: &Value, made: &mut Vec<(usize, Value)>) -> R {
         Value::List(l) => Rc::as_ptr(l) as usize,
         Value::Dict(d) => Rc::as_ptr(d) as usize,
         Value::Tuple(t) => {
-            let items = t.iter().map(|item| copied(item, made));
-            return items.collect::<R<_>>().map(Value::tuple);
+            let address = Rc::as_ptr(t).cast::<Value>() as usize;
+            let known = |made: &[(usize, Value)]| {
+                let known = made.iter().find(|(known, _)| *known == address);
+                known.map(|(_, copy)| copy.clone())
+            };
+            if let (Some(copy), false) = (known(made), t.is_empty()) {
+                return Ok(copy);
+            }
+            let items: Vec<Value> = t.iter().map(|i| copied(i, made)).collect::<R<_>>()?;
+            // It may be in one of its own items.
+            if let (Some(copy), false) = (known(made), t.is_empty()) {
+                return Ok(copy);
+            }
+            // One in which nothing can change is its own copy.
+            let same = t.iter().zip(&items).all(|(a, b)| match a {
+                Value::List(_) | Value::Dict(_) => false,
+                Value::Tuple(_) => ops::is(a, b),
+                _ => true,
+            });
+            let copy = if same {
+                value.clone()
+            } else {
+                Value::tuple(items)
+            };
+            made.push((address, copy.clone()));
+            return Ok(copy);
         }
         Value::None
         | Value::Bool(_)

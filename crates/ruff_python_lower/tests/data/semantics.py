@@ -2077,7 +2077,7 @@ def case_escaped_patterns():
 
 
 def case_json_that_is_read():
-    text = '{"b": [1, 2.5, -3, 1e2, true, false, null], "a": {"é\\u00e9\\n": "x"}, "b2": [], "z": {}, "big": 9223372036854775807, "f": [0.1, 1.2999999999999998, 5e-324, 2.2250738585072011e-308, 123456789012345680.5, 8.41e21, 0.0, 0]}'
+    text = '{"b": [1, 2.5, -3, 1e2, true, false, null], "a": {"é\\u00e9\\n": "x"}, "b2": [], "z": {}, "big": 9223372036854775807, "f": [0.1, 1.2999999999999998, 5e-324, 2.2250738585072011e-308, 123456789012345680.5, 8.41e21, 0.0, 0, -0.0, -1e-999], "text": "-0 12345678901234567890 \\\\\\" 99999999999999999999"}'
     return [json.loads(text), json.loads(' "x" '), json.loads('7'), type(json.loads('1.0')) is float, list(json.loads('{"b": 1, "a": 2, "b": 3}').items())]
 
 
@@ -2100,6 +2100,14 @@ def case_deep_copies():
     other['x'][1]['a'][1].append(5)
     other['z'][1].append(6)
     return [given['x'], dict(given['z']), other['x'], dict(other['z']), other['x'] is other['y'], other['x'] is inner]
+
+
+def case_deep_copies_of_tuples():
+    plain, open_ = (1, ('a',)), ([1],)
+    loop = ([],)
+    loop[0].append(loop)
+    first, second, third, looped = copy.deepcopy([plain, open_, open_, loop])
+    return [first is plain, second is open_, second is third, second, looped[0][0] is looped, looped is loop]
 
 
 def case_names_of_functions():
@@ -2136,3 +2144,7 @@ def case_not_lowered_is_a_zero_of_json_with_a_sign():
 
 def case_not_lowered_is_a_digit_after_the_number_of_a_group():
     return bool(re.compile('(a)\\1 # twice\n1', re.X).match('aa1'))
+
+
+def case_not_lowered_is_a_large_integer_of_json():
+    return json.loads('{"a": 123456789012345678901234567890}')

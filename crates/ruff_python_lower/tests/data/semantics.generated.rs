@@ -451,7 +451,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_a_raise_in_finally_raises_what_is_pending")
 }
 
-/// `semantics.case_a_time_after_the_last`, semantics.py:2126-2130
+/// `semantics.case_a_time_after_the_last`, semantics.py:2134-2138
 pub fn semantics__case_a_time_after_the_last(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_a_time_after_the_last", args);
@@ -1523,7 +1523,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_dates")
 }
 
-/// `semantics.case_datetime_from_iso`, semantics.py:2110-2111
+/// `semantics.case_datetime_from_iso`, semantics.py:2118-2119
 pub fn semantics__case_datetime_from_iso(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_datetime_from_iso", args);
@@ -1627,6 +1627,47 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "semantics.case_deep_copies")
+}
+
+/// `semantics.case_deep_copies_of_tuples`, semantics.py:2105-2110
+pub fn semantics__case_deep_copies_of_tuples(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_deep_copies_of_tuples", args);
+p.finish()?;
+let mut l_first = rt::Value::Unbound;
+let mut l_loop = rt::Value::Unbound;
+let mut l_looped = rt::Value::Unbound;
+let mut l_open_ = rt::Value::Unbound;
+let mut l_plain = rt::Value::Unbound;
+let mut l_second = rt::Value::Unbound;
+let mut l_third = rt::Value::Unbound;
+{
+let v1 = rt::Value::tuple(vec![rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::tuple(vec![rt::Value::str("a")])]), rt::Value::tuple(vec![rt::Value::list(vec![rt::Value::Int(1)])])]);
+let mut u2 = rt::ops::unpack(&v1.clone(), 2)?;
+let i3 = u2.next().unwrap_or(rt::Value::None);
+l_plain = i3;
+let i4 = u2.next().unwrap_or(rt::Value::None);
+l_open_ = i4;
+}
+l_loop = rt::Value::tuple(vec![rt::Value::list(vec![])]);
+rt::ops::call_method(ctx, &rt::ops::getitem(ctx, &rt::call::load(&l_loop, "loop")?, &rt::Value::Int(0))?, "append", rt::Args::new().pos(rt::call::load(&l_loop, "loop")?))?;
+{
+let v5 = rt::builtins::call(ctx, "copy.deepcopy", rt::Args::new().pos(rt::Value::list(vec![rt::call::load(&l_plain, "plain")?, rt::call::load(&l_open_, "open_")?, rt::call::load(&l_open_, "open_")?, rt::call::load(&l_loop, "loop")?])))?;
+let mut u6 = rt::ops::unpack(&v5.clone(), 4)?;
+let i7 = u6.next().unwrap_or(rt::Value::None);
+l_first = i7;
+let i8 = u6.next().unwrap_or(rt::Value::None);
+l_second = i8;
+let i9 = u6.next().unwrap_or(rt::Value::None);
+l_third = i9;
+let i10 = u6.next().unwrap_or(rt::Value::None);
+l_looped = i10;
+}
+return Ok(rt::Value::list(vec![rt::Value::Bool({ let c11 = rt::call::load(&l_first, "first")?; let c12 = rt::call::load(&l_plain, "plain")?; rt::ops::is(&c11, &c12) }), rt::Value::Bool({ let c13 = rt::call::load(&l_second, "second")?; let c14 = rt::call::load(&l_open_, "open_")?; rt::ops::is(&c13, &c14) }), rt::Value::Bool({ let c15 = rt::call::load(&l_second, "second")?; let c16 = rt::call::load(&l_third, "third")?; rt::ops::is(&c15, &c16) }), rt::call::load(&l_second, "second")?, rt::Value::Bool({ let c17 = rt::ops::getitem(ctx, &rt::ops::getitem(ctx, &rt::call::load(&l_looped, "looped")?, &rt::Value::Int(0))?, &rt::Value::Int(0))?; let c18 = rt::call::load(&l_looped, "looped")?; rt::ops::is(&c17, &c18) }), rt::Value::Bool({ let c19 = rt::call::load(&l_looped, "looped")?; let c20 = rt::call::load(&l_loop, "loop")?; rt::ops::is(&c19, &c20) })]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_deep_copies_of_tuples")
 }
 
 /// `semantics.case_dictionary_order_and_keys`, semantics.py:91-104
@@ -2699,7 +2740,7 @@ pub fn semantics__case_json_that_is_read(ctx: &rt::Ctx, args: rt::Args) -> rt::R
 let mut p = rt::Params::new("case_json_that_is_read", args);
 p.finish()?;
 let mut l_text = rt::Value::Unbound;
-l_text = rt::Value::str("{\"b\": [1, 2.5, -3, 1e2, true, false, null], \"a\": {\"é\\u00e9\\n\": \"x\"}, \"b2\": [], \"z\": {}, \"big\": 9223372036854775807, \"f\": [0.1, 1.2999999999999998, 5e-324, 2.2250738585072011e-308, 123456789012345680.5, 8.41e21, 0.0, 0]}");
+l_text = rt::Value::str("{\"b\": [1, 2.5, -3, 1e2, true, false, null], \"a\": {\"é\\u00e9\\n\": \"x\"}, \"b2\": [], \"z\": {}, \"big\": 9223372036854775807, \"f\": [0.1, 1.2999999999999998, 5e-324, 2.2250738585072011e-308, 123456789012345680.5, 8.41e21, 0.0, 0, -0.0, -1e-999], \"text\": \"-0 12345678901234567890 \\\\\\\" 99999999999999999999\"}");
 return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::call::load(&l_text, "text")?))?, rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::Value::str(" \"x\" ")))?, rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::Value::str("7")))?, rt::Value::Bool({ let c1 = rt::builtins::call(ctx, "type", rt::Args::new().pos(rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::Value::str("1.0")))?))?; let c2 = rt::Value::Builtin("float"); rt::ops::is(&c1, &c2) }), rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::Value::str("{\"b\": 1, \"a\": 2, \"b\": 3}")))?, "items", rt::Args::new())?))?]));
 Ok(rt::Value::None)
     };
@@ -3129,7 +3170,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_moments_read")
 }
 
-/// `semantics.case_names_of_functions`, semantics.py:2105-2107
+/// `semantics.case_names_of_functions`, semantics.py:2113-2115
 pub fn semantics__case_names_of_functions(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_names_of_functions", args);
@@ -3201,7 +3242,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_not_implemented")
 }
 
-/// `semantics.case_not_lowered_is_a_digit_after_the_number_of_a_group`, semantics.py:2137-2138
+/// `semantics.case_not_lowered_is_a_digit_after_the_number_of_a_group`, semantics.py:2145-2146
 pub fn semantics__case_not_lowered_is_a_digit_after_the_number_of_a_group(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_not_lowered_is_a_digit_after_the_number_of_a_group", args);
@@ -3211,6 +3252,18 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_digit_after_the_number_of_a_group")
+}
+
+/// `semantics.case_not_lowered_is_a_large_integer_of_json`, semantics.py:2149-2150
+pub fn semantics__case_not_lowered_is_a_large_integer_of_json(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_not_lowered_is_a_large_integer_of_json", args);
+p.finish()?;
+return Ok(rt::builtins::call(ctx, "json.loads", rt::Args::new().pos(rt::Value::str("{\"a\": 123456789012345678901234567890}")))?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_large_integer_of_json")
 }
 
 /// `semantics.case_not_lowered_is_a_name_bound_twice`, semantics.py:423-424. Not lowered.
@@ -3240,7 +3293,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_nan_in_a_sequence")
 }
 
-/// `semantics.case_not_lowered_is_a_zero_of_json_with_a_sign`, semantics.py:2133-2134
+/// `semantics.case_not_lowered_is_a_zero_of_json_with_a_sign`, semantics.py:2141-2142
 pub fn semantics__case_not_lowered_is_a_zero_of_json_with_a_sign(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_not_lowered_is_a_zero_of_json_with_a_sign", args);
@@ -3968,7 +4021,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_sorting_without_an_order")
 }
 
-/// `semantics.case_spans_of_time`, semantics.py:2114-2123
+/// `semantics.case_spans_of_time`, semantics.py:2122-2131
 pub fn semantics__case_spans_of_time(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_spans_of_time", args);
@@ -7744,6 +7797,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_datetime_from_iso", semantics__case_datetime_from_iso),
     ("semantics.case_decorated_within", semantics__case_decorated_within),
     ("semantics.case_deep_copies", semantics__case_deep_copies),
+    ("semantics.case_deep_copies_of_tuples", semantics__case_deep_copies_of_tuples),
     ("semantics.case_dictionary_order_and_keys", semantics__case_dictionary_order_and_keys),
     ("semantics.case_digits_of_other_scripts", semantics__case_digits_of_other_scripts),
     ("semantics.case_division", semantics__case_division),
@@ -7807,6 +7861,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_next_leaves_a_map_to_its_function", semantics__case_next_leaves_a_map_to_its_function),
     ("semantics.case_not_implemented", semantics__case_not_implemented),
     ("semantics.case_not_lowered_is_a_digit_after_the_number_of_a_group", semantics__case_not_lowered_is_a_digit_after_the_number_of_a_group),
+    ("semantics.case_not_lowered_is_a_large_integer_of_json", semantics__case_not_lowered_is_a_large_integer_of_json),
     ("semantics.case_not_lowered_is_a_name_bound_twice", semantics__case_not_lowered_is_a_name_bound_twice),
     ("semantics.case_not_lowered_is_a_nan_in_a_sequence", semantics__case_not_lowered_is_a_nan_in_a_sequence),
     ("semantics.case_not_lowered_is_a_zero_of_json_with_a_sign", semantics__case_not_lowered_is_a_zero_of_json_with_a_sign),

@@ -261,14 +261,13 @@ pub(crate) fn attr(ctx: &Ctx, value: &Value, name: &str) -> R<Option<Value>> {
     let own = Value::Class(class);
     let member = find(ctx, class, name, None, false);
     let of_object = || match value {
-        Value::Instance(i) => Ok(i.attrs.borrow().get(name).cloned()),
-        Value::Field(field) => ctx.host.field_own(ctx, &field.0, &field.1, name),
-        _ => Ok(None),
+        Value::Instance(i) => i.attrs.borrow().get(name).cloned(),
+        _ => None,
     };
     if this.is_some() {
         // A property comes before what the object has, anything else after it.
         let property = matches!(&member, Ok(Some(m)) if m.bind == Bind::Property);
-        if !property && let Some(value) = of_object()? {
+        if !property && let Some(value) = of_object() {
             return Ok(Some(value));
         }
     } else if class.is_enum() && class.items.contains(&name) {
@@ -288,26 +287,50 @@ pub(crate) fn attr(ctx: &Ctx, value: &Value, name: &str) -> R<Option<Value>> {
     Ok(None)
 }
 
-/// `field.name(...)`, by its class if that has the method compiled.
-pub(crate) fn call_field(ctx: &Ctx, value: &Value, name: &'static str, mut args: Args) -> R {
+/// `field.name`, as its class and what it has of its own say. `None` is for the
+/// host to answer: the member is left out of the class, or there is none.
+pub(crate) fn field_member(
+    ctx: &Ctx,
+    value: &Value,
+    field: &(Rc<str>, Rc<str>),
+    name: &str,
+) -> R<Option<Value>> {
+    let Some(class) = of_field(ctx, field)? else {
+        return Ok(None);
+    };
+    let whole = Value::Class(class);
+    // What was left out fails to be found, which is no failure of a member.
+    let member = find(ctx, class, name, None, false);
+    if let Ok(Some(member)) = &member
+        && member.bind == Bind::Property
+    {
+        return read(ctx, member, Some(value), &whole).map(Some);
+    }
+    if let Some(own) = ctx.host.field_own(ctx, &field.0, &field.1, name)? {
+        return Ok(Some(own));
+    }
+    match member {
+        Ok(Some(member)) => read(ctx, member, Some(value), &whole).map(Some),
+        Ok(None) => match find(ctx, class, "__getattr__", None, false)? {
+            Some(fallback) => {
+                let args = Args::new().pos(value.clone()).pos(Value::str(name));
+                (fallback.f)(ctx, args).map(Some)
+            }
+            None => Ok(None),
+        },
+        Err(_) => Ok(None),
+    }
+}
+
+/// `field.name(...)`.
+pub(crate) fn call_field(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
     let Value::Field(field) = value else {
         return Err(crate::ops::no_attribute(value, name));
     };
-    if let Some(class) = of_field(ctx, field)?
-        // What was left out is the host's to answer.
-        && let Ok(Some(member)) = find(ctx, class, name, None, false)
-    {
-        if member.bind == Bind::Method {
-            args.pos.insert(0, value.clone());
-            return (member.f)(ctx, args);
-        }
-        return call(
-            ctx,
-            &read(ctx, member, Some(value), &Value::Class(class))?,
-            args,
-        );
+    match field_member(ctx, value, field, name)? {
+        Some(f) => call(ctx, &f, args),
+        None => ctx.host.field_call(ctx, &field.0, &field.1, name, args),
     }
-    ctx.host.field_call(ctx, &field.0, &field.1, name, args)
 }
 
 /// `value.name(...)` of an object or a class.
@@ -776,6 +799,9 @@ mod tests {
                     own("is_text", Bind::Value, |_, _| Ok(Value::Bool(false))),
                     own("shown", Bind::Method, shown),
                     own("title", Bind::Property, |_, _| Ok(Value::str("title"))),
+                    own("broken", Bind::Property, |_, _| {
+                        Err(Exc::not_lowered("of a property"))
+                    }),
                 ],
                 &["left_out"],
             ),
@@ -811,6 +837,7 @@ mod tests {
             Ok(match attr {
                 "name" | "title" => Some(Value::str(name)),
                 "index" if name == "sorted" => Some(Value::str("btree")),
+                "shown" if name == "sorted" => Some(func("shown", |_, _| Ok(Value::str("own")))),
                 _ => None,
             })
         }
@@ -840,6 +867,10 @@ mod tests {
             crate::format::str(&given.unwrap())
         };
         assert_eq!(call("code", "shown"), "<code>!");
+        assert_eq!(call("sorted", "shown"), "own");
+        // What fails in a member is no reason to ask the host.
+        let broken = ops::attr(&ctx, &field("code"), "broken").unwrap_err();
+        assert!(broken.to_string().contains("of a property"), "{broken}");
         assert_eq!(call("code", "left_out"), "host.left_out()");
         assert_eq!(call("plain", "shown"), "host.shown()");
         let is_base = |of: &str| {

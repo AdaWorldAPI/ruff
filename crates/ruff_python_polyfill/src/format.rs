@@ -670,11 +670,7 @@ impl<'de> serde::de::Visitor<'de> for Reader {
         Ok(Value::Int(v))
     }
 
-    fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Value, E> {
-        // `-0` comes as one too, which Python reads as an integer.
-        if v == 0.0 && v.is_sign_negative() {
-            return Err(E::custom("a negative zero"));
-        }
+    fn visit_f64<E>(self, v: f64) -> Result<Value, E> {
         Ok(Value::Float(v))
     }
 
@@ -700,8 +696,32 @@ impl<'de> serde::de::Visitor<'de> for Reader {
     }
 }
 
+/// The integers in a JSON text. The reader makes a float of one that it has no
+/// other place for.
+fn integers(text: &str) -> impl Iterator<Item = &str> {
+    // Every other part of a text between quotes is a string.
+    let (mut quoted, mut escaped) = (false, false);
+    let outside = text.split(move |c: char| {
+        let part_of_number = !quoted && (c.is_ascii_alphanumeric() || "+-.".contains(c));
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = quoted,
+            '"' => quoted = !quoted,
+            _ => {}
+        }
+        !part_of_number
+    });
+    outside.filter(|n| {
+        let digits = n.strip_prefix('-').unwrap_or(n);
+        !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+    })
+}
+
 /// `json.loads(text)`. What is no JSON, `NaN` among it, is not followed.
 pub(crate) fn loads(text: &str) -> R {
+    if let Some(number) = integers(text).find(|n| *n == "-0" || n.parse::<i64>().is_err()) {
+        return Err(Exc::not_lowered(format!("json.loads() of {number}")));
+    }
     match serde_json::from_str(text) {
         Ok(Read(value)) => Ok(value),
         Err(e) => Err(Exc::not_lowered(format!("json.loads(): {e}"))),
