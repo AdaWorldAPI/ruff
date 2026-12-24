@@ -5,6 +5,8 @@ use std::cmp::Ordering;
 use std::num::IntErrorKind;
 use std::rc::Rc;
 
+use sha2::{Digest as _, Sha256};
+
 use crate::call::{Args, Ctx, Params, call as call_value};
 use crate::iter::{Iter, iter};
 use crate::ops::{self, Op};
@@ -28,8 +30,6 @@ pub const NAMES: &[&str] = &[
     "datetime.date",
     "datetime.date.fromisoformat",
     "datetime.date.today",
-    // Of a time of day only the names: `isinstance(_, datetime)` is answered,
-    // and calling one is an error.
     "datetime.datetime",
     "datetime.datetime.combine",
     "datetime.datetime.now",
@@ -46,6 +46,7 @@ pub const NAMES: &[&str] = &[
     "frozenset",
     "getattr",
     "hasattr",
+    "hashlib.sha256",
     "int",
     "isinstance",
     "iter",
@@ -101,6 +102,8 @@ pub const NAMES: &[&str] = &[
     "sum",
     "tuple",
     "zip",
+    // Of a time of day only the names: `isinstance(_, datetime)` is answered,
+    // and calling one is an error.
 ];
 
 /// Names that are a value, not a callable.
@@ -350,6 +353,7 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
             ("odoo.Model", Value::Records(_))
             | ("int", Value::Bool(_))
             | ("dict", Value::FrozenDict(_))
+            | ("datetime.date", Value::DateTime(_))
             | ("object", _) => true,
             ("dateutil.relativedelta.relativedelta", v) => matches!(v, Value::Delta(_)),
             ("odoo.SQL", v) => matches!(v, Value::Sql(_)),
@@ -779,6 +783,13 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let first = p.optional("m")?.filter(|m| !m.is_none());
             Value::StackMap(Rc::new(RefCell::new(first.into_iter().collect())))
         }
+        "hashlib.sha256" => match p.optional("string")? {
+            None => Value::Digest(Sha256::digest([]).as_slice().into()),
+            Some(Value::Bytes(bytes)) => Value::Digest(Sha256::digest(bytes).as_slice().into()),
+            Some(_) => {
+                return Err(Exc::type_error("Strings must be encoded before hashing"));
+            }
+        },
         _ => crate::date::call(ctx, name, &mut p)?
             .map_or_else(|| crate::sql::call(name, &mut p), |out| Ok(Some(out)))?
             .map_or_else(
@@ -795,8 +806,7 @@ fn command(code: i64, id: Value, values: Value) -> Value {
     Value::tuple(vec![Value::Int(code), id, values])
 }
 
-/// `getattr` with a name only the run knows. A method is there, but which one
-/// it is would have to be known when the program is compiled.
+/// `getattr` with a name only the run knows. A method comes with its record.
 fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
     let Value::Str(name) = name else {
         return Err(Exc::type_error("attribute name must be string"));
@@ -807,7 +817,12 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
         Value::Records(r) if ctx.host.field_type(&r.model, name).is_some() => {
             crate::recordset::field(ctx, r, name)
         }
-        Value::Records(r) if ctx.method(&r.model, name).is_some() => method(),
+        Value::Records(r) if let Some(method) = ctx.method(&r.model, name) => {
+            let (of, name) = (value.clone(), method.name);
+            Ok(crate::func(name, move |ctx, args| {
+                ops::call_method(ctx, &of, name, args)
+            }))
+        }
         Value::Records(r) if let Some(getter) = ctx.getter(&r.model, name) => {
             (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))))
         }
@@ -836,6 +851,7 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
 /// `len(value)`.
 pub fn len(value: &Value) -> R<i64> {
     let n = match value {
+        Value::Bytes(b) => b.len(),
         Value::Str(s) => s.chars().count(),
         Value::Tuple(t) => t.len(),
         Value::List(l) => l.borrow().len(),

@@ -2177,6 +2177,9 @@ impl<'l, 'a> Body<'l, 'a> {
                     if let Some(code) = self.short_circuit(name, &c.arguments)? {
                         return Ok(code);
                     }
+                    if let ("getattr", [object, name, ..]) = (name, &*c.arguments.args) {
+                        self.reach_named(object, name, c);
+                    }
                     let args = self.args(&c.arguments, CONSUMERS.contains(&name))?;
                     Ok(format!("rt::builtins::call(ctx, {name:?}, {args})?"))
                 }
@@ -2289,6 +2292,59 @@ impl<'l, 'a> Body<'l, 'a> {
                 _ => None,
             },
             _ => None,
+        }
+    }
+
+    /// Compile every method that `getattr(object, name)` may give: of an
+    /// f-string those with its fixed parts in their name. Of any other name
+    /// nothing is known, which the report says.
+    fn reach_named(&mut self, object: &Expr, name: &Expr, call: &ExprCall) {
+        let parts: Vec<Option<String>> = match name {
+            Expr::StringLiteral(s) => vec![Some(s.value.to_str().to_owned())],
+            Expr::FString(f) => {
+                let mut parts = Vec::new();
+                for part in &f.value {
+                    match part {
+                        FStringPartRef::Literal(text) => parts.push(Some(text.as_str().into())),
+                        FStringPartRef::FString(f) => parts.extend(f.elements.iter().map(|part| {
+                            let text = part.as_literal();
+                            text.map(|text| text.value.to_string())
+                        })),
+                    }
+                }
+                parts
+            }
+            _ => vec![None],
+        };
+        // Fixed parts side by side are one.
+        let mut parts = parts;
+        parts.dedup_by(|part, before| match (before, part) {
+            (Some(before), Some(part)) => {
+                before.push_str(part);
+                true
+            }
+            (None, None) => true,
+            _ => false,
+        });
+        if parts.iter().all(Option::is_none) {
+            let open = Residual {
+                reason: Reason::UnknownMethod,
+                what: "getattr()".to_owned(),
+                at: self.l.slice.modules[self.module].loc(call),
+            };
+            self.l.out.open.insert(open);
+            return;
+        }
+        let names: BTreeSet<&str> = self
+            .l
+            .slice
+            .methods
+            .keys()
+            .map(|(_, method)| method.as_str())
+            .filter(|method| fits(method.trim_end_matches(GETTER), &parts))
+            .collect();
+        for name in names {
+            self.reach(object, name, call.range());
         }
     }
 
@@ -2558,5 +2614,74 @@ fn expr_kind(expr: &Expr) -> &'static str {
         Expr::Starred(_) => "a starred expression",
         Expr::EllipsisLiteral(_) => "...",
         _ => "this expression",
+    }
+}
+
+/// Whether a name consists of fixed parts with anything in place of each
+/// `None`. Between two fixed parts there is one.
+fn fits(name: &str, parts: &[Option<String>]) -> bool {
+    let (mut rest, mut anywhere) = (name, false);
+    let last = parts.iter().rposition(Option::is_some);
+    for (at, part) in parts.iter().enumerate() {
+        let Some(part) = part.as_deref() else {
+            anywhere = true;
+            continue;
+        };
+        rest = match (anywhere, Some(at) == last && at + 1 == parts.len()) {
+            (false, _) => match rest.strip_prefix(part) {
+                Some(rest) => rest,
+                None => return false,
+            },
+            // Nothing comes after it.
+            (true, true) => return rest.ends_with(part),
+            // The first place leaves the most for what comes after.
+            (true, false) => match rest.find(part) {
+                Some(at) => &rest[at + part.len()..],
+                None => return false,
+            },
+        };
+        anywhere = false;
+    }
+    anywhere || rest.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fits;
+
+    #[test]
+    fn a_name_fits_its_fixed_parts() {
+        let parts = |pattern: &str| -> Vec<Option<String>> {
+            let fixed = pattern
+                .split('*')
+                .map(|part| (!part.is_empty()).then(|| part.to_owned()));
+            let mut parts = Vec::new();
+            for (at, part) in fixed.enumerate() {
+                if at > 0 {
+                    parts.push(None);
+                }
+                parts.extend(part.map(Some));
+            }
+            parts
+        };
+        for (pattern, name, expected) in [
+            ("as_*_text", "as_long_text", true),
+            ("as_*_text", "as__text", true),
+            ("as_*_text", "as_text", false),
+            ("as_*_text", "as_a_text_text", true),
+            ("as_*", "as_", true),
+            ("*_a_*_a", "x_a_a", false),
+            ("*_a_*_a", "x_a_a_a", true),
+            ("*ab*b", "abb", true),
+            ("same", "same", true),
+            ("same", "same_not", false),
+            (
+                "**************_missing",
+                "a_name_of_many_letters_more",
+                false,
+            ),
+        ] {
+            assert_eq!(fits(name, &parts(pattern)), expected, "{pattern} {name}");
+        }
     }
 }

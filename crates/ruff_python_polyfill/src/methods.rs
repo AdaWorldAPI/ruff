@@ -1,5 +1,6 @@
 //! Methods of strings, lists, tuples, dictionaries, sets and dates.
 
+use std::fmt::Write as _;
 use std::rc::Rc;
 
 use crate::call::{Args, Ctx, Params};
@@ -15,9 +16,11 @@ pub const NAMES: &[&str] = &[
     "clear",
     "copy",
     "count",
+    "date",
     "debug",
     "difference",
     "discard",
+    "encode",
     "end",
     "endswith",
     "enter_context",
@@ -29,12 +32,18 @@ pub const NAMES: &[&str] = &[
     "group",
     "groupdict",
     "groups",
+    "hexdigest",
     "index",
     "info",
     "insert",
     "intersection",
     "is_integer",
+    "isalnum",
+    "isalpha",
+    "isascii",
+    "isdecimal",
     "isdigit",
+    "isnumeric",
     "isoformat",
     "isoweekday",
     "issubset",
@@ -52,6 +61,8 @@ pub const NAMES: &[&str] = &[
     "remove",
     "replace",
     "reverse",
+    "removeprefix",
+    "removesuffix",
     "rjust",
     "rstrip",
     "search",
@@ -362,6 +373,43 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 }
                 Value::Bool(!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
             }
+            "isascii" => Value::Bool(s.is_ascii()),
+            "isalnum" | "isalpha" | "isdecimal" | "isnumeric" => {
+                if !s.is_ascii() {
+                    return Err(Exc::not_lowered(format!("{name}() beyond ASCII")));
+                }
+                let fits = match name {
+                    "isalnum" => |c: &u8| c.is_ascii_alphanumeric(),
+                    "isalpha" => |c: &u8| c.is_ascii_alphabetic(),
+                    _ => |c: &u8| c.is_ascii_digit(),
+                };
+                Value::Bool(!s.is_empty() && s.as_bytes().iter().all(fits))
+            }
+            "removeprefix" | "removesuffix" => {
+                let part = p.positional_only().ok_or_else(|| {
+                    Exc::type_error(format!("str.{name}() takes exactly one argument (0 given)"))
+                })?;
+                let part = text(&part)?;
+                let rest = if name == "removeprefix" {
+                    s.strip_prefix(&*part)
+                } else {
+                    s.strip_suffix(&*part)
+                };
+                Value::str(rest.unwrap_or(s))
+            }
+            "encode" => {
+                let to = p.optional("encoding")?.map(|e| text(&e)).transpose()?;
+                if to.is_some_and(|to| !matches!(&*to, "utf-8" | "utf8" | "UTF-8")) {
+                    return Err(Exc::not_lowered("encode() to anything but UTF-8"));
+                }
+                // All that a text holds can be written so, whatever is to be
+                // done about what cannot.
+                let errors = p.optional("errors")?.map(|e| text(&e)).transpose()?;
+                if errors.is_some_and(|errors| errors.contains('\0')) {
+                    return Err(Exc::new("ValueError", "embedded null character"));
+                }
+                Value::Bytes(s.as_bytes().into())
+            }
             "ljust" | "rjust" | "zfill" => {
                 let width = p.required("width")?;
                 let Value::Int(width) = width else {
@@ -448,6 +496,18 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             _ => return Err(missing()),
         },
         Value::Date(d) => crate::date::method(*d, name, &mut p)?.ok_or_else(missing)?,
+        Value::DateTime(d) => match name {
+            "date" => Value::Date(d.date),
+            "isoformat" => Value::str(d.to_string().replacen(' ', "T", 1)),
+            _ => return Err(Exc::not_lowered(format!("datetime.{name}()"))),
+        },
+        Value::Digest(digest) if name == "hexdigest" => {
+            let mut text = String::new();
+            for byte in &**digest {
+                let _ = write!(text, "{byte:02x}");
+            }
+            Value::str(text)
+        }
         Value::Float(f) if name == "is_integer" => Value::Bool(f.is_finite() && f.fract() == 0.0),
         Value::Int(_) if name == "is_integer" => Value::Bool(true),
         _ => return Err(missing()),

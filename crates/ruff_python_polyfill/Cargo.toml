@@ -13,6 +13,7 @@ doctest = false
 [dependencies]
 fancy-regex = "0.14.0"
 indexmap = { workspace = true }
+sha2 = { version = "0.10.9", default-features = false }
 
 [lints]
 workspace = true

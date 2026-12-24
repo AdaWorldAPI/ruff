@@ -1,6 +1,7 @@
 //! Calendar dates, spans of days and `dateutil`'s `relativedelta` over them.
 //!
-//! There is no time of day: what would need one raises `NotLoweredError`.
+//! A time of day is only kept, compared and shown: what would calculate with
+//! one raises `NotLoweredError`.
 
 use std::fmt::Write as _;
 use std::rc::Rc;
@@ -120,6 +121,90 @@ impl Date {
 
     pub(crate) fn repr(self) -> String {
         format!("datetime.date({}, {}, {})", self.year, self.month, self.day)
+    }
+}
+
+/// A `datetime` without a time zone.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DateTime {
+    pub date: Date,
+    /// Of the day.
+    microseconds: i64,
+}
+
+impl DateTime {
+    fn new(date: Date, [hour, minute, second, microsecond]: [i64; 4]) -> R<Self> {
+        for (part, end, name) in [
+            (hour, 24, "hour must be in 0..23"),
+            (minute, 60, "minute must be in 0..59"),
+            (second, 60, "second must be in 0..59"),
+            (microsecond, 1_000_000, "microsecond must be in 0..999999"),
+        ] {
+            if !(0..end).contains(&part) {
+                return Err(value_error(name));
+            }
+        }
+        let microseconds = ((hour * 60 + minute) * 60 + second) * 1_000_000 + microsecond;
+        Ok(Self { date, microseconds })
+    }
+
+    /// `YYYY-MM-DD HH:MM:SS`, with a `T` between them or a fraction at the end.
+    pub fn parse(text: &str) -> R<Self> {
+        let refused = || Exc::not_lowered(format!("a time that is not like Odoo's: {text:?}"));
+        let (date, time) = text.split_once([' ', 'T']).ok_or_else(refused)?;
+        let (time, fraction) = time.split_once('.').unwrap_or((time, "0"));
+        let number = |digits: &str, width: usize| -> R<i64> {
+            let is_number = digits.len() == width && digits.bytes().all(|b| b.is_ascii_digit());
+            let number = is_number.then(|| digits.parse().ok()).flatten();
+            number.ok_or_else(refused)
+        };
+        let [hour, minute, second] = time.split(':').collect::<Vec<_>>()[..] else {
+            return Err(refused());
+        };
+        if !(1..=6).contains(&fraction.len()) {
+            return Err(refused());
+        }
+        let parts = [
+            number(hour, 2)?,
+            number(minute, 2)?,
+            number(second, 2)?,
+            number(&format!("{fraction:0<6}"), 6)?,
+        ];
+        Self::new(Date::parse(date)?, parts)
+    }
+
+    fn parts(&self) -> [i64; 4] {
+        let seconds = self.microseconds / 1_000_000;
+        [
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60,
+            self.microseconds % 1_000_000,
+        ]
+    }
+
+    pub(crate) fn repr(&self) -> String {
+        let Date { year, month, day } = self.date;
+        let [hour, minute, second, microsecond] = self.parts();
+        let mut text = format!("datetime.datetime({year}, {month}, {day}, {hour}, {minute}");
+        if second != 0 || microsecond != 0 {
+            let _ = write!(text, ", {second}");
+        }
+        if microsecond != 0 {
+            let _ = write!(text, ", {microsecond}");
+        }
+        text + ")"
+    }
+}
+
+impl std::fmt::Display for DateTime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [hour, minute, second, microsecond] = self.parts();
+        write!(f, "{} {hour:02}:{minute:02}:{second:02}", self.date)?;
+        if microsecond == 0 {
+            return Ok(());
+        }
+        write!(f, ".{microsecond:06}")
     }
 }
 
@@ -276,7 +361,8 @@ pub(crate) fn binary(op: Op, a: &Value, b: &Value) -> R<Option<Value>> {
         (Op::Sub, Value::Delta(x), Value::Delta(y)) => Value::Delta(Rc::new(y.neg().plus(**x)?)),
         // `'%s' % value` is the string's operation.
         (Op::Mod, Value::Str(_), _) => return Ok(None),
-        (_, Value::Delta(_) | Value::Days(_), _) | (_, _, Value::Delta(_) | Value::Days(_)) => {
+        (_, Value::Delta(_) | Value::Days(_) | Value::DateTime(_), _)
+        | (_, _, Value::Delta(_) | Value::Days(_) | Value::DateTime(_)) => {
             return Err(Exc::not_lowered(format!(
                 "this operation on '{}' and '{}'",
                 a.type_name(),
@@ -296,6 +382,16 @@ pub(crate) fn neg(value: &Value) -> Option<Value> {
 }
 
 pub(crate) fn attr(value: &Value, name: &str) -> Option<Value> {
+    if let Value::DateTime(moment) = value {
+        let [hour, minute, second, microsecond] = moment.parts();
+        return match name {
+            "hour" => Some(Value::Int(hour)),
+            "minute" => Some(Value::Int(minute)),
+            "second" => Some(Value::Int(second)),
+            "microsecond" => Some(Value::Int(microsecond)),
+            _ => attr(&Value::Date(moment.date), name),
+        };
+    }
     let part = |p: Option<i64>| p.map_or(Value::None, Value::Int);
     Some(match (value, name) {
         (Value::Date(d), "year") => Value::Int(d.year),
@@ -374,6 +470,7 @@ fn to_date(value: &Value) -> R {
     match value {
         v if !v.truthy() => Ok(Value::None),
         Value::Date(d) => Ok(Value::Date(*d)),
+        Value::DateTime(d) => Ok(Value::Date(d.date)),
         Value::Str(s) => {
             let head: String = s.chars().take(10).collect();
             Date::parse(&head).map(Value::Date)
@@ -444,6 +541,22 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
             );
             Value::Date(Date::new(int(&year)?, int(&month)?, int(&day)?)?)
         }
+        "datetime.datetime" => {
+            let mut date = [0; 3];
+            for (part, name) in date.iter_mut().zip(["year", "month", "day"]) {
+                *part = int(&p.required(name)?)?;
+            }
+            let mut time = [0; 4];
+            let names = ["hour", "minute", "second", "microsecond"];
+            for (part, name) in time.iter_mut().zip(names) {
+                if let Some(given) = p.optional(name)? {
+                    *part = int(&given)?;
+                }
+            }
+            let [year, month, day] = date;
+            let time = DateTime::new(Date::new(year, month, day)?, time)?;
+            Value::DateTime(Rc::new(time))
+        }
         "datetime.date.fromisoformat" => match p.required("date_string")? {
             Value::Str(s) => Value::Date(Date::parse(&s)?),
             _ => {
@@ -472,6 +585,7 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
         "odoo.fields.Date.to_string" => match p.required("value")? {
             v if !v.truthy() => Value::Bool(false),
             Value::Date(d) => Value::str(strftime(d, "%Y-%m-%d")?),
+            Value::DateTime(d) => Value::str(strftime(d.date, "%Y-%m-%d")?),
             other => return Err(ops::no_attribute(&other, "strftime")),
         },
         "datetime.timedelta" => {
@@ -515,7 +629,25 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
 
 #[cfg(test)]
 mod tests {
-    use super::Date;
+    use super::{Date, DateTime};
+
+    #[test]
+    fn a_time_reads_back() {
+        for text in ["2024-02-29 23:05:07", "2024-02-29 00:00:00.000120"] {
+            assert_eq!(DateTime::parse(text).unwrap().to_string(), text);
+        }
+        let short = DateTime::parse("2024-02-29T00:00:00.5").unwrap();
+        assert_eq!(short.to_string(), "2024-02-29 00:00:00.500000");
+        for text in [
+            "2024-02-29 00:00:00.",
+            "2024-02-29 00:00",
+            "2024-02-29",
+            "2024-02-29 24:00:00",
+            "2024-02-29 00:00:00.0000001",
+        ] {
+            assert!(DateTime::parse(text).is_err(), "{text}");
+        }
+    }
 
     #[test]
     fn every_day_reads_back_from_its_ordinal() {

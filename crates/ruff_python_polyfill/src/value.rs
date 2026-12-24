@@ -7,7 +7,7 @@ use indexmap::IndexMap;
 
 use crate::call::Func;
 use crate::context::{Manager, Stack};
-use crate::date::{Date, RelativeDelta};
+use crate::date::{Date, DateTime, RelativeDelta};
 use crate::iter::{Iter, Part};
 use crate::regex::Match;
 use crate::sql::Sql;
@@ -74,6 +74,8 @@ pub enum Value {
     Float(f64),
     Str(Rc<str>),
     Date(Date),
+    /// A `datetime` without a time zone.
+    DateTime(Rc<DateTime>),
     /// A `timedelta` of whole days.
     Days(i64),
     /// A `relativedelta`.
@@ -109,6 +111,9 @@ pub enum Value {
     Match(Rc<Match>),
     /// What `logging.getLogger` returns.
     Logger,
+    Bytes(Rc<[u8]>),
+    /// What `hashlib.sha256` returns: the digest.
+    Digest(Rc<[u8]>),
     /// Odoo's `StackMap`: dictionaries of which the last one that has a key
     /// answers.
     StackMap(Rc<RefCell<Vec<Value>>>),
@@ -231,6 +236,8 @@ fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
         Value::Float(f) => f.to_bits().hash(state),
         Value::Str(s) => s.hash(state),
         Value::Date(d) => d.hash(state),
+        Value::DateTime(d) => d.hash(state),
+        Value::Bytes(b) => b.hash(state),
         Value::Days(n) => n.hash(state),
         Value::Tuple(items) => items.iter().for_each(|v| hash_value(v, state)),
         Value::Records(r) => {
@@ -291,6 +298,9 @@ impl Value {
             Self::Float(_) => "float",
             Self::Str(_) => "str",
             Self::Date(_) => "datetime.date",
+            Self::DateTime(_) => "datetime.datetime",
+            Self::Bytes(_) => "bytes",
+            Self::Digest(_) => "_hashlib.HASH",
             Self::Days(_) => "datetime.timedelta",
             Self::Delta(_) => "relativedelta",
             Self::Sql(_) => "SQL",
@@ -339,7 +349,10 @@ impl Value {
             Self::Set(s) => !s.borrow().map.is_empty(),
             Self::FrozenSet(s) => !s.map.is_empty(),
             Self::Records(r) => !r.ids.is_empty(),
+            Self::Bytes(b) => !b.is_empty(),
             Self::Date(_)
+            | Self::DateTime(_)
+            | Self::Digest(_)
             | Self::Env(_)
             | Self::Fields(_)
             | Self::Field(_)
@@ -377,6 +390,9 @@ impl Value {
             }
             (Self::Str(a), Self::Str(b)) => a == b,
             (Self::Date(a), Self::Date(b)) => a == b,
+            (Self::DateTime(a), Self::DateTime(b)) => a == b,
+            (Self::Bytes(a), Self::Bytes(b)) => a == b,
+            (Self::Digest(a), Self::Digest(b)) => Rc::ptr_eq(a, b),
             (Self::Pattern(a), Self::Pattern(b)) => a == b,
             (Self::Manager(a), Self::Manager(b)) => Rc::ptr_eq(a, b),
             (Self::ExitStack(a), Self::ExitStack(b)) => Rc::ptr_eq(a, b),

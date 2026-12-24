@@ -438,6 +438,7 @@ pub fn compare(a: &Value, b: &Value) -> R<Option<Ordering>> {
     match (a, b) {
         (Value::Str(x), Value::Str(y)) => Ok(Some(x.cmp(y))),
         (Value::Date(x), Value::Date(y)) => Ok(Some(x.cmp(y))),
+        (Value::DateTime(x), Value::DateTime(y)) => Ok(Some(x.cmp(y))),
         (Value::Days(x), Value::Days(y)) => Ok(Some(x.cmp(y))),
         (Value::Tuple(x), Value::Tuple(y)) => sequence(x, y),
         (Value::List(x), Value::List(y)) => sequence(&x.borrow(), &y.borrow()),
@@ -506,6 +507,10 @@ pub fn is(a: &Value, b: &Value) -> bool {
         (Value::Sql(x), Value::Sql(y)) => Rc::ptr_eq(x, y),
         (Value::Env(_), Value::Env(_)) => a.py_eq(b),
         (Value::Builtin(x), Value::Builtin(y)) => x == y,
+        (Value::DateTime(x), Value::DateTime(y)) => Rc::ptr_eq(x, y),
+        (Value::Bytes(x), Value::Bytes(y)) | (Value::Digest(x), Value::Digest(y)) => {
+            Rc::ptr_eq(x, y)
+        }
         _ => false,
     }
 }
@@ -730,7 +735,7 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
             "_" => Ok(Value::Builtin("odoo.translate")),
             _ => ctx.host.env_attr(env, name),
         },
-        Value::Date(_) | Value::Days(_) | Value::Delta(_)
+        Value::Date(_) | Value::DateTime(_) | Value::Days(_) | Value::Delta(_)
             if let Some(part) = crate::date::attr(value, name) =>
         {
             Ok(part)
@@ -904,6 +909,14 @@ mod tests {
             property(&ctx, &Value::str("text"), "value")
                 .unwrap()
                 .is_none()
+        );
+        // By a name that only the run knows, a method comes with its record.
+        let named = Args::new().pos(of("m")).pos(Value::str("both"));
+        let bound = crate::builtins::call(&ctx, "getattr", named).unwrap();
+        assert!(
+            call(&ctx, &bound, Args::new())
+                .unwrap()
+                .py_eq(&Value::Int(7))
         );
         assert!(class_value(Value::Int(7)).is_ok());
         let function = crate::func("value", |_, _| Ok(Value::None));
