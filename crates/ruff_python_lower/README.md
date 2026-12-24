@@ -50,12 +50,11 @@ itself is not lowered: a caller passes the body.
 A function with one construct outside the subset is not lowered at all. Its stub
 raises `NotLoweredError`, so it can never pass for a result. Each residual names
 the reason, the place and what would melt it: a config row, a primitive, or an
-extension of this crate. Not in the subset today: `finally`,
-`except ... as`, `with`, `global`,
-classes and imports inside functions,
-slices with a step, slice assignment, structural patterns, defaults that are not
-literals, and generator expressions whose consumer may stop early (except `any`,
-`all` and `next`, which stop where Python does).
+extension of this crate. Not in the subset today: `finally`, `except ... as`,
+`with`, `global`, classes and imports inside functions, slices with a step,
+slice assignment, structural patterns, defaults that are not literals or lambdas
+that use only their parameters, and generator expressions whose consumer may
+stop early (except `any`, `all` and `next`, which stop where Python does).
 
 ## Why the result can be trusted
 

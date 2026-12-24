@@ -671,7 +671,7 @@ impl<'l, 'a> Body<'l, 'a> {
         }
         // Defaults are evaluated where the function is defined; only literals
         // are accepted, for which the place makes no difference.
-        let mut bind = |body: &Self,
+        let mut bind = |body: &mut Self,
                         p: &ruff_python_ast::ParameterWithDefault,
                         only: bool|
          -> R<()> {
@@ -746,9 +746,28 @@ impl<'l, 'a> Body<'l, 'a> {
     }
 
     /// A literal whose value does not depend on when it is evaluated and that
-    /// nothing can change.
-    fn literal(&self, e: &Expr) -> R {
+    /// nothing can change. So is a lambda that takes nothing from outside, as a
+    /// default of a function that is defined once.
+    fn literal(&mut self, e: &Expr) -> R {
         match e {
+            Expr::Lambda(l)
+                if self.frames.is_empty()
+                    && Scope::lambda(l.parameters.as_deref(), &l.body)
+                        .free()
+                        .is_empty() =>
+            {
+                // It is no part of the function whose parameter it is for.
+                let context_manager = std::mem::take(&mut self.context_manager);
+                let receiver = self.receiver.take();
+                let lambda = self.expr(e);
+                self.context_manager = context_manager;
+                self.receiver = receiver;
+                // Every call gets the same function.
+                Ok(format!(
+                    "{{ thread_local!(static DEFAULT: rt::Value = {}); DEFAULT.with(Clone::clone) }}",
+                    lambda?
+                ))
+            }
             Expr::NoneLiteral(_)
             | Expr::BooleanLiteral(_)
             | Expr::NumberLiteral(_)
