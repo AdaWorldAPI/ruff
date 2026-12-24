@@ -393,6 +393,15 @@ def case_map_ends_where_its_function_stops():
     return found + [list(paired), next(map(next, [iter([])]), 'none'), isinstance(paired, map), isinstance(iter([]), map)]
 
 
+def case_next_leaves_a_map_to_its_function():
+    held = []
+    asked = map(lambda n: (n, isinstance(held[0], map), next(held[0], None)), [1, 2, 3, 4])
+    held.append(asked)
+    counted = map(lambda n: [n, *held[1]], [1, 2, 3])
+    held.append(counted)
+    return [next(asked), next(counted), list(asked)]
+
+
 def case_not_lowered_is_a_name_bound_twice():
     return TWICE
 
