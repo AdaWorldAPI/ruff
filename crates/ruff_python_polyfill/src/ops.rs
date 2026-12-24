@@ -497,6 +497,8 @@ pub fn is(a: &Value, b: &Value) -> bool {
         (Value::FrozenSet(x), Value::FrozenSet(y)) => Rc::ptr_eq(x, y),
         (Value::Iter(x), Value::Iter(y)) => Rc::ptr_eq(x, y),
         (Value::Object(x), Value::Object(y)) => Rc::ptr_eq(x, y),
+        (Value::Manager(x), Value::Manager(y)) => Rc::ptr_eq(x, y),
+        (Value::ExitStack(x), Value::ExitStack(y)) => Rc::ptr_eq(x, y),
         (Value::Func(x), Value::Func(y)) => Rc::ptr_eq(&x.f, &y.f),
         (Value::Sql(x), Value::Sql(y)) => Rc::ptr_eq(x, y),
         (Value::Env(_), Value::Env(_)) => a.py_eq(b),

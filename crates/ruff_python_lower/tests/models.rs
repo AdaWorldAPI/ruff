@@ -52,8 +52,8 @@ class Circle(models.Model):
         return self.env['shape'].total(self)
 
     def locked(self):
-        with self.lock():
-            pass
+        global LOCKED
+        LOCKED = self
 
     @unheard_of
     def decorated(self):
@@ -634,14 +634,15 @@ fn a_method_that_another_part_redefines_is_found_with_its_part() {
 }
 
 #[test]
-fn a_context_manager_calls_the_body_where_it_yields() {
+fn a_context_manager_stops_where_it_yields() {
     let (code, _, slag) = run(&config(&["circle.watched"], ""));
     assert!(slag.is_empty(), "{slag:?}");
     let at = |text| {
         code.find(text)
             .unwrap_or_else(|| panic!("no {text} in {code}"))
     };
-    assert!(at("l_before =") < at("&with_body") && at("&with_body") < at("\"changed\""));
+    let stop = at("rt::Suspended::new(");
+    assert!(at("l_before.set(") < stop && stop < at("\"changed\""));
 
     // The body of a `with` runs once.
     let (_, _, slag) = run(&config(&["circle.each"], ""));

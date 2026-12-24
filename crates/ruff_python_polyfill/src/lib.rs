@@ -19,6 +19,7 @@
 
 pub mod builtins;
 pub mod call;
+pub mod context;
 mod date;
 pub mod format;
 pub mod host;
@@ -30,6 +31,7 @@ mod sql;
 mod value;
 
 pub use call::{Args, Cell, Ctx, Flow, Func, Function, Method, Params, func, unbound};
+pub use context::Suspended;
 pub use date::{Date, RelativeDelta};
 pub use host::{FieldType, Host, MemoryHost};
 pub use iter::{Iter, generator, iter};

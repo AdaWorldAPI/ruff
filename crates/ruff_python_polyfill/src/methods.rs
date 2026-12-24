@@ -17,6 +17,7 @@ pub const NAMES: &[&str] = &[
     "count",
     "discard",
     "endswith",
+    "enter_context",
     "extend",
     "get",
     "index",
@@ -79,6 +80,9 @@ pub(crate) fn holds(value: &Value) -> bool {
 
 /// `value.name(...)` for a value that is not a record.
 pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
+    if let (Value::ExitStack(stack), "enter_context") = (value, name) {
+        return crate::context::enter_context(ctx, stack, args);
+    }
     let mut p = Params::new(name, args);
     let missing = || ops::no_attribute(value, name);
     if name == "__contains__" && holds(value) {

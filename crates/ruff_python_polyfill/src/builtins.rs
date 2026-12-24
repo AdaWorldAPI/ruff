@@ -22,6 +22,8 @@ pub const NAMES: &[&str] = &[
     "collections.Counter",
     "collections.OrderedDict",
     "collections.defaultdict",
+    "contextlib.ExitStack",
+    "contextlib.nullcontext",
     "datetime.date",
     "datetime.date.fromisoformat",
     "datetime.date.today",
@@ -687,6 +689,16 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             } else {
                 Value::Str(source)
             }
+        }
+        "contextlib.ExitStack" => crate::context::exit_stack(),
+        "contextlib.nullcontext" => {
+            let value = p.optional("enter_result")?.unwrap_or(Value::None);
+            crate::context::manager(|_| {
+                Ok(crate::context::Entered {
+                    value,
+                    exit: Box::new(|_, _| Ok(false)),
+                })
+            })
         }
         "object" => Value::Object(Rc::new(())),
         "range" => {

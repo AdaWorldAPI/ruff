@@ -7,6 +7,7 @@ import calendar
 import json
 import math
 from collections import Counter, defaultdict
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import date, datetime, timedelta
 from itertools import zip_longest
 
@@ -765,3 +766,225 @@ def case_not_lowered_is_not_caught():
         return date(2024, 1, 1) + relativedelta(hours=1)
     except Exception:
         return 'caught'
+
+
+@contextmanager
+def noted(log, name, value=None):
+    log.append(('enter', name))
+    count = len(log)
+    yield value
+    count += 100
+    log.append(('exit', name, count))
+
+
+@contextmanager
+def guarded(log, kind):
+    """Handlers and `finally` around the yield."""
+    try:
+        log.append('open')
+        yield 'guarded'
+        log.append('went well')
+    except ValueError:
+        log.append(('caught', kind))
+        if kind == 'other':
+            raise KeyError(kind)
+        if kind == 'again':
+            raise
+    finally:
+        log.append('closed')
+    log.append('after')
+
+
+@contextmanager
+def chosen(log, inner):
+    """A yield in each branch, one of them inside another manager."""
+    if inner == 'none':
+        log.append('no yield')
+        return
+    if inner:
+        with noted(log, 'inner', 7) as seven, noted(log, 'second'):
+            yield seven
+            log.append('still inside')
+    else:
+        yield 0
+        if log:
+            return
+        log.append('never')
+    log.append('chosen')
+
+
+@contextmanager
+def twice():
+    yield 1
+    yield 2
+
+
+@contextmanager
+def refusing(log):
+    try:
+        raise ValueError('at the entry')
+        yield
+    finally:
+        log.append('cleaned')
+
+
+def case_with_runs_entry_body_and_exit():
+    log = []
+    manager = noted(log, 'a', 5)
+    log.append('made')
+    with manager as value:
+        log.append(value)
+    with noted(log, 'pair', (1, [2, 3])) as (one, (two, three)), noted(log, one) as nothing:
+        log.append([one, two, three, nothing])
+    return log
+
+
+def case_with_leaves_as_the_body_does():
+    log = []
+
+    def early():
+        with noted(log, 'early'):
+            return 'returned'
+        return 'not reached'
+
+    result = [early()]
+    for i in range(5):
+        with noted(log, i):
+            if i == 1:
+                continue
+            if i == 3:
+                break
+        result.append(i)
+    return [result, log]
+
+
+def case_with_passes_exceptions():
+    out = []
+    for kind in ('ends', 'other', 'again'):
+        log = []
+        try:
+            with guarded(log, kind) as name:
+                log.append(name)
+                raise ValueError(kind)
+            log.append('goes on')
+        except KeyError:
+            log.append('key error')
+        except ValueError:
+            log.append('value error')
+        out.append(log)
+    log = []
+    with guarded(log, 'none'):
+        pass
+    try:
+        with noted(log, 'not told'):
+            raise TypeError
+    except TypeError:
+        log.append('type error')
+    return out + [log]
+
+
+def case_with_branches():
+    out = []
+    for inner in (True, False):
+        log = []
+        with chosen(log, inner) as value:
+            log.append(value)
+        out.append(log)
+    log = []
+    try:
+        with chosen(log, 'none'):
+            log.append('never')
+    except RuntimeError:
+        log.append('did not yield')
+    try:
+        with chosen(log, True):
+            raise ValueError
+    except ValueError:
+        log.append('through both')
+    return out + [log]
+
+
+def case_with_yields_twice():
+    with twice() as value:
+        return value
+
+
+def case_with_raises_at_the_entry():
+    log = []
+    try:
+        with refusing(log):
+            log.append('never')
+    except ValueError:
+        log.append('raised')
+    return log
+
+
+def case_with_runs_a_manager_once():
+    manager = noted([], 'once')
+    with manager:
+        pass
+    try:
+        with manager:
+            pass
+    except (AttributeError, RuntimeError):
+        return 'refused'
+
+
+def case_with_an_exit_stack():
+    log = []
+    with ExitStack() as stack:
+        log.append(stack.enter_context(noted(log, 'first', 'v')))
+        for i in range(2):
+            stack.enter_context(noted(log, i))
+        log.append('body')
+    try:
+        with ExitStack() as stack:
+            stack.enter_context(guarded(log, 'ends'))
+            stack.enter_context(guarded(log, 'again'))
+            raise ValueError
+        log.append('ended')
+    except ValueError:
+        log.append('never')
+    with nullcontext(3) as three, nullcontext() as nothing:
+        log.append((three, nothing))
+    return log
+
+
+def case_with_needs_a_manager():
+    with 5:
+        return 'entered'
+
+
+def case_finally_always_runs():
+    log = []
+
+    def leave(how):
+        for i in range(3):
+            try:
+                log.append((how, i))
+                if how == 'return':
+                    return 'body'
+                if how == 'break':
+                    break
+                if how == 'raise':
+                    raise ValueError
+                if how == 'continue':
+                    continue
+                if how == 'caught':
+                    raise KeyError
+            except KeyError:
+                log.append('handled')
+            else:
+                log.append('else')
+            finally:
+                log.append('finally')
+                if how == 'override' and i:
+                    return 'finally'
+        return 'end'
+
+    out = [leave(how) for how in ('return', 'break', 'continue', 'caught', 'override', 'plain')]
+    try:
+        leave('raise')
+    except ValueError:
+        out.append('raised')
+    return [out, log]

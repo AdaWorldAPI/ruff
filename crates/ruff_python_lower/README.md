@@ -64,18 +64,22 @@ The exit status is 1 when a reached function was not lowered.
 
 ## Context managers
 
-A function decorated with `contextmanager` takes the body of its `with` as the
-keyword argument `yield` and calls it where Python yields. That is exact for one
-`yield` outside loops, `try` and nested functions; any other is refused. `with`
-itself is not lowered: a caller passes the body.
+`with` enters its manager, runs its body and leaves it, however the body ended;
+an exit may end the exception. A function decorated with `contextmanager` becomes
+two halves that share its locals: what runs up to the `yield`, and what runs
+after it, with the `except` and `finally` around it. A `yield` may stand in
+branches, in `with` and in `try`; one in a loop, in an `except` or a `finally`,
+or in a `try` with an `else`, is refused. `contextlib.ExitStack` and
+`contextlib.nullcontext` are primitives, and a host makes its own managers with
+`ruff_python_polyfill::context::{manager, leaving}`.
 
 ## Slag
 
 A function with one construct outside the subset is not lowered at all. Its stub
 raises `NotLoweredError`, so it can never pass for a result. Each residual names
 the reason, the place and what would melt it: a config row, a primitive, or an
-extension of this crate. Not in the subset today: `finally`, `except ... as`,
-`with`, `global`, classes and imports inside functions, slices with a step,
+extension of this crate. Not in the subset today: `except ... as`,
+`async`, `global`, classes and imports inside functions, slices with a step,
 slice assignment, structural patterns, defaults that are not literals or lambdas
 that use only their parameters, and generator expressions whose consumer may
 stop early (except `any`, `all` and `next`, which stop where Python does).

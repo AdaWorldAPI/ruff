@@ -6,6 +6,7 @@ use std::rc::Rc;
 use indexmap::IndexMap;
 
 use crate::call::Func;
+use crate::context::{Manager, Stack};
 use crate::date::{Date, RelativeDelta};
 use crate::iter::{Iter, Part};
 use crate::sql::Sql;
@@ -97,6 +98,10 @@ pub enum Value {
     Iter(Rc<RefCell<Iter>>),
     /// What `object()` returns: equal to itself only.
     Object(Rc<()>),
+    /// A context manager.
+    Manager(Rc<Manager>),
+    /// `contextlib.ExitStack`, once it is entered.
+    ExitStack(Stack),
 }
 
 /// An Odoo environment.
@@ -298,6 +303,8 @@ impl Value {
                 _ => "iterator",
             },
             Self::Object(_) => "object",
+            Self::Manager(_) => "_GeneratorContextManager",
+            Self::ExitStack(_) => "ExitStack",
         }
     }
 
@@ -325,7 +332,9 @@ impl Value {
             | Self::Func(_)
             | Self::Builtin(_)
             | Self::Iter(_)
-            | Self::Object(_) => true,
+            | Self::Object(_)
+            | Self::Manager(_)
+            | Self::ExitStack(_) => true,
         }
     }
 

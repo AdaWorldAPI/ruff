@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 use ruff_python_ast::{
     ArgOrKeyword, Arguments, CmpOp, Comprehension, ConversionFlag, ExceptHandlerExceptHandler,
     Expr, ExprCall, ExprCompare, FStringPartRef, InterpolatedStringElement, Number, Operator,
-    Parameters, Pattern, Singleton, Stmt, StmtFunctionDef, StmtMatch, StmtTry, UnaryOp,
+    Parameters, Pattern, Singleton, Stmt, StmtFunctionDef, StmtMatch, StmtTry, UnaryOp, WithItem,
 };
 use ruff_python_polyfill as polyfill;
 use ruff_text_size::{Ranged, TextRange};
@@ -216,6 +216,18 @@ enum Block {
     /// The statements of a `try`: a closure of their own, which reports how it
     /// was left.
     Try,
+}
+
+/// The parts of a function with `contextlib.contextmanager`. All its locals are
+/// shared cells, so that the second part goes on with those of the first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// Of any other function.
+    Whole,
+    /// Up to where it yields.
+    Entry,
+    /// From there on.
+    Exit,
 }
 
 pub struct Lowerer<'a> {
@@ -514,9 +526,10 @@ struct Body<'l, 'a> {
     path: Vec<String>,
     /// The method this is: model, name and which definition.
     owner: Option<(String, String, usize)>,
-    /// Whether the function is a context manager. The body of the `with` is
-    /// then its keyword argument `yield`, called where the function yields.
+    /// Whether the function is a context manager.
     context_manager: bool,
+    /// Which part of a context manager is lowered.
+    part: Part,
     /// The name of the receiver parameter, while nothing rebinds it.
     receiver: Option<String>,
     frames: Vec<Frame>,
@@ -549,6 +562,7 @@ impl<'l, 'a> Body<'l, 'a> {
             path: vec![path.to_owned()],
             owner: None,
             context_manager: false,
+            part: Part::Whole,
             receiver: None,
             frames: Vec::new(),
             blocks: Vec::new(),
@@ -612,7 +626,10 @@ impl<'l, 'a> Body<'l, 'a> {
                 );
             }
         }
-        let scope = Scope::function(&def.parameters, &def.body);
+        let mut scope = Scope::function(&def.parameters, &def.body);
+        if self.context_manager {
+            scope.captured.extend(scope.bound.iter().cloned());
+        }
         if self.owner.is_some() {
             let first = def.parameters.iter_non_variadic_params().next();
             self.receiver = first
@@ -653,13 +670,22 @@ impl<'l, 'a> Body<'l, 'a> {
         }
         let blocks = std::mem::take(&mut self.blocks);
         let handling = std::mem::take(&mut self.handling);
-        let statements = self.block(body);
+        let statements = if context_manager {
+            self.part = Part::Entry;
+            let statements = self.suspend(body, &[]);
+            self.part = Part::Whole;
+            statements.map(|s| format!("Ok(rt::context::generator(move |ctx| {{\n{s}}}))\n"))
+        } else {
+            self.block(body)
+        };
         self.blocks = blocks;
         self.handling = handling;
         self.generator.pop();
         self.frames.pop();
         code.push_str(&statements?);
-        code.push_str(if yields {
+        code.push_str(if context_manager {
+            ""
+        } else if yields {
             "Ok(rt::generator(yielded))\n"
         } else {
             "Ok(rt::Value::None)\n"
@@ -671,9 +697,6 @@ impl<'l, 'a> Body<'l, 'a> {
     fn enter(&mut self, parameters: &Parameters, scope: &Scope, name: &str) -> R {
         let mut code = String::new();
         let _ = writeln!(code, "let mut p = rt::Params::new({}, args);", string(name));
-        if self.context_manager && self.frames.is_empty() {
-            code.push_str("let with_body = p.keyword_only(\"yield\").ok_or_else(|| rt::Exc::type_error(\"a context manager without the body of its with\"))?;\n");
-        }
         // Defaults are evaluated where the function is defined; only literals
         // are accepted, for which the place makes no difference.
         let mut bind = |body: &mut Self,
@@ -961,18 +984,14 @@ impl<'l, 'a> Body<'l, 'a> {
             Stmt::Expr(e) => match &*e.value {
                 Expr::StringLiteral(_) => String::new(),
                 Expr::Yield(y) if self.generator.last() == Some(&false) => {
-                    // Only a context manager yields here. Its body must run
-                    // once, and what it yields has nowhere to go.
-                    if self.frames.len() > 1 || !self.blocks.is_empty() || y.value.is_some() {
+                    if self.frames.len() > 1 || self.part != Part::Exit {
                         return self.syntax(stmt, "this yield of a context manager");
                     }
-                    "rt::call::call(ctx, &with_body, rt::Args::new())?;\n".into()
+                    let _ = self.yielded(y.value.as_deref())?;
+                    "return Err(rt::context::second_yield());\n".into()
                 }
                 Expr::Yield(y) => {
-                    let v = y
-                        .value
-                        .as_deref()
-                        .map_or_else(|| Ok(NONE.into()), |v| self.expr(v))?;
+                    let v = self.yielded(y.value.as_deref())?;
                     format!("yielded.push({v});\n")
                 }
                 value => format!("{};\n", self.expr(value)?),
@@ -1087,6 +1106,7 @@ impl<'l, 'a> Body<'l, 'a> {
             Stmt::Break(_) => self.leave_loop(true),
             Stmt::Continue(_) => self.leave_loop(false),
             Stmt::Try(t) => self.try_stmt(t)?,
+            Stmt::With(w) if !w.is_async => self.with_stmt(&w.items, &w.body)?,
             Stmt::FunctionDef(f) => {
                 if !f.decorator_list.is_empty() || f.is_async {
                     return self.syntax(stmt, "a decorated or async nested function");
@@ -1157,7 +1177,12 @@ impl<'l, 'a> Body<'l, 'a> {
     /// `return value`. Within a `try` this only leaves its statements, and the
     /// `try` returns for them.
     fn leave_function(&self, value: &str) -> String {
+        let own = self.frames.len() == 1;
         if self.blocks.iter().any(|b| matches!(b, Block::Try)) {
+            format!("return Ok(rt::Flow::Return({value}));\n")
+        } else if own && self.part == Part::Entry {
+            format!("let _ = {value};\nreturn Err(rt::context::no_yield());\n")
+        } else if own && self.part == Part::Exit {
             format!("return Ok(rt::Flow::Return({value}));\n")
         } else if self.generator.last() == Some(&true) {
             "return Ok(rt::generator(yielded));\n".into()
@@ -1182,24 +1207,17 @@ impl<'l, 'a> Body<'l, 'a> {
         }
     }
 
-    fn try_stmt(&mut self, t: &StmtTry) -> R {
-        if t.is_star || !t.finalbody.is_empty() {
-            return self.syntax(t, "except* or finally");
-        }
-        self.blocks.push(Block::Try);
-        let body = self.block(&t.body);
-        self.blocks.pop();
-        let flow = self.temp("flow");
-        let mut code = format!(
-            "{{\nlet {flow}: rt::R<rt::Flow> = (|| {{\n{}Ok(rt::Flow::Next)\n}})();\nmatch {flow} {{\n",
-            body?
-        );
+    /// What an expression statement `yield value` yields.
+    fn yielded(&mut self, value: Option<&Expr>) -> R {
+        value.map_or_else(|| Ok(NONE.into()), |v| self.expr(v))
+    }
+
+    /// The arms for how the closure of some statements was left, except for an
+    /// error.
+    fn flow_arms(&mut self, next: &str) -> String {
         let value = self.temp("v");
-        let _ = write!(
-            code,
-            "Ok(rt::Flow::Next) => {{\n{}}}\nOk(rt::Flow::Return({value})) => {{\n{}}}\n",
-            // What the `else` raises is not caught here.
-            self.block(&t.orelse)?,
+        let mut code = format!(
+            "Ok(rt::Flow::Next) => {{\n{next}}}\nOk(rt::Flow::Return({value})) => {{\n{}}}\n",
             self.leave_function(&value),
         );
         if self.blocks.iter().any(|b| matches!(b, Block::Loop { .. })) {
@@ -1212,21 +1230,237 @@ impl<'l, 'a> Body<'l, 'a> {
         } else {
             code.push_str("Ok(rt::Flow::Break | rt::Flow::Continue) => {}\n");
         }
+        code
+    }
+
+    /// Statements as a closure that is called at once and says how it was left.
+    fn enclosed(&mut self, lower: impl FnOnce(&mut Self) -> R) -> R {
+        self.blocks.push(Block::Try);
+        let body = lower(self);
+        self.blocks.pop();
+        Ok(format!("(|| {{\n{}Ok(rt::Flow::Next)\n}})()", body?))
+    }
+
+    fn try_stmt(&mut self, t: &StmtTry) -> R {
+        if t.is_star {
+            return self.syntax(t, "except*");
+        }
+        if t.finalbody.is_empty() {
+            return self.try_except(t);
+        }
+        // What `finally` does comes after everything else, however that ended.
+        let inner = if t.handlers.is_empty() {
+            self.enclosed(|body| body.block(&t.body))?
+        } else {
+            self.enclosed(|body| body.try_except(t))?
+        };
+        let flow = self.temp("flow");
+        let last = self.block(&t.finalbody)?;
+        let (arms, error) = (self.flow_arms(""), self.temp("e"));
+        Ok(format!(
+            "{{\nlet {flow}: rt::R<rt::Flow> = {inner};\n{last}match {flow} {{\n{arms}Err({error}) => return Err({error}),\n}}\n}}\n"
+        ))
+    }
+
+    fn try_except(&mut self, t: &StmtTry) -> R {
+        let body = self.enclosed(|body| body.block(&t.body))?;
+        let flow = self.temp("flow");
+        let mut code = format!("{{\nlet {flow}: rt::R<rt::Flow> = {body};\nmatch {flow} {{\n");
+        // What the `else` raises is not caught here.
+        let next = self.block(&t.orelse)?;
+        code.push_str(&self.flow_arms(&next));
         let error = self.temp("e");
         for handler in &t.handlers {
-            let ruff_python_ast::ExceptHandler::ExceptHandler(h) = handler;
-            let kinds = self.caught(h)?;
-            self.handling.push(error.clone());
-            let body = self.block(&h.body);
-            self.handling.pop();
+            let (kinds, body) = self.handler(handler, &error)?;
             let _ = write!(
                 code,
-                "Err({error}) if matches!(&*{error}.kind, {kinds}) => {{\n{}}}\n",
-                body?
+                "Err({error}) if matches!(&*{error}.kind, {kinds}) => {{\n{body}}}\n"
             );
         }
         let _ = write!(code, "Err({error}) => return Err({error}),\n}}\n}}\n");
         Ok(code)
+    }
+
+    /// The kinds an `except` clause catches and its statements.
+    fn handler(
+        &mut self,
+        handler: &ruff_python_ast::ExceptHandler,
+        error: &str,
+    ) -> R<(String, String)> {
+        let ruff_python_ast::ExceptHandler::ExceptHandler(h) = handler;
+        let kinds = self.caught(h)?;
+        self.handling.push(error.to_owned());
+        let body = self.block(&h.body);
+        self.handling.pop();
+        Ok((kinds, body?))
+    }
+
+    // ── context managers ──────────────────────────────────────────────────
+
+    /// Enter the manager of one item of a `with`. The names of its exit and of
+    /// its value follow the code.
+    fn enter_item(&mut self, item: &WithItem) -> R<(String, String, String)> {
+        let manager = self.expr(&item.context_expr)?;
+        let (exit, value) = (self.temp("exit"), self.temp("v"));
+        let code = format!(
+            "let rt::context::Entered {{ value: {value}, exit: {exit} }} = rt::context::enter(ctx, &{manager})?;\n"
+        );
+        Ok((code, exit, value))
+    }
+
+    /// `as target`, which is a part of what the manager surrounds.
+    fn bind_item(&mut self, item: &WithItem, value: &str) -> R {
+        match item.optional_vars.as_deref() {
+            Some(target) => self.store(target, &format!("{value}.clone()")),
+            None => Ok(String::new()),
+        }
+    }
+
+    fn with_stmt(&mut self, items: &[WithItem], body: &[Stmt]) -> R {
+        let Some((item, others)) = items.split_first() else {
+            return self.block(body);
+        };
+        let (enter, exit, value) = self.enter_item(item)?;
+        let inner = self.enclosed(|this| {
+            let bind = this.bind_item(item, &value)?;
+            Ok(bind + &this.with_stmt(others, body)?)
+        })?;
+        let (flow, arms, error) = (self.temp("flow"), self.flow_arms(""), self.temp("e"));
+        Ok(format!(
+            "{{\n{enter}let {flow}: rt::R<rt::Flow> = {inner};\nmatch rt::context::leave(ctx, {exit}, {flow}) {{\n{arms}Err({error}) => return Err({error}),\n}}\n}}\n"
+        ))
+    }
+
+    /// The entry of a context manager: statements up to a `yield`, which makes
+    /// what comes after it a closure. `after` are the statements that follow
+    /// these, innermost first.
+    fn suspend(&mut self, stmts: &[Stmt], after: &[&[Stmt]]) -> R {
+        let Some(at) = stmts.iter().position(yields) else {
+            let code = self.block(stmts)?;
+            return Ok(match after.split_first() {
+                Some((next, after)) => code + &self.suspend(next, after)?,
+                None => code + "return Err(rt::context::no_yield());\n",
+            });
+        };
+        let mut code = self.block(&stmts[..at])?;
+        let mut later = vec![&stmts[at + 1..]];
+        later.extend(after);
+        match &stmts[at] {
+            Stmt::Expr(e) if e.value.is_yield_expr() => {
+                let Expr::Yield(y) = &*e.value else {
+                    return self.syntax(e, "this yield of a context manager");
+                };
+                let value = self.yielded(y.value.as_deref())?;
+                let resume = self.resume(&later)?;
+                code.push_str(&self.suspended(
+                    &value,
+                    &format!("if let Some(thrown) = thrown {{ return Err(thrown); }}\n{resume}"),
+                ));
+            }
+            Stmt::If(i) => {
+                let (test, body) = (self.cond(&i.test)?, self.suspend(&i.body, &later)?);
+                let _ = write!(code, "if {test} {{\n{body}}}");
+                let mut open = true;
+                for clause in &i.elif_else_clauses {
+                    if let Some(test) = &clause.test {
+                        let _ = writeln!(code, " else if {} {{", self.cond(test)?);
+                    } else {
+                        open = false;
+                        code.push_str(" else {\n");
+                    }
+                    code.push_str(&self.suspend(&clause.body, &later)?);
+                    code.push('}');
+                }
+                code.push('\n');
+                if open {
+                    code.push_str(&self.suspend(&stmts[at + 1..], after)?);
+                }
+            }
+            Stmt::With(w) if !w.is_async => {
+                code.push_str(&self.suspend_with(&w.items, &w.body, &later)?);
+            }
+            Stmt::Try(t) if !t.is_star && t.orelse.is_empty() => {
+                let inner = self.suspend(&t.body, &[])?;
+                let at = self.temp("at");
+                let before = self.finish_try(t, "Err(e)")?;
+                self.part = Part::Exit;
+                let done = self.finish_try(t, &format!("{at}.resume(ctx, thrown)"));
+                self.part = Part::Entry;
+                let resume = done? + &self.resume(&later)?;
+                let suspended = self.suspended(&format!("{at}.value.clone()"), &resume);
+                let _ = write!(
+                    code,
+                    "let {at}: rt::R<rt::Suspended> = (|| {{\n{inner}}})();\nlet {at} = match {at} {{\nOk(at) => at,\nErr(e) => {{\n{before}return Err(rt::context::no_yield());\n}}\n}};\n{suspended}"
+                );
+            }
+            stmt => return self.syntax(stmt, "this yield of a context manager"),
+        }
+        Ok(code)
+    }
+
+    /// `with` around a `yield`: the inner manager is left when this one is.
+    fn suspend_with(&mut self, items: &[WithItem], body: &[Stmt], later: &[&[Stmt]]) -> R {
+        let Some((item, others)) = items.split_first() else {
+            return self.suspend(body, &[]);
+        };
+        let (enter, exit, value) = self.enter_item(item)?;
+        let bind = self.bind_item(item, &value)?;
+        let inner = self.suspend_with(others, body, &[])?;
+        let (at, flow) = (self.temp("at"), self.temp("flow"));
+        let resume = format!(
+            "let {flow} = {at}.resume(ctx, thrown);\nif let rt::Flow::Return(v) = rt::context::leave(ctx, {exit}, {flow})? {{ return Ok(rt::Flow::Return(v)); }}\n{}",
+            self.resume(later)?
+        );
+        let suspended = self.suspended(&format!("{at}.value.clone()"), &resume);
+        Ok(format!(
+            "{enter}let {at}: rt::R<rt::Suspended> = (|| {{\n{bind}{inner}}})();\nlet {at} = match {at} {{\nOk(at) => at,\nErr(e) => {{\nrt::context::leave(ctx, {exit}, Err(e))?;\nreturn Err(rt::context::no_yield());\n}}\n}};\n{suspended}"
+        ))
+    }
+
+    /// The handlers and the `finally` of a `try` around a `yield`, after its
+    /// body ended as `done`.
+    fn finish_try(&mut self, t: &StmtTry, done: &str) -> R {
+        let (flow, error) = (self.temp("flow"), self.temp("e"));
+        let mut code =
+            format!("let {flow}: rt::R<rt::Flow> = {done};\nlet {flow} = match {flow} {{\n");
+        for handler in &t.handlers {
+            let mut kinds = String::new();
+            let body = self.enclosed(|this| {
+                let (caught, body) = this.handler(handler, &error)?;
+                kinds = caught;
+                Ok(body)
+            })?;
+            let _ = writeln!(
+                code,
+                "Err({error}) if matches!(&*{error}.kind, {kinds}) => {body},"
+            );
+        }
+        let last = self.block(&t.finalbody)?;
+        let _ = write!(
+            code,
+            "{flow} => {flow},\n}};\n{last}match {flow} {{\n{}Err({error}) => return Err({error}),\n}}\n",
+            self.flow_arms("")
+        );
+        Ok(code)
+    }
+
+    /// The exit of a context manager: the statements after its `yield`.
+    fn resume(&mut self, later: &[&[Stmt]]) -> R {
+        let part = std::mem::replace(&mut self.part, Part::Exit);
+        let code: R<Vec<String>> = later.iter().map(|stmts| self.block(stmts)).collect();
+        self.part = part;
+        Ok(code?.concat() + "Ok(rt::Flow::Next)\n")
+    }
+
+    fn suspended(&self, value: &str, resume: &str) -> String {
+        let locals = self.frames.iter().flat_map(|f| f.locals.keys());
+        let mut cells = String::new();
+        for n in locals {
+            let _ = writeln!(cells, "let l_{n} = l_{n}.clone();");
+        }
+        format!(
+            "return Ok({{\nlet value = {value};\n{cells}rt::Suspended::new(value, move |ctx, thrown| {{\n{resume}}})\n}});\n"
+        )
     }
 
     /// The exceptions an `except` clause catches: each class it names and every
@@ -2071,9 +2305,14 @@ fn known_method(name: &str) -> bool {
         || name == "_"
 }
 
+/// Whether a statement of this function yields.
+fn yields(stmt: &Stmt) -> bool {
+    Scope::function(&Parameters::default(), std::slice::from_ref(stmt)).yields
+}
+
 fn stmt_kind(stmt: &Stmt) -> &'static str {
     match stmt {
-        Stmt::With(_) => "with",
+        Stmt::With(_) => "async with",
         Stmt::ClassDef(_) => "a nested class",
         Stmt::Import(_) | Stmt::ImportFrom(_) => "an import in a function",
         Stmt::Global(_) => "global",
