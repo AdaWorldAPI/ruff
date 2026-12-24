@@ -20,8 +20,11 @@ One TOML file, and nothing else, names the application:
   (`api.constrains`, `api.depends`, `api.ondelete`, `api.onchange`).
 - `[aliases]`: what a name that leaves the slice means, as a primitive of
   `ruff_python_polyfill` or as the slice module that defines it.
-- `[boundary]`: method names the host answers, also where the slice defines them.
-  `super()` in the earliest such definition asks the host for its own.
+- `[boundary]`: `calls` are the methods the host answers, also where the slice
+  defines them: a name, or `model.method` for that model alone. `base` are the
+  names that the framework defines below the slice, as `write` in an ORM: the
+  slice's own definitions are compiled, and the last `super()` and the models
+  without one ask the host.
 - `[boundary.instead]`: those the slice does define, each with the reason why the
   host answers instead. The run stops when one is missing, so that nothing is
   written by hand unnoticed that could be compiled.
@@ -61,6 +64,15 @@ The checkout must be at `source_revision`.
 - `<ns>.report.json`: what was lowered, the primitives used, and the slag.
 
 The exit status is 1 when a reached function was not lowered.
+
+## Inheritance
+
+A model has the methods of the models it inherits from, and `super()` goes to
+the next definition, in Python's method resolution order. Where that order is
+not in the source, or where the next one differs between the models that share a
+method, `super()` is refused. A model outside the slice that is inherited too is
+the host's: it is asked last, so what such a model does before a mixin of the
+slice is for the host to know.
 
 ## Context managers
 

@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use crate::Compiled;
 use crate::config::Config;
 use crate::lower::Unit;
+use crate::source::Definer;
 
 /// The generated crate root: the functions, sorted, and the method table.
 pub fn lib_rs(config: &Config, compiled: &Compiled) -> String {
@@ -38,6 +39,20 @@ pub fn lib_rs(config: &Config, compiled: &Compiled) -> String {
             _ => None,
         })
         .collect();
+    // A model has what it inherits.
+    let slice = &compiled.slice;
+    let heirs: Vec<String> = slice.parents.keys().cloned().collect();
+    let own = methods.clone();
+    for heir in &heirs {
+        for &(model, name, ident) in &own {
+            if model != heir
+                && !config.boundary.cuts(heir, name)
+                && slice.definer(heir, name, None) == Definer::Model(model.to_owned())
+            {
+                methods.push((heir, name, ident));
+            }
+        }
+    }
     methods.sort_unstable();
     out.push_str("/// The overriding definition of every method compiled, sorted by model and name.\npub static METHODS: &[rt::Method] = &[\n");
     for (model, name, ident) in methods {

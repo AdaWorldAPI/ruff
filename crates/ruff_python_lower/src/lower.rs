@@ -19,7 +19,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use crate::config::Config;
 use crate::names::Scope;
-use crate::source::{MethodId, Slice};
+use crate::source::{Definer, MethodId, Slice};
 
 /// Why a function was not lowered, or a call not resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -2090,7 +2090,7 @@ impl<'l, 'a> Body<'l, 'a> {
                     format!("{}::host::{name}", self.l.config.namespace),
                     c.range(),
                 );
-                if !self.l.config.boundary.calls.iter().any(|b| b == name) {
+                if !self.l.config.boundary.answers(name) {
                     let open = Residual {
                         reason: Reason::UnknownMethod,
                         what: name.to_owned(),
@@ -2151,25 +2151,40 @@ impl<'l, 'a> Body<'l, 'a> {
     /// Compile what `receiver.name` may reach in the slice. `false` when that
     /// is nothing.
     fn reach(&mut self, receiver: &Expr, name: &str, range: TextRange) -> bool {
+        let slice = self.l.slice;
+        // The records of a model may be of one that inherits from it.
+        let known = self.receiver_model(receiver).map(|model| {
+            let mut models = BTreeSet::new();
+            for heir in slice.heirs(&model) {
+                match slice.definer(&heir, name, None) {
+                    Definer::Model(definer) => models.insert(definer),
+                    Definer::Nobody => continue,
+                    Definer::Unknown => return slice.models_with(name).map(Into::into).collect(),
+                };
+            }
+            models
+        });
+        let mut models = match known {
+            Some(models) if !models.is_empty() => models,
+            _ => slice.models_with(name).map(Into::into).collect(),
+        };
         // The boundary wins over a definition in the slice: it cuts there.
-        if self.l.config.boundary.calls.iter().any(|b| b == name) {
-            return false;
-        }
-        if let Some(model) = self.receiver_model(receiver)
-            && !self.l.definitions(&model, name).is_empty()
-        {
-            let symbol = self.l.method(&model, name);
-            self.call_edge(Edge::Resolved, symbol, range);
-            return true;
-        }
-        let models: Vec<String> = self
-            .l
-            .slice
-            .models_with(name)
-            .map(ToOwned::to_owned)
-            .collect();
+        let boundary = &self.l.config.boundary;
+        let all = models.len();
+        models.retain(|model| !boundary.cuts(model, name));
         if models.is_empty() {
             return false;
+        }
+        if let (Some(model), 1) = (models.first(), all) {
+            if self.receiver_model(receiver).is_some() {
+                let symbol = self.l.method(model, name);
+                self.call_edge(Edge::Resolved, symbol, range);
+                return true;
+            }
+        }
+        if models.len() < all || boundary.answers(name) {
+            let host = format!("{}::host::{name}", self.l.config.namespace);
+            self.call_edge(Edge::Host, host, range);
         }
         let any = format!("{}::any::{name}", self.l.config.namespace);
         for model in &models {
@@ -2211,15 +2226,32 @@ impl<'l, 'a> Body<'l, 'a> {
         if own != name {
             return self.fail(c, Reason::Super, format!("super().{name}"));
         }
-        // The earliest definition in the slice overrides the host's own, where
-        // the boundary says that it has one and no other model of the slice
-        // comes before it.
-        if nth == 0 {
-            if !self.l.config.boundary.calls.iter().any(|b| b == name)
-                || self.l.slice.inherits(&model, name)
-            {
+        // Before the earliest definition of a model come those that it inherits,
+        // which must be the same for whatever inherits from the model.
+        let slice = self.l.slice;
+        let next = if nth > 0 {
+            Definer::Model(model)
+        } else {
+            let next: Vec<Definer> = slice
+                .heirs(&model)
+                .iter()
+                .map(|heir| slice.definer(heir, name, Some(&model)))
+                .collect();
+            match next.split_first() {
+                Some((next, others)) if others.iter().all(|other| other == next) => next.clone(),
+                _ => Definer::Unknown,
+            }
+        };
+        let boundary = &self.l.config.boundary;
+        let next = match next {
+            Definer::Model(next) if nth == 0 && boundary.cuts_only(&next, name) => None,
+            Definer::Model(next) => Some(next),
+            Definer::Nobody if boundary.answers(name) => None,
+            Definer::Nobody | Definer::Unknown => {
                 return self.fail(c, Reason::Super, format!("super().{name}"));
             }
+        };
+        let Some(next) = next else {
             let symbol = format!("{}::host::{name}", self.l.config.namespace);
             self.call_edge(Edge::Host, symbol, c.range());
             let this = self.load(&c.func, &receiver)?;
@@ -2228,11 +2260,16 @@ impl<'l, 'a> Body<'l, 'a> {
                 "rt::ops::call_super(ctx, &{this}, {}, {args})?",
                 string(name)
             ));
-        }
+        };
+        let nth = if nth > 0 {
+            nth - 1
+        } else {
+            self.l.definitions(&next, name).len() - 1
+        };
         let unit = Unit::Method {
-            model,
+            model: next,
             name: own,
-            nth: nth - 1,
+            nth,
         };
         let (ident, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));
         self.call_edge(Edge::Resolved, symbol, c.range());

@@ -305,14 +305,19 @@ fn super_may_name_its_own_class() {
     assert_eq!(report::report(&config, &compiled).not_lowered, 1);
 }
 
-/// What a mixin of the slice defines comes before the host's.
-#[test]
-fn super_does_not_skip_a_mixin_for_the_host() {
-    const MIXED: &str = "
+const MIXED: &str = "
 class Mixin(Model):
     _name = 'mixin'
     def unlink(self):
-        return 1
+        return super().unlink()
+    def _own(self):
+        return self._kind()
+    def _kind(self):
+        return 'mixin'
+class Second(Model):
+    _name = 'second'
+    def unlink(self):
+        return super().unlink()
 class Between(Model):
     _name = 'between'
     _inherit = ['mixin']
@@ -321,21 +326,114 @@ class Shape(Model):
     _inherit = INHERIT
     def unlink(self):
         return super().unlink()
+    def _kind(self):
+        return 'shape'
+    def ask(self):
+        return self._own()
 ";
-    let slag = |inherit: &str| {
-        let config = config(
-            &["shape.unlink"],
-            "[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n",
-        );
-        let text = MIXED.replace("INHERIT", inherit);
-        let read = |p: &str| Ok(if p == "base.py" { text.as_str() } else { "" }.to_owned());
-        report::report(&config, &compile(&config, &read).unwrap()).not_lowered
+
+/// The Rust of a slice where `shape` inherits as given, and the slag.
+fn mixed(inherit: &str, roots: &[&str], boundary: &str) -> (String, Vec<String>) {
+    let config = config(roots, boundary);
+    let text = MIXED.replace("INHERIT", inherit);
+    let read = |p: &str| Ok(if p == "base.py" { text.as_str() } else { "" }.to_owned());
+    let compiled = compile(&config, &read).unwrap();
+    let slag = report::report(&config, &compiled).slag;
+    let slag = slag.into_iter().flat_map(|s| s.items).collect();
+    (emit::lib_rs(&config, &compiled), slag)
+}
+
+/// What a mixin of the slice defines comes before the host's.
+#[test]
+fn super_follows_the_order_of_inheritance() {
+    const BASE: &str = "[boundary]\nbase = ['unlink']";
+    let next = |inherit: &str| {
+        let (code, slag) = mixed(inherit, &["shape.unlink"], BASE);
+        let body = code.split("fn shape__unlink(").nth(1).unwrap();
+        let body = &body[..body.find("\n}").unwrap()];
+        let next = [
+            "self::mixin__unlink(",
+            "self::second__unlink(",
+            "call_super(",
+        ];
+        let next: Vec<&str> = next.into_iter().filter(|n| body.contains(n)).collect();
+        (next.join(" "), slag.len())
     };
-    assert_eq!(slag("['shape', 'other']"), 0);
-    assert_eq!(slag("('other', 'mixin')"), 1);
-    assert_eq!(slag("'between'"), 1);
+    assert_eq!(next("['shape', 'other']"), ("call_super(".into(), 0));
+    assert_eq!(
+        next("('other', 'mixin')"),
+        ("self::mixin__unlink(".into(), 0)
+    );
+    assert_eq!(next("'between'"), ("self::mixin__unlink(".into(), 0));
+    // The next one after the mixin is another for the shape than for the mixin
+    // alone, and one function cannot do both.
+    assert_eq!(
+        next("['mixin', 'second']"),
+        ("self::mixin__unlink(".into(), 1)
+    );
+    // Python has no order for these.
+    assert_eq!(next("['mixin', 'between']"), (String::new(), 1));
     // What nobody can read may be anything.
-    assert_eq!(slag("names()"), 1);
+    assert_eq!(next("names()").0, "");
+    assert_eq!(next("['mixin', 'shape']").0, "");
+
+    // Without a base there is no host to ask, and it can stand for one model.
+    let (_, slag) = mixed("'mixin'", &["shape.unlink"], "");
+    assert!(
+        slag.len() == 1 && slag[0].starts_with("mixin.unlink"),
+        "{slag:?}"
+    );
+    let cut = "[boundary]\ncalls = ['mixin.unlink']\ninstead = { 'mixin.unlink' = 'x' }";
+    let (code, slag) = mixed("'mixin'", &["shape.unlink"], cut);
+    assert!(slag.is_empty(), "{slag:?}");
+    assert!(code.contains("call_super(") && !code.contains("fn mixin__unlink("));
+}
+
+#[test]
+fn a_model_has_the_methods_it_inherits() {
+    let (code, slag) = mixed("'between'", &["shape.ask"], "");
+    assert!(slag.is_empty(), "{slag:?}");
+    for (model, name, ident) in [
+        ("between", "_kind", "mixin___kind"),
+        ("between", "_own", "mixin___own"),
+        ("mixin", "_kind", "mixin___kind"),
+        ("shape", "_kind", "shape___kind"),
+        ("shape", "_own", "mixin___own"),
+    ] {
+        let row = format!("rt::Method {{ model: {model:?}, name: {name:?}, f: {ident} }}");
+        assert_eq!(code.matches(&row).count(), 1, "{row}");
+    }
+}
+
+/// The boundary can cut off one model's definition alone.
+#[test]
+fn the_boundary_cuts_one_model() {
+    let cut = "[boundary]\ncalls = ['circle.area']\ninstead = { 'circle.area' = 'measured' }";
+    let (code, rows, slag) = run(&config(&["shape.total"], cut));
+    assert!(slag.is_empty(), "{slag:?}");
+    assert!(code.contains("fn shape__area(") && !code.contains("fn circle__area("));
+    for row in [
+        "MAY_DISPATCH demo::shape::total demo::any::area",
+        "UNRESOLVED_CALL demo::shape::total dynamic",
+        "IMPLEMENTS demo::shape::area demo::any::area",
+    ] {
+        assert!(rows.contains(row), "{row}: {rows:?}");
+    }
+    assert!(!rows.contains("IMPLEMENTS demo::circle::area demo::any::area"));
+
+    let read = |p: &str| Ok(if p == "base.py" { BASE } else { EXTENSION }.to_owned());
+    for (boundary, why) in [
+        (
+            "calls = ['circle.area']",
+            "cuts circle.area without a reason",
+        ),
+        ("calls = ['a.b']\ninstead = { 'a.b' = 'x' }", "names a.b"),
+        ("calls = ['exists']\nbase = ['exists']", "exists is both"),
+    ] {
+        let config = config(&["shape.total"], &format!("[boundary]\n{boundary}"));
+        let error = compile(&config, &read).err().unwrap().to_string();
+        assert!(error.contains(why), "{error}");
+    }
 }
 
 #[test]

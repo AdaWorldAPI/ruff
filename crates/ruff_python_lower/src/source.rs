@@ -14,7 +14,7 @@ use ruff_python_parser::parse_module;
 use ruff_source_file::LineIndex;
 use ruff_text_size::{Ranged, TextSize};
 
-use crate::config::{Boundary, Config};
+use crate::config::{Boundary, Config, is_method};
 
 pub struct Module {
     pub name: String,
@@ -279,7 +279,7 @@ pub struct Slice {
     pub methods: BTreeMap<(String, String), Vec<MethodId>>,
     /// A model to the others it inherits from; `None` for one that the source
     /// does not name with a string.
-    parents: BTreeMap<String, BTreeSet<Option<String>>>,
+    pub parents: BTreeMap<String, Vec<Option<String>>>,
     /// Files that are only searched, with the layer each belongs to.
     intake: Vec<(String, Module)>,
 }
@@ -367,6 +367,15 @@ fn inherited(body: &[Stmt]) -> Vec<Option<String>> {
     out
 }
 
+/// Who defines a method, among the models of a slice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Definer {
+    Model(String),
+    Nobody,
+    /// The source does not say what the model inherits from.
+    Unknown,
+}
+
 impl Slice {
     /// Read the configured modules with `read`.
     pub fn load(config: &Config, read: &dyn Fn(&str) -> Result<String>) -> Result<Self> {
@@ -398,14 +407,22 @@ impl Slice {
                 else {
                     continue;
                 };
-                let others = inherited(&class.body)
-                    .into_iter()
-                    .filter(|other| other.as_ref() != Some(&model));
-                slice
-                    .parents
-                    .entry(model.clone())
-                    .or_default()
-                    .extend(others);
+                let known = slice.parents.entry(model.clone()).or_default();
+                for (at, other) in inherited(&class.body).into_iter().enumerate() {
+                    // What is named before the model itself would come between
+                    // its definitions, which nothing here can say.
+                    let other = if other.as_ref() == Some(&model) {
+                        if at == 0 {
+                            continue;
+                        }
+                        None
+                    } else {
+                        other
+                    };
+                    // Of two mentions the later counts.
+                    known.retain(|known| *known != other);
+                    known.push(other);
+                }
                 for (s, stmt) in class.body.iter().enumerate() {
                     if let Stmt::FunctionDef(f) = stmt {
                         let defs = slice
@@ -452,30 +469,87 @@ impl Slice {
         self.modules.iter().position(|m| m.name == name)
     }
 
-    /// Whether a model may inherit `method` from another one of the slice.
-    pub fn inherits(&self, model: &str, method: &str) -> bool {
-        let mut seen = BTreeSet::new();
-        let mut queue = vec![model.to_owned()];
-        while let Some(model) = queue.pop() {
-            for parent in self.parents.get(&model).into_iter().flatten() {
-                let Some(parent) = parent else { return true };
-                if self
-                    .methods
-                    .contains_key(&(parent.clone(), method.to_owned()))
-                {
-                    return true;
-                }
-                if seen.insert(parent.clone()) {
-                    queue.push(parent.clone());
-                }
-            }
-        }
-        false
+    /// A model and what it inherits from, in the order of Python's method
+    /// resolution. `None` when the source does not say.
+    pub fn lineage(&self, model: &str) -> Option<Vec<String>> {
+        self.lineage_below(model, &mut Vec::new())
     }
 
-    /// Where the slice defines a method of this name, as `path:line`.
+    fn lineage_below(&self, model: &str, below: &mut Vec<String>) -> Option<Vec<String>> {
+        if below.iter().any(|m| m == model) {
+            return None;
+        }
+        let parents: Vec<String> = match self.parents.get(model) {
+            Some(parents) => parents.iter().cloned().collect::<Option<_>>()?,
+            None => Vec::new(),
+        };
+        below.push(model.to_owned());
+        let mut lines: Vec<Vec<String>> = parents
+            .iter()
+            .map(|parent| self.lineage_below(parent, below))
+            .collect::<Option<_>>()?;
+        below.pop();
+        lines.push(parents);
+        let mut out = vec![model.to_owned()];
+        loop {
+            lines.retain(|line| !line.is_empty());
+            if lines.is_empty() {
+                return Some(out);
+            }
+            // The first that comes after no other in any line.
+            let next = lines
+                .iter()
+                .map(|line| &line[0])
+                .find(|m| !lines.iter().any(|line| line[1..].contains(m)))?
+                .clone();
+            for line in &mut lines {
+                line.retain(|m| *m != next);
+            }
+            out.push(next);
+        }
+    }
+
+    /// The model whose definition of `method` a record of `model` has, after
+    /// that of `after` if one is given.
+    pub fn definer(&self, model: &str, method: &str, after: Option<&str>) -> Definer {
+        let Some(lineage) = self.lineage(model) else {
+            return Definer::Unknown;
+        };
+        let from = after.map_or(0, |after| {
+            lineage
+                .iter()
+                .position(|m| m == after)
+                .map_or(lineage.len(), |at| at + 1)
+        });
+        lineage[from..]
+            .iter()
+            .find(|m| {
+                self.methods
+                    .contains_key(&((*m).clone(), method.to_owned()))
+            })
+            .map_or(Definer::Nobody, |m| Definer::Model(m.clone()))
+    }
+
+    /// The models of the slice that are `model` or inherit from it. One that
+    /// nobody can read may.
+    pub fn heirs(&self, model: &str) -> BTreeSet<String> {
+        self.parents
+            .keys()
+            .filter(|heir| {
+                self.lineage(heir)
+                    .is_none_or(|l| l.iter().any(|m| m == model))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Where the slice defines a method of this name, or `model.method`, as
+    /// `path:line`.
     pub fn places(&self, method: &str) -> Vec<String> {
-        let own = self.methods.iter().filter(|((_, name), _)| name == method);
+        let own = self
+            .methods
+            .iter()
+            .filter(|((model, name), _)| name == method || is_method(method, model, name));
         let mut places: Vec<String> = own
             .flat_map(|(_, defs)| defs)
             .filter_map(|id| Some(self.modules[id.module].loc(self.def(*id)?)))
@@ -510,6 +584,16 @@ impl Slice {
             if !boundary.calls.contains(name) || self.places(name).is_empty() {
                 bail!("[boundary.instead] names {name}, which is no call that the slice defines");
             }
+        }
+        if let Some(call) = boundary
+            .calls
+            .iter()
+            .find(|call| call.contains('.') && !boundary.instead.contains_key(*call))
+        {
+            bail!("[boundary] cuts {call} without a reason in [boundary.instead]");
+        }
+        if let Some(name) = boundary.base.iter().find(|n| boundary.calls.contains(n)) {
+            bail!("{name} is both in [boundary] calls and in its base");
         }
         let undeclared: Vec<String> = boundary
             .calls
