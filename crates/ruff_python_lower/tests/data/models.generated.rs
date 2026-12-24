@@ -23,7 +23,7 @@
 
 use ruff_python_polyfill as rt;
 
-/// `circle.area`, base.py:25-26
+/// `circle.area`, base.py:28-29
 pub fn circle__area(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -74,11 +74,25 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("shape.total"))
 }
 
+/// `shape.unlink`, base.py:16-17
+pub fn shape__unlink(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("unlink", args);
+let mut l_self = p.required("self")?;
+let mut l_reason = p.required("reason")?;
+p.finish()?;
+return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::ops::call_super(ctx, &rt::call::load(&l_self, "self")?, "unlink", rt::Args::new().pos(rt::call::load(&l_reason, "reason")?))?, &rt::Value::Int(1))?);
+Ok(rt::Value::None)
+    };
+    run(ctx, args).map_err(|e| e.at("shape.unlink"))
+}
+
 /// The overriding definition of every method compiled, sorted by model and name.
 pub static METHODS: &[rt::Method] = &[
     rt::Method { model: "circle", name: "area", f: circle__area },
     rt::Method { model: "shape", name: "area", f: shape__area },
     rt::Method { model: "shape", name: "total", f: shape__total },
+    rt::Method { model: "shape", name: "unlink", f: shape__unlink },
 ];
 
 /// Every module function compiled, by qualified name.

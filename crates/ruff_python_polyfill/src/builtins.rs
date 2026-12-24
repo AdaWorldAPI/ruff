@@ -91,10 +91,33 @@ pub const NAMES: &[&str] = &[
 ];
 
 /// Names that are a value, not a callable.
-pub const CONSTANTS: &[&str] = &["datetime.date.max", "datetime.date.min"];
+pub const CONSTANTS: &[&str] = &[
+    "datetime.date.max",
+    "datetime.date.min",
+    "odoo.Command.CLEAR",
+    "odoo.Command.CREATE",
+    "odoo.Command.DELETE",
+    "odoo.Command.LINK",
+    "odoo.Command.SET",
+    "odoo.Command.UNLINK",
+    "odoo.Command.UPDATE",
+];
 
 /// The value of one of [`CONSTANTS`].
 pub fn constant(name: &str) -> R {
+    let command = match name.strip_prefix("odoo.Command.") {
+        Some("CREATE") => Some(0),
+        Some("UPDATE") => Some(1),
+        Some("DELETE") => Some(2),
+        Some("UNLINK") => Some(3),
+        Some("LINK") => Some(4),
+        Some("CLEAR") => Some(5),
+        Some("SET") => Some(6),
+        _ => None,
+    };
+    if let Some(number) = command {
+        return Ok(Value::Int(number));
+    }
     crate::date::constant(name)
         .map(Value::Date)
         .ok_or_else(|| Exc::not_lowered(name))
@@ -780,4 +803,34 @@ pub fn len(value: &Value) -> R<i64> {
         }
     };
     i64::try_from(n).map_err(|_| Exc::not_lowered("len()"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A command begins with the constant of its name.
+    #[test]
+    fn commands_have_their_numbers() {
+        let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), &[], 12);
+        let functions = NAMES.iter().filter(|n| n.starts_with("odoo.Command."));
+        let mut checked = 0;
+        for name in functions {
+            let args = match *name {
+                "odoo.Command.clear" => Args::new(),
+                "odoo.Command.update" => Args::new().pos(Value::Int(1)).pos(Value::None),
+                _ => Args::new().pos(Value::Int(1)),
+            };
+            let made = call(&ctx, name, args);
+            let first = made.and_then(|c| ops::getitem(&ctx, &c, &Value::Int(0)));
+            let upper = name.rsplit('.').next().map(str::to_uppercase);
+            let own = constant(&format!("odoo.Command.{}", upper.unwrap_or_default()));
+            assert!(
+                matches!((first, own), (Ok(a), Ok(b)) if a.py_eq(&b)),
+                "{name}"
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 7);
+    }
 }
