@@ -404,7 +404,10 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 }
                 // All that a text holds can be written so, whatever is to be
                 // done about what cannot.
-                p.optional("errors")?.map(|e| text(&e)).transpose()?;
+                let errors = p.optional("errors")?.map(|e| text(&e)).transpose()?;
+                if errors.is_some_and(|errors| errors.contains('\0')) {
+                    return Err(Exc::new("ValueError", "embedded null character"));
+                }
                 Value::Bytes(s.as_bytes().into())
             }
             "ljust" | "rjust" | "zfill" => {

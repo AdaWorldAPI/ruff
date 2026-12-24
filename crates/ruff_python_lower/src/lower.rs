@@ -2316,6 +2316,16 @@ impl<'l, 'a> Body<'l, 'a> {
             }
             _ => vec![None],
         };
+        // Fixed parts side by side are one.
+        let mut parts = parts;
+        parts.dedup_by(|part, before| match (before, part) {
+            (Some(before), Some(part)) => {
+                before.push_str(part);
+                true
+            }
+            (None, None) => true,
+            _ => false,
+        });
         if parts.iter().all(Option::is_none) {
             let open = Residual {
                 reason: Reason::UnknownMethod,
@@ -2607,8 +2617,8 @@ fn expr_kind(expr: &Expr) -> &'static str {
     }
 }
 
-/// Whether a name consists of fixed parts with anything in place of each run of
-/// `None`.
+/// Whether a name consists of fixed parts with anything in place of each
+/// `None`. Between two fixed parts there is one.
 fn fits(name: &str, parts: &[Option<String>]) -> bool {
     let (mut rest, mut anywhere) = (name, false);
     let last = parts.iter().rposition(Option::is_some);

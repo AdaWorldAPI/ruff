@@ -1242,6 +1242,10 @@ def case_hashes():
     ]
 
 
+def case_encoded_with_a_null():
+    return 'a'.encode(errors='bad\0')
+
+
 def case_managers_are_equal_to_themselves():
     null, stack = nullcontext(), ExitStack()
     return [
