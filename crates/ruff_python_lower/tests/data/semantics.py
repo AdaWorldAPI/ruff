@@ -4,9 +4,11 @@ Every function named case_* takes nothing. `record.py` runs them on CPython and
 writes what they return, or the exception they raise.
 """
 import calendar
+import json
 import math
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
+from itertools import zip_longest
 
 from dateutil.relativedelta import relativedelta
 
@@ -517,6 +519,29 @@ def case_contains_of_the_values_of_a_dict():
 
 def case_contains_takes_one_argument():
     return {1}.__contains__()
+
+
+def case_json():
+    return [
+        json.dumps({'a': [1, 2.0, (True, None)], 1: -0.0, 2.5: 'x', None: {}, False: []}), json.dumps(1e16), json.dumps(1e-7),
+        json.dumps('q"b\\s/\n\r\t\b\f\x00\x1f\x7f é € 😀'), json.dumps([float('inf'), -float('inf'), float('nan')]), json.dumps(()),
+    ]
+
+
+def case_json_of_a_date():
+    return json.dumps([date(2024, 1, 1)])
+
+
+def case_json_of_a_tuple_as_key():
+    return json.dumps({(1, 2): 3})
+
+
+def case_zip_longest():
+    one = iter([1, 2, 3])
+    shared = list(zip_longest(one, one))
+    return [
+        list(zip_longest([1, 2, 3], 'ab')), list(zip_longest([], (1,), {'k': 0}, fillvalue='-')), list(zip_longest()), list(zip_longest([], [])), shared,
+    ]
 
 
 def case_truth():

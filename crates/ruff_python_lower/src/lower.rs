@@ -590,11 +590,16 @@ impl<'l, 'a> Body<'l, 'a> {
         if def.is_async {
             return self.syntax(def, "an async function");
         }
+        let mut args = "args";
         for decorator in &def.decorator_list {
             let known = match &decorator.expression {
                 Expr::Call(c) => self.dotted(&c.func),
                 e => self.dotted(e),
             };
+            if known.as_deref() == Some("odoo.api.model_create_multi") {
+                args = "rt::call::create_multi(args)";
+                continue;
+            }
             if known.as_deref() == Some("contextlib.contextmanager") {
                 self.context_manager = true;
                 continue;
@@ -617,7 +622,7 @@ impl<'l, 'a> Body<'l, 'a> {
         let body = self.function_body(&def.parameters, &def.body, &scope, def.name.as_str())?;
         let frame = self.path[0].clone();
         Ok(format!(
-            "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\n    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {{\n{body}    }};\n    run(ctx, args).map_err(|e| e.at({frame:?}))\n}}\n"
+            "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\n    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {{\n{body}    }};\n    run(ctx, {args}).map_err(|e| e.at({frame:?}))\n}}\n"
         ))
     }
 

@@ -46,6 +46,8 @@ pub const NAMES: &[&str] = &[
     "int",
     "isinstance",
     "iter",
+    "itertools.zip_longest",
+    "json.dumps",
     "len",
     "list",
     "map",
@@ -733,6 +735,16 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let ctx = ctx.clone();
             Iter::Map { ctx, f, parts }.into_value()
         }
+        "itertools.zip_longest" => {
+            let fill = p.keyword_only("fillvalue").unwrap_or(Value::None);
+            let parts = items(&p.varargs())?
+                .iter()
+                .map(iter)
+                .collect::<R<Vec<_>>>()?;
+            let parts = parts.into_iter().map(Some).collect();
+            Iter::ZipLongest { parts, fill }.into_value()
+        }
+        "json.dumps" => Value::str(crate::format::json(&p.required("obj")?)?),
         "zip" => {
             let strict = p.keyword_only("strict").is_some_and(|v| v.truthy());
             let parts = items(&p.varargs())?.iter().map(iter).collect::<R<_>>()?;

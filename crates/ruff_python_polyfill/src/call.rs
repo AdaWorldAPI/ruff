@@ -66,6 +66,20 @@ pub struct Args {
     pub kw: Vec<(Rc<str>, Value)>,
 }
 
+/// The arguments of a method with `api.model_create_multi`: a list of values,
+/// also where the caller has those of one record.
+#[must_use]
+pub fn create_multi(mut args: Args) -> Args {
+    let named = args.kw.iter_mut().map(|(_, v)| v);
+    let given = args.pos.iter_mut().skip(1).chain(named).next();
+    if let Some(values) = given
+        && matches!(values, Value::Dict(_) | Value::FrozenDict(_))
+    {
+        *values = Value::list(vec![values.clone()]);
+    }
+    args
+}
+
 impl Args {
     pub fn new() -> Self {
         Self::default()

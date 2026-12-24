@@ -31,6 +31,10 @@ class Shape(models.Model):
     def unlink(self, reason):
         return super().unlink(reason) + 1
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        return [vals['name'] for vals in vals_list]
+
     def names(self):
         def each():
             for shape in self:
@@ -96,7 +100,7 @@ fn config(roots: &[&str], extra: &str) -> Config {
 
 /// What `models.generated.rs` is compiled from.
 fn running() -> Config {
-    let roots = &["shape.total", "shape.area", "shape.unlink"];
+    let roots = &["shape.total", "shape.area", "shape.unlink", "shape.create"];
     config(roots, "[boundary]\ncalls = ['unlink']\n")
 }
 
@@ -201,6 +205,28 @@ fn an_extension_overrides_and_super_reaches_what_it_overrides() {
         rows.contains("CALLS_RESOLVED demo::shape::area demo::base::shape::area"),
         "{rows:?}"
     );
+}
+
+#[test]
+fn one_record_is_created_as_several_are() {
+    let ctx = rt::Ctx::new(Rc::new(Unlinks), generated::METHODS, 12);
+    let none = rt::Value::records("shape", Vec::new(), Rc::default());
+    let values = |name: &str| {
+        let mut values = rt::Dict::default();
+        values
+            .insert(rt::Value::str("name"), rt::Value::str(name))
+            .unwrap();
+        rt::Value::dict(values)
+    };
+    let create = |args| {
+        let made = rt::ops::call_method(&ctx, &none, "create", args).unwrap();
+        rt::format::repr(&made)
+    };
+    let args = rt::Args::new;
+    assert_eq!(create(args().pos(values("a"))), "['a']");
+    assert_eq!(create(args().kw("vals_list", values("a"))), "['a']");
+    let both = rt::Value::list(vec![values("a"), values("b")]);
+    assert_eq!(create(args().pos(both)), "['a', 'b']");
 }
 
 /// A host whose own `unlink` counts the records.

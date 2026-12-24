@@ -126,6 +126,80 @@ pub fn repr(value: &Value) -> String {
     }
 }
 
+/// `json.dumps(value)`.
+pub fn json(value: &Value) -> R<String> {
+    let number = |f: f64| match f {
+        f if f.is_nan() => "NaN".into(),
+        f64::INFINITY => "Infinity".into(),
+        f64::NEG_INFINITY => "-Infinity".into(),
+        f => float_repr(f),
+    };
+    let list = |items: &[Value]| -> R<String> {
+        let items = items.iter().map(json).collect::<R<Vec<_>>>()?;
+        Ok(format!("[{}]", items.join(", ")))
+    };
+    Ok(match value {
+        Value::None => "null".into(),
+        Value::Bool(b) => b.to_string(),
+        Value::Int(i) => i.to_string(),
+        Value::Float(f) => number(*f),
+        Value::Str(s) => json_quoted(s),
+        Value::Tuple(t) => list(t)?,
+        Value::List(l) => list(&l.borrow())?,
+        Value::Dict(_) | Value::FrozenDict(_) => {
+            let items = value.with_dict(|d| -> R<Vec<String>> {
+                let item = |(key, value): (&crate::value::Key, &Value)| {
+                    let key = match &key.0 {
+                        Value::Str(s) => json_quoted(s),
+                        k @ (Value::None | Value::Bool(_) | Value::Int(_) | Value::Float(_)) => {
+                            format!("\"{}\"", json(k)?)
+                        }
+                        other => {
+                            return Err(Exc::type_error(format!(
+                                "keys must be str, int, float, bool or None, not {}",
+                                other.type_name()
+                            )));
+                        }
+                    };
+                    Ok(format!("{key}: {}", json(value)?))
+                };
+                d.map.iter().map(item).collect()
+            })?;
+            format!("{{{}}}", items.join(", "))
+        }
+        other => {
+            return Err(Exc::type_error(format!(
+                "Object of type {} is not JSON serializable",
+                other.type_name()
+            )));
+        }
+    })
+}
+
+/// A JSON string in ASCII.
+fn json_quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            ' '..='~' => out.push(c),
+            c => {
+                for unit in c.encode_utf16(&mut [0; 2]) {
+                    let _ = write!(out, "\\u{unit:04x}");
+                }
+            }
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// `%e` layout: at least two exponent digits.
 fn exponent(f: f64, precision: usize) -> String {
     let s = format!("{f:.precision$e}");

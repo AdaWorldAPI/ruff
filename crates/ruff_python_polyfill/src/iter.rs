@@ -34,6 +34,11 @@ pub enum Iter {
         parts: Vec<Iter>,
         strict: bool,
     },
+    /// Goes on until every part has ended, which is `None` from then on.
+    ZipLongest {
+        parts: Vec<Option<Iter>>,
+        fill: Value,
+    },
     /// Calls `f` when an item is asked for, not before.
     Map {
         ctx: Ctx,
@@ -152,6 +157,18 @@ impl Iter {
                 }
                 None => None,
             },
+            Self::ZipLongest { parts, fill } => {
+                let mut row = Vec::with_capacity(parts.len());
+                for part in parts.iter_mut() {
+                    let item = part.as_mut().map(Self::next).transpose()?.flatten();
+                    if item.is_none() {
+                        *part = None;
+                    }
+                    row.push(item.unwrap_or_else(|| fill.clone()));
+                }
+                let any = parts.iter().any(Option::is_some);
+                any.then(|| Value::tuple(row))
+            }
             Self::Zip { parts, strict } => {
                 let mut row = Vec::with_capacity(parts.len());
                 for i in 0..parts.len() {
