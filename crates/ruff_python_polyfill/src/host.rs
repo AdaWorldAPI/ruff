@@ -34,6 +34,19 @@ pub trait Host {
         Err(Exc::not_lowered(format!("{model}.{name}'s field.{attr}")))
     }
 
+    /// The class of `Model._fields[name]`, by its qualified name, when it is one
+    /// of the program. What the class has then answers for the field, less what
+    /// the field has of its own.
+    fn field_class(&self, _model: &str, _name: &str) -> Option<&str> {
+        None
+    }
+
+    /// An attribute that a field with a class has of its own, `None` for one
+    /// that it leaves to the class.
+    fn field_own(&self, _ctx: &Ctx, _model: &str, _name: &str, _attr: &str) -> R<Option<Value>> {
+        Ok(None)
+    }
+
     /// `Model._fields[name].method(...)`.
     fn field_call(&self, _ctx: &Ctx, model: &str, name: &str, method: &str, _args: Args) -> R {
         Err(Exc::not_lowered(format!(
@@ -44,7 +57,8 @@ pub trait Host {
     /// A field of one record.
     fn field(&self, ctx: &Ctx, record: &Records, name: &str) -> R;
 
-    /// Write a field of one record.
+    /// `records.name = value`, of one record or more: all of them have the value
+    /// before anything looks at one.
     fn set_field(&self, _ctx: &Ctx, record: &Records, name: &str, _value: Value) -> R<()> {
         Err(Exc::not_lowered(format!("writing {}.{name}", record.model)))
     }

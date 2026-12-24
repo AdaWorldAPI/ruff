@@ -22,6 +22,7 @@ pub const NAMES: &[&str] = &[
     "with_company",
     "with_context",
     "with_env",
+    "with_user",
 ];
 
 /// What [`attr`] answers besides fields and methods.
@@ -391,6 +392,23 @@ pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -
                 },
             )
         }
+        "with_user" => {
+            let user = match p.required("user")? {
+                user if !user.truthy() => return Ok(Value::Records(Rc::clone(r))),
+                Value::Int(user) => user,
+                Value::Records(user) if user.ids.len() == 1 => user.ids[0],
+                _ => return Err(Exc::type_error("with_user() takes a user")),
+            };
+            with_env(
+                r,
+                Env {
+                    // The first user is always the superuser.
+                    su: user == 1,
+                    user: Some(user),
+                    ..(*r.env).clone()
+                },
+            )
+        }
         "with_company" => {
             let company = p.required("company")?;
             let company = match &company {
@@ -508,5 +526,73 @@ mod tests {
             assert!(!has(records("m", ids)).unwrap());
         }
         assert_eq!(&*has(records("n", vec![1])).unwrap_err().kind, "TypeError");
+    }
+
+    /// Fields `a` and `b`, and what is written to them.
+    #[derive(Default)]
+    struct Written(std::cell::RefCell<Vec<String>>);
+
+    impl Host for Written {
+        fn field_type(&self, _: &str, name: &str) -> Option<FieldType> {
+            ["a", "b"].contains(&name).then_some(FieldType::Scalar)
+        }
+
+        fn field(&self, _: &Ctx, _: &Records, name: &str) -> R {
+            Err(Exc::not_lowered(name))
+        }
+
+        fn set_field(&self, _: &Ctx, records: &Records, name: &str, _: Value) -> R<()> {
+            let what = format!("{name} of {:?}", records.ids);
+            self.0.borrow_mut().push(what);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn all_records_are_assigned_at_once() {
+        let host = Rc::new(Written::default());
+        let ctx = Ctx::new(Rc::clone(&host) as Rc<dyn Host>, &[], 12);
+        for ids in [vec![], vec![1, 2]] {
+            let records = Value::records("m", ids, Rc::new(Env::default()));
+            crate::ops::setattr(&ctx, &records, "a", Value::Int(1)).unwrap();
+        }
+        assert_eq!(*host.0.borrow(), ["a of [1, 2]"]);
+    }
+
+    #[test]
+    fn fields_are_asked_for_by_name() {
+        let ctx = Ctx::new(Rc::new(Written::default()), &[], 12);
+        let records = Value::records("m", vec![], Rc::new(Env::default()));
+        let fields = crate::ops::attr(&ctx, &records, "_fields").unwrap();
+        let get = |args| crate::ops::call_method(&ctx, &fields, "get", args).unwrap();
+        for name in ["a", "id"] {
+            assert!(
+                matches!(get(crate::Args::new().pos(Value::str(name))), Value::Field(f) if *f.1 == *name)
+            );
+        }
+        assert!(get(crate::Args::new().pos(Value::str("c"))).is_none());
+        let args = crate::Args::new().pos(Value::str("c")).pos(Value::Int(0));
+        assert!(get(args).py_eq(&Value::Int(0)));
+    }
+
+    #[test]
+    fn records_of_another_user() {
+        let ctx = Ctx::new(Rc::new(Named), &[], 12);
+        let env = Env {
+            su: true,
+            ..Env::default()
+        };
+        let records = Value::records("m", vec![3], Rc::new(env));
+        let of = |user| {
+            let args = crate::Args::new().pos(user);
+            match crate::ops::call_method(&ctx, &records, "with_user", args).unwrap() {
+                Value::Records(r) => (r.env.user, r.env.su),
+                other => panic!("{other:?}"),
+            }
+        };
+        let user = Value::records("res.users", vec![7], Rc::default());
+        assert_eq!(of(user), (Some(7), false));
+        assert_eq!(of(Value::Int(1)), (Some(1), true));
+        assert_eq!(of(Value::Bool(false)), (None, true));
     }
 }

@@ -28,6 +28,14 @@ pub enum Iter {
         len: usize,
     },
     Fixed(std::vec::IntoIter<Value>),
+    /// One of several that go over the same items, each at its own place.
+    Tee {
+        items: Rc<RefCell<Iter>>,
+        seen: Rc<RefCell<Vec<Value>>>,
+        at: usize,
+    },
+    /// So many items at most.
+    First(Rc<RefCell<Iter>>, usize),
     /// The same value so many times, or without an end.
     Repeat(Value, Option<i64>),
     /// With the next index, unless it leaves 64 bits.
@@ -151,6 +159,25 @@ impl Iter {
                 self.or_done(item)
             }
             Self::Fixed(items) => items.next(),
+            Self::Tee { items, seen, at } => {
+                let known = seen.borrow().get(*at).cloned();
+                let item = match known {
+                    Some(item) => Some(item),
+                    None => {
+                        let item = Self::Shared(Rc::clone(items)).next()?;
+                        seen.borrow_mut().extend(item.clone());
+                        item
+                    }
+                };
+                *at += usize::from(item.is_some());
+                item
+            }
+            Self::First(_, 0) => None,
+            Self::First(items, left) => {
+                *left -= 1;
+                let item = Self::Shared(Rc::clone(items)).next()?;
+                self.or_done(item)
+            }
             Self::Repeat(value, None) => Some(value.clone()),
             Self::Repeat(value, Some(left)) => (*left > 0).then(|| {
                 *left -= 1;

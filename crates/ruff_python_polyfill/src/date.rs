@@ -3,10 +3,12 @@
 //! A time of day is only kept, compared and shown: what would calculate with
 //! one raises `NotLoweredError`.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::rc::Rc;
 
 use crate::call::{Ctx, Params};
+use crate::methods::is_space;
 use crate::ops::{self, Op};
 use crate::value::{Exc, R, Value};
 
@@ -146,6 +148,15 @@ impl DateTime {
         }
         let microseconds = ((hour * 60 + minute) * 60 + second) * 1_000_000 + microsecond;
         Ok(Self { date, microseconds })
+    }
+
+    fn plus(&self, span: i128) -> R<Self> {
+        let at = i128::from(self.microseconds) + span;
+        let days = i64::try_from(at.div_euclid(DAY)).unwrap_or(i64::MAX / 2);
+        Ok(Self {
+            date: self.date.plus_days(days)?,
+            microseconds: i64::try_from(at.rem_euclid(DAY)).unwrap_or_default(),
+        })
     }
 
     /// `YYYY-MM-DD HH:MM:SS`, with a `T` between them or a fraction at the end.
@@ -315,42 +326,94 @@ impl RelativeDelta {
     }
 }
 
-pub(crate) fn span_repr(days: i64) -> String {
-    if days == 0 {
-        "datetime.timedelta(0)".into()
-    } else {
-        format!("datetime.timedelta(days={days})")
+const DAY: i128 = 86_400_000_000;
+
+/// The days, seconds and microseconds of a span; only the days may be negative.
+fn span_parts(span: i128) -> [i64; 3] {
+    let rest = span.rem_euclid(DAY);
+    // A span holds few enough of each.
+    let whole = |n: i128| i64::try_from(n).unwrap_or_default();
+    [
+        whole(span.div_euclid(DAY)),
+        whole(rest / 1_000_000),
+        whole(rest % 1_000_000),
+    ]
+}
+
+pub(crate) fn span_repr(span: i128) -> String {
+    let parts = ["days", "seconds", "microseconds"].into_iter();
+    let parts = parts.zip(span_parts(span)).filter(|(_, n)| *n != 0);
+    let parts: Vec<String> = parts.map(|(name, n)| format!("{name}={n}")).collect();
+    match &*parts {
+        [] => "datetime.timedelta(0)".into(),
+        parts => format!("datetime.timedelta({})", parts.join(", ")),
     }
 }
 
-pub(crate) fn span_str(days: i64) -> String {
-    match days {
-        0 => "0:00:00".into(),
-        1 | -1 => format!("{days} day, 0:00:00"),
-        _ => format!("{days} days, 0:00:00"),
+pub(crate) fn span_str(span: i128) -> String {
+    let [days, seconds, microseconds] = span_parts(span);
+    let mut out = match days {
+        0 => String::new(),
+        1 | -1 => format!("{days} day, "),
+        _ => format!("{days} days, "),
+    };
+    let (hours, minutes) = (seconds / 3600, seconds / 60 % 60);
+    let _ = write!(out, "{hours}:{minutes:02}:{:02}", seconds % 60);
+    if microseconds != 0 {
+        let _ = write!(out, ".{microseconds:06}");
     }
+    out
 }
 
 /// A `timedelta` holds at most 999999999 days.
-fn span(days: Option<i64>) -> R {
-    days.filter(|d| d.unsigned_abs() <= 999_999_999)
-        .map(Value::Days)
+fn span(span: Option<i128>) -> R {
+    span.filter(|s| (-999_999_999..=999_999_999).contains(&s.div_euclid(DAY)))
+        .map(Value::Span)
         .ok_or_else(|| Exc::new("OverflowError", "days out of range for a timedelta"))
+}
+
+/// `span.total_seconds()`.
+pub(crate) fn total_seconds(span: i128) -> R<f64> {
+    // Exact before the division, which then rounds once.
+    let exact = i64::try_from(span).ok().filter(|s| s.abs() < 1 << 53);
+    let exact = exact.ok_or_else(|| Exc::not_lowered("the seconds of centuries"))?;
+    Ok(ops::float(exact) / 1e6)
 }
 
 /// `a op b` where one of them is a date or a span. `None` when Python has no
 /// such operation.
 pub(crate) fn binary(op: Op, a: &Value, b: &Value) -> R<Option<Value>> {
     Ok(Some(match (op, a, b) {
-        (Op::Add, Value::Date(d), Value::Days(n)) | (Op::Add, Value::Days(n), Value::Date(d)) => {
-            Value::Date(d.plus_days(*n)?)
+        // Of a date only the whole days.
+        (Op::Add, Value::Date(d), Value::Span(n)) | (Op::Add, Value::Span(n), Value::Date(d)) => {
+            Value::Date(d.plus_days(span_parts(*n)[0])?)
         }
-        (Op::Sub, Value::Date(d), Value::Days(n)) => Value::Date(d.plus_days(-n)?),
-        (Op::Sub, Value::Date(x), Value::Date(y)) => span(Some(x.ordinal() - y.ordinal()))?,
-        (Op::Add, Value::Days(x), Value::Days(y)) => span(x.checked_add(*y))?,
-        (Op::Sub, Value::Days(x), Value::Days(y)) => span(x.checked_sub(*y))?,
-        (Op::Mul, Value::Days(x), Value::Int(y)) | (Op::Mul, Value::Int(y), Value::Days(x)) => {
-            span(x.checked_mul(*y))?
+        (Op::Sub, Value::Date(d), Value::Span(n)) => Value::Date(d.plus_days(-span_parts(*n)[0])?),
+        (Op::Sub, Value::Date(x), Value::Date(y)) => {
+            span(Some(i128::from(x.ordinal() - y.ordinal()) * DAY))?
+        }
+        (Op::Add, Value::DateTime(d), Value::Span(n))
+        | (Op::Add, Value::Span(n), Value::DateTime(d)) => Value::DateTime(Rc::new(d.plus(*n)?)),
+        (Op::Sub, Value::DateTime(d), Value::Span(n)) => Value::DateTime(Rc::new(d.plus(-n)?)),
+        (Op::Sub, Value::DateTime(x), Value::DateTime(y)) => {
+            let days = i128::from(x.date.ordinal() - y.date.ordinal());
+            span(Some(
+                days * DAY + i128::from(x.microseconds - y.microseconds),
+            ))?
+        }
+        (Op::Add, Value::DateTime(d), Value::Delta(r))
+        | (Op::Add, Value::Delta(r), Value::DateTime(d)) => {
+            let date = r.apply(d.date)?;
+            Value::DateTime(Rc::new(DateTime { date, ..**d }))
+        }
+        (Op::Sub, Value::DateTime(d), Value::Delta(r)) => {
+            let date = r.neg().apply(d.date)?;
+            Value::DateTime(Rc::new(DateTime { date, ..**d }))
+        }
+        (Op::Add, Value::Span(x), Value::Span(y)) => span(x.checked_add(*y))?,
+        (Op::Sub, Value::Span(x), Value::Span(y)) => span(x.checked_sub(*y))?,
+        (Op::Mul, Value::Span(x), Value::Int(y)) | (Op::Mul, Value::Int(y), Value::Span(x)) => {
+            span(x.checked_mul(i128::from(*y)))?
         }
         (Op::Add, Value::Date(d), Value::Delta(r)) | (Op::Add, Value::Delta(r), Value::Date(d)) => {
             Value::Date(r.apply(*d)?)
@@ -361,8 +424,8 @@ pub(crate) fn binary(op: Op, a: &Value, b: &Value) -> R<Option<Value>> {
         (Op::Sub, Value::Delta(x), Value::Delta(y)) => Value::Delta(Rc::new(y.neg().plus(**x)?)),
         // `'%s' % value` is the string's operation.
         (Op::Mod, Value::Str(_), _) => return Ok(None),
-        (_, Value::Delta(_) | Value::Days(_) | Value::DateTime(_), _)
-        | (_, _, Value::Delta(_) | Value::Days(_) | Value::DateTime(_)) => {
+        (_, Value::Delta(_) | Value::Span(_) | Value::DateTime(_), _)
+        | (_, _, Value::Delta(_) | Value::Span(_) | Value::DateTime(_)) => {
             return Err(Exc::not_lowered(format!(
                 "this operation on '{}' and '{}'",
                 a.type_name(),
@@ -375,7 +438,7 @@ pub(crate) fn binary(op: Op, a: &Value, b: &Value) -> R<Option<Value>> {
 
 pub(crate) fn neg(value: &Value) -> Option<Value> {
     match value {
-        Value::Days(n) => Some(Value::Days(-n)),
+        Value::Span(n) => Some(Value::Span(-n)),
         Value::Delta(r) => Some(Value::Delta(Rc::new(r.neg()))),
         _ => None,
     }
@@ -398,7 +461,9 @@ pub(crate) fn attr(value: &Value, name: &str) -> Option<Value> {
         (Value::Date(d), "year") => Value::Int(d.year),
         (Value::Date(d), "month") => Value::Int(d.month),
         (Value::Date(d), "day") => Value::Int(d.day),
-        (Value::Days(n), "days") => Value::Int(*n),
+        (Value::Span(n), "days") => Value::Int(span_parts(*n)[0]),
+        (Value::Span(n), "seconds") => Value::Int(span_parts(*n)[1]),
+        (Value::Span(n), "microseconds") => Value::Int(span_parts(*n)[2]),
         (Value::Delta(r), "years") => Value::Int(r.years),
         (Value::Delta(r), "months") => Value::Int(r.months),
         (Value::Delta(r), "days") => Value::Int(r.days),
@@ -505,10 +570,10 @@ fn read<'t>(format: &str, text: &'t str, found: &mut Vec<(char, i64)>) -> R<Opti
     let Some(c) = chars.next() else {
         return Ok(Some(text));
     };
-    if c.is_whitespace() {
+    if is_space(c) {
         // Any amount of it stands for any other.
-        let format = format.trim_start();
-        let mut rest = text.trim_start();
+        let format = format.trim_start_matches(is_space);
+        let mut rest = text.trim_start_matches(is_space);
         while rest.len() < text.len() {
             if let Some(left) = read(format, rest, found)? {
                 return Ok(Some(left));
@@ -545,6 +610,18 @@ fn strptime(text: &str, format: &str) -> R<DateTime> {
     if !text.is_ascii() || !format.is_ascii() {
         // `\d` takes the digits of every script.
         return Err(Exc::not_lowered(format!("strptime({text:?}, {format:?})")));
+    }
+    let directives = format
+        .split('%')
+        .skip(1)
+        .filter_map(|part| part.chars().next());
+    let mut seen = HashSet::new();
+    if !directives
+        .into_iter()
+        .all(|directive| seen.insert(directive))
+    {
+        // Python refuses it as a pattern with two groups of one name.
+        return Err(Exc::not_lowered(format!("strptime() with {format:?}")));
     }
     let mut found = Vec::new();
     let Some(left) = read(format, text, &mut found)? else {
@@ -742,6 +819,15 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
             }
             _ => return Err(Exc::type_error("strptime() takes a text and a format")),
         },
+        "datetime.datetime.fromisoformat" => match p.required("date_string")? {
+            Value::Str(s) if s.len() == 10 => {
+                Value::DateTime(Rc::new(DateTime::new(Date::parse(&s)?, [0; 4])?))
+            }
+            Value::Str(s) => Value::DateTime(Rc::new(DateTime::parse(&s)?)),
+            _ => {
+                return Err(Exc::type_error("fromisoformat: argument must be str"));
+            }
+        },
         "datetime.date.fromisoformat" => match p.required("date_string")? {
             Value::Str(s) => Value::Date(Date::parse(&s)?),
             _ => {
@@ -774,20 +860,22 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
             other => return Err(ops::no_attribute(&other, "strftime")),
         },
         "datetime.timedelta" => {
-            let days = p.optional("days")?.map_or(Ok(0), |v| int(&v))?;
-            for name in [
-                "seconds",
-                "microseconds",
-                "milliseconds",
-                "minutes",
-                "hours",
+            let mut all: i128 = 0;
+            for (name, unit) in [
+                ("days", DAY),
+                ("seconds", 1_000_000),
+                ("microseconds", 1),
+                ("milliseconds", 1_000),
+                ("minutes", 60_000_000),
+                ("hours", 3_600_000_000),
+                ("weeks", 7 * DAY),
             ] {
-                if p.optional(name)?.is_some_and(|v| v.truthy()) {
-                    return Err(Exc::not_lowered(format!("timedelta({name}=...)")));
+                if let Some(given) = p.optional(name)? {
+                    // Neither can leave 128 bits.
+                    all += i128::from(int(&given)?) * unit;
                 }
             }
-            let weeks = p.optional("weeks")?.map_or(Ok(0), |v| int(&v))?;
-            span(weeks.checked_mul(7).and_then(|w| w.checked_add(days)))?
+            span(Some(all))?
         }
         "dateutil.relativedelta.relativedelta" => relativedelta(p)?,
         "calendar.isleap" => Value::Bool(is_leap(int(&p.required("year")?)?)),

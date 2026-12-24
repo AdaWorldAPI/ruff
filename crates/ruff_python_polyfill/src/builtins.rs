@@ -20,19 +20,23 @@ pub const NAMES: &[&str] = &[
     "any",
     "binascii.crc32",
     "bool",
+    "bytes",
     "calendar.isleap",
     "calendar.monthrange",
     "calendar.weekday",
+    "callable",
     "collections.Counter",
     "collections.OrderedDict",
     "collections.defaultdict",
     "contextlib.ExitStack",
     "contextlib.nullcontext",
+    "copy.deepcopy",
     "datetime.date",
     "datetime.date.fromisoformat",
     "datetime.date.today",
     "datetime.datetime",
     "datetime.datetime.combine",
+    "datetime.datetime.fromisoformat",
     "datetime.datetime.now",
     "datetime.datetime.strptime",
     "datetime.time.max",
@@ -53,10 +57,13 @@ pub const NAMES: &[&str] = &[
     "int",
     "isinstance",
     "iter",
+    "itertools.islice",
     "itertools.repeat",
     "itertools.starmap",
+    "itertools.tee",
     "itertools.zip_longest",
     "json.dumps",
+    "json.loads",
     "len",
     "list",
     "logging.getLogger",
@@ -96,8 +103,22 @@ pub const NAMES: &[&str] = &[
     "odoo.frozendict",
     "odoo.tools.misc.StackMap",
     "odoo.translate",
+    "operator.add",
+    "operator.and_",
+    "operator.eq",
+    "operator.ge",
+    "operator.gt",
+    "operator.is_",
+    "operator.is_not",
+    "operator.le",
+    "operator.lt",
+    "operator.mul",
+    "operator.ne",
+    "operator.or_",
+    "operator.sub",
     "range",
     "re.compile",
+    "re.escape",
     "re.findall",
     "re.fullmatch",
     "re.match",
@@ -125,6 +146,7 @@ pub const CONSTANTS: &[&str] = &[
     "NotImplemented",
     "datetime.date.max",
     "datetime.date.min",
+    "datetime.timezone.utc",
     "logging.DEBUG",
     "odoo.Command.CLEAR",
     "odoo.Command.CREATE",
@@ -136,10 +158,14 @@ pub const CONSTANTS: &[&str] = &[
     "odoo.Domain.FALSE",
     "odoo.Domain.NEGATIVE_OPERATORS",
     "odoo.Domain.TRUE",
+    "pytz.utc",
     "re.DOTALL",
     "re.I",
     "re.IGNORECASE",
     "re.S",
+    "re.VERBOSE",
+    "re.X",
+    "xmlrpc.client.MAXINT",
 ];
 
 /// The value of one of [`CONSTANTS`].
@@ -163,7 +189,11 @@ pub fn constant(name: &str) -> R {
     match name {
         "None" => return Ok(Value::None),
         "re.I" | "re.IGNORECASE" => return Ok(Value::Int(crate::regex::IGNORECASE)),
+        "re.X" | "re.VERBOSE" => return Ok(Value::Int(crate::regex::VERBOSE)),
         "logging.DEBUG" => return Ok(Value::Int(10)),
+        "xmlrpc.client.MAXINT" => return Ok(Value::Int(2_147_483_647)),
+        // A zone is known by its name.
+        "datetime.timezone.utc" | "pytz.utc" => return Ok(Value::str("UTC")),
         "re.S" | "re.DOTALL" => return Ok(Value::Int(crate::regex::DOTALL)),
         _ => {}
     }
@@ -383,7 +413,7 @@ fn round(value: &Value, digits: &Value) -> R {
     }
 }
 
-fn is_instance(value: &Value, class: &Value) -> R<bool> {
+fn is_instance(ctx: &Ctx, value: &Value, class: &Value) -> R<bool> {
     match class {
         Value::Class(class) => match (class.name, value) {
             // Whatever can be asked for its items is one.
@@ -391,6 +421,10 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
                 crate::class::offers(value, "__iter__")
             }
             (_, Value::Instance(i)) => Ok(i.class.derives_from(class.name)),
+            (_, Value::Field(field)) => {
+                let of = crate::class::of_field(ctx, field)?;
+                Ok(of.is_some_and(|of| of.derives_from(class.name)))
+            }
             // Those that Python registers there.
             ("collections.abc.Set", value) => Ok(matches!(
                 value,
@@ -424,7 +458,7 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
         }
         Value::Tuple(classes) => {
             for class in classes.iter() {
-                if is_instance(value, class)? {
+                if is_instance(ctx, value, class)? {
                     return Ok(true);
                 }
             }
@@ -463,6 +497,67 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
             other.type_name()
         ))),
     }
+}
+
+/// A copy down to what cannot change. `made` are the lists and dictionaries
+/// copied already, by address: one that is there twice stays one.
+fn copied(value: &Value, made: &mut Vec<(usize, Value)>) -> R {
+    let address = match value {
+        Value::List(l) => Rc::as_ptr(l) as usize,
+        Value::Dict(d) => Rc::as_ptr(d) as usize,
+        Value::Tuple(t) => {
+            let items = t.iter().map(|item| copied(item, made));
+            return items.collect::<R<_>>().map(Value::tuple);
+        }
+        Value::None
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Str(_)
+        | Value::Bytes(_)
+        | Value::Date(_)
+        | Value::DateTime(_)
+        | Value::Span(_)
+        | Value::Func(_)
+        | Value::Class(_)
+        | Value::Builtin(_) => return Ok(value.clone()),
+        other => {
+            return Err(Exc::not_lowered(format!(
+                "a deep copy of a {}",
+                other.type_name()
+            )));
+        }
+    };
+    if let Some((_, known)) = made.iter().find(|(known, _)| *known == address) {
+        return Ok(known.clone());
+    }
+    Ok(match value {
+        Value::List(l) => {
+            let out = Value::list(Vec::new());
+            made.push((address, out.clone()));
+            for item in l.borrow().iter() {
+                let item = copied(item, made)?;
+                if let Value::List(out) = &out {
+                    out.borrow_mut().push(item);
+                }
+            }
+            out
+        }
+        Value::Dict(d) => {
+            let factory = d.borrow().factory.clone();
+            let out = Rc::new(RefCell::new(Dict {
+                factory,
+                ..Dict::default()
+            }));
+            made.push((address, Value::Dict(Rc::clone(&out))));
+            for (key, item) in &d.borrow().map {
+                let (key, item) = (copied(&key.0, made)?, copied(item, made)?);
+                out.borrow_mut().insert(key, item)?;
+            }
+            Value::Dict(out)
+        }
+        other => other.clone(),
+    })
 }
 
 fn dict_from(source: Option<Value>, kwargs: &Value) -> R<Dict> {
@@ -799,8 +894,38 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
         },
         "isinstance" => {
             let (value, class) = (p.required("obj")?, p.required("class")?);
-            Value::Bool(is_instance(&value, &class)?)
+            Value::Bool(is_instance(ctx, &value, &class)?)
         }
+        "callable" => Value::Bool(match p.required("obj")? {
+            Value::Func(_) | Value::Class(_) | Value::ErrorClass(_) => true,
+            Value::Builtin(name) => name != "NotImplemented" && !name.starts_with("datetime.time."),
+            of => crate::class::offers(&of, "__call__")?,
+        }),
+        "operator.add" | "operator.and_" | "operator.mul" | "operator.or_" | "operator.sub" => {
+            let op = match name {
+                "operator.add" => Op::Add,
+                "operator.and_" => Op::BitAnd,
+                "operator.mul" => Op::Mul,
+                "operator.or_" => Op::BitOr,
+                _ => Op::Sub,
+            };
+            ops::binary(op, &p.required("a")?, &p.required("b")?)?
+        }
+        "operator.eq" | "operator.ge" | "operator.gt" | "operator.is_" | "operator.is_not"
+        | "operator.le" | "operator.lt" | "operator.ne" => {
+            let (a, b) = (p.required("a")?, p.required("b")?);
+            Value::Bool(match name {
+                "operator.eq" => ops::eq(&a, &b)?,
+                "operator.ge" => ops::ge(&a, &b)?,
+                "operator.gt" => ops::gt(&a, &b)?,
+                "operator.is_" => ops::is(&a, &b),
+                "operator.is_not" => !ops::is(&a, &b),
+                "operator.le" => ops::le(&a, &b)?,
+                "operator.lt" => ops::lt(&a, &b)?,
+                _ => !ops::eq(&a, &b)?,
+            })
+        }
+        "copy.deepcopy" => copied(&p.required("x")?, &mut Vec::new())?,
         "hash" => Value::Int(crate::value::hash_number(&p.required("obj")?)?),
         "object.__new__" => crate::class::new(ctx, &p.required("cls")?)?,
         "object.__setattr__" => {
@@ -841,6 +966,42 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 out = call_value(ctx, &f, Args::new().pos(out).pos(item))?;
             }
             out
+        }
+        "itertools.islice" => {
+            let items = iter(&p.required("iterable")?)?.into_shared();
+            match (p.required("stop")?, p.optional("end")?) {
+                (Value::Int(n), None) => match usize::try_from(n) {
+                    Ok(n) => Iter::First(items, n).into_value(),
+                    Err(_) => {
+                        return Err(Exc::new(
+                            "ValueError",
+                            "Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize.",
+                        ));
+                    }
+                },
+                _ => return Err(Exc::not_lowered("islice() with more than an end")),
+            }
+        }
+        "itertools.tee" => {
+            let items = iter(&p.required("iterable")?)?.into_shared();
+            let n = match p.optional("n")? {
+                None => 2,
+                Some(Value::Int(n)) => {
+                    usize::try_from(n).map_err(|_| Exc::new("ValueError", "n must be >= 0"))?
+                }
+                Some(_) => return Err(Exc::type_error("tee() takes a number")),
+            };
+            // One that already is a part goes on as another part.
+            let part = match &*items.borrow() {
+                Iter::Tee { items, seen, at } => (Rc::clone(items), Rc::clone(seen), *at),
+                _ => (Rc::clone(&items), Rc::default(), 0),
+            };
+            let parts = (0..n).map(|_| {
+                let (items, seen) = (Rc::clone(&part.0), Rc::clone(&part.1));
+                let at = part.2;
+                Iter::Tee { items, seen, at }.into_value()
+            });
+            Value::tuple(parts.collect())
         }
         "itertools.starmap" => {
             let f = p.required("function")?;
@@ -1034,6 +1195,15 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let parts = parts.into_iter().map(Some).collect();
             Iter::ZipLongest { parts, fill }.into_value()
         }
+        "json.loads" => match p.required("s")? {
+            Value::Str(text) => crate::format::loads(&text)?,
+            other => {
+                return Err(Exc::type_error(format!(
+                    "the JSON object must be str, bytes or bytearray, not {}",
+                    other.type_name()
+                )));
+            }
+        },
         "json.dumps" => {
             let value = p.required("obj")?;
             let mut how = crate::format::Json::default();
@@ -1046,6 +1216,8 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             if p.keyword_only("indent").is_some_and(|v| !v.is_none()) {
                 return Err(Exc::not_lowered("json.dumps(indent=...)"));
             }
+            let default = p.keyword_only("default").filter(|v| !v.is_none());
+            how.default = default.as_ref().map(|default| (ctx, default));
             let separators = p.keyword_only("separators").filter(|v| !v.is_none());
             let separators = separators.map(|v| ops::unpack(&v, 2)).transpose()?;
             let separators: Vec<Value> = separators.into_iter().flatten().collect();

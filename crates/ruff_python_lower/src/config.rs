@@ -131,6 +131,10 @@ pub struct Boundary {
     /// written by hand although it could be compiled must not go unnoticed.
     #[serde(default)]
     pub instead: BTreeMap<String, String>,
+    /// By class that is no model, the members that the host answers for its
+    /// objects and for those of what derives from it, each with the reason.
+    #[serde(default)]
+    pub members: BTreeMap<String, BTreeMap<String, String>>,
     /// Source files that are searched for what the slice does not define, by
     /// the layer they belong to (the ORM, SQL, storage). A name found in none
     /// means that a layer is missing here.
@@ -195,6 +199,11 @@ impl Boundary {
             return function;
         }
         function.rsplit('.').next().unwrap_or(function)
+    }
+
+    /// Whether the host answers `member` of a class that is no model.
+    pub fn answers_member(&self, member: &str) -> bool {
+        self.members.values().any(|own| own.contains_key(member))
     }
 
     /// Whether the host answers `method` of any model.

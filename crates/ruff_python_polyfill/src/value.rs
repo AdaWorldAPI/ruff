@@ -25,6 +25,9 @@ pub struct Exc {
     pub trace: Vec<&'static str>,
 }
 
+/// The kind of [`Exc::not_lowered`].
+pub(crate) const NOT_LOWERED: &str = "NotLoweredError";
+
 impl Exc {
     pub fn new(kind: &str, message: impl Into<String>) -> Self {
         Self {
@@ -40,7 +43,7 @@ impl Exc {
 
     /// Reaching something the compiler or this runtime does not implement.
     pub fn not_lowered(what: impl Into<String>) -> Self {
-        Self::new("NotLoweredError", what)
+        Self::new(NOT_LOWERED, what)
     }
 
     #[must_use]
@@ -78,8 +81,8 @@ pub enum Value {
     Date(Date),
     /// A `datetime` without a time zone.
     DateTime(Rc<DateTime>),
-    /// A `timedelta` of whole days.
-    Days(i64),
+    /// A `timedelta`, in microseconds.
+    Span(i128),
     /// A `relativedelta`.
     Delta(Rc<RelativeDelta>),
     Sql(Rc<Sql>),
@@ -138,6 +141,8 @@ pub struct Env {
     pub context: Rc<Dict>,
     /// The active company, when `with_company` set one.
     pub company: Option<i64>,
+    /// The user, when `with_user` set one.
+    pub user: Option<i64>,
 }
 
 /// A recordset: ids of a model in an environment.
@@ -246,7 +251,7 @@ fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
         Value::Date(d) => d.hash(state),
         Value::DateTime(d) => d.hash(state),
         Value::Bytes(b) => b.hash(state),
-        Value::Days(n) => n.hash(state),
+        Value::Span(n) => n.hash(state),
         Value::Tuple(items) => items.iter().for_each(|v| number(v).hash(state)),
         Value::Records(r) => {
             r.model.hash(state);
@@ -346,7 +351,7 @@ impl Value {
             Self::DateTime(_) => "datetime.datetime",
             Self::Bytes(_) => "bytes",
             Self::Digest(_) => "_hashlib.HASH",
-            Self::Days(_) => "datetime.timedelta",
+            Self::Span(_) => "datetime.timedelta",
             Self::Delta(_) => "relativedelta",
             Self::Sql(_) => "SQL",
             Self::Domain(_) => "Domain",
@@ -389,7 +394,7 @@ impl Value {
             Self::Int(i) => *i != 0,
             Self::Float(f) => *f != 0.0,
             Self::Str(s) => !s.is_empty(),
-            Self::Days(n) => *n != 0,
+            Self::Span(n) => *n != 0,
             Self::Delta(r) => r.truthy(),
             Self::Sql(s) => !s.code.is_empty(),
             Self::Domain(d) => !d.is_true(),
@@ -458,7 +463,7 @@ impl Value {
             (Self::Match(a), Self::Match(b)) => Rc::ptr_eq(a, b),
             (Self::StackMap(a), Self::StackMap(b)) => Rc::ptr_eq(a, b),
             (Self::Logger, Self::Logger) => true,
-            (Self::Days(a), Self::Days(b)) => a == b,
+            (Self::Span(a), Self::Span(b)) => a == b,
             (Self::Delta(a), Self::Delta(b)) => a == b,
             (Self::Sql(a), Self::Sql(b)) => {
                 Rc::ptr_eq(a, b) || a.code == b.code && eq_all(&a.params, &b.params)

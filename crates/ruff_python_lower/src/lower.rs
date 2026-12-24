@@ -2757,7 +2757,8 @@ impl<'l, 'a> Body<'l, 'a> {
         if let Expr::Attribute(a) = &*c.func {
             let name = &*self.stored(a.attr.as_str());
             let receiver = self.expr(&a.value)?;
-            let answers = self.l.config.boundary.answers(name);
+            let boundary = &self.l.config.boundary;
+            let answers = boundary.answers(name) || boundary.answers_member(name);
             // A record has none of the methods that a list or a pattern has.
             let known = match self.receiver_model(&a.value) {
                 Some(_) => polyfill::recordset::NAMES.contains(&name),

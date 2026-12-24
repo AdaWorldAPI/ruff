@@ -40,7 +40,7 @@ pub fn str(value: &Value) -> String {
         Value::Str(s) => s.to_string(),
         Value::Date(d) => d.to_string(),
         Value::DateTime(d) => d.to_string(),
-        Value::Days(n) => crate::date::span_str(*n),
+        Value::Span(n) => crate::date::span_str(*n),
         Value::Instance(_) => crate::class::text(value, "__str__"),
         Value::Error(e) => e.message.clone(),
         value => repr(value),
@@ -127,7 +127,7 @@ pub fn repr(value: &Value) -> String {
         Value::Date(d) => d.repr(),
         Value::DateTime(d) => d.repr(),
         Value::Bytes(b) => bytes_repr(b),
-        Value::Days(n) => crate::date::span_repr(*n),
+        Value::Span(n) => crate::date::span_repr(*n),
         Value::Delta(r) => r.repr(),
         Value::Sql(s) => s.repr(),
         Value::Domain(d) => repr(&Value::list(d.items())),
@@ -202,6 +202,8 @@ pub(crate) struct Json<'a> {
     pub ascii: bool,
     pub between_items: &'a str,
     pub after_key: &'a str,
+    /// What makes something else of a value that JSON does not have.
+    pub default: Option<(&'a crate::Ctx, &'a Value)>,
 }
 
 impl Default for Json<'_> {
@@ -211,6 +213,7 @@ impl Default for Json<'_> {
             ascii: true,
             between_items: ", ",
             after_key: ": ",
+            default: None,
         }
     }
 }
@@ -299,6 +302,10 @@ fn json_text(value: &Value, outer: &mut Vec<usize>, how: &Json) -> R<String> {
                 items.into_iter().map(item).collect()
             })?;
             format!("{{{}}}", items.join(how.between_items))
+        }
+        other if let Some((ctx, default)) = how.default => {
+            let made = crate::call::call(ctx, default, Args::new().pos(other.clone()))?;
+            json_within(&made, outer, how)?
         }
         other => {
             return Err(Exc::type_error(format!(
@@ -627,4 +634,76 @@ pub fn percent(template: &str, args: &Value) -> R {
         ));
     }
     Ok(Value::str(out))
+}
+/// A value as it is read from JSON, a dictionary in the order of the text.
+struct Read(Value);
+
+impl<'de> serde::Deserialize<'de> for Read {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        from.deserialize_any(Reader).map(Read)
+    }
+}
+
+struct Reader;
+
+impl<'de> serde::de::Visitor<'de> for Reader {
+    type Value = Value;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("JSON")
+    }
+
+    fn visit_unit<E>(self) -> Result<Value, E> {
+        Ok(Value::None)
+    }
+
+    fn visit_bool<E>(self, v: bool) -> Result<Value, E> {
+        Ok(Value::Bool(v))
+    }
+
+    fn visit_i64<E>(self, v: i64) -> Result<Value, E> {
+        Ok(Value::Int(v))
+    }
+
+    fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Value, E> {
+        let v = i64::try_from(v).map_err(|_| E::custom("an integer beyond 64 bits"))?;
+        Ok(Value::Int(v))
+    }
+
+    fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Value, E> {
+        // `-0` comes as one too, which Python reads as an integer.
+        if v == 0.0 && v.is_sign_negative() {
+            return Err(E::custom("a negative zero"));
+        }
+        Ok(Value::Float(v))
+    }
+
+    fn visit_str<E>(self, v: &str) -> Result<Value, E> {
+        Ok(Value::str(v))
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut all: A) -> Result<Value, A::Error> {
+        let mut out = Vec::new();
+        while let Some(Read(item)) = all.next_element()? {
+            out.push(item);
+        }
+        Ok(Value::list(out))
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut all: A) -> Result<Value, A::Error> {
+        let mut out = crate::value::Dict::default();
+        while let Some((key, Read(value))) = all.next_entry::<String, Read>()? {
+            let known = out.insert(Value::str(key), value);
+            known.map_err(|_| serde::de::Error::custom("a key"))?;
+        }
+        Ok(Value::dict(out))
+    }
+}
+
+/// `json.loads(text)`. What is no JSON, `NaN` among it, is not followed.
+pub(crate) fn loads(text: &str) -> R {
+    match serde_json::from_str(text) {
+        Ok(Read(value)) => Ok(value),
+        Err(e) => Err(Exc::not_lowered(format!("json.loads(): {e}"))),
+    }
 }

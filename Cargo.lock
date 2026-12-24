@@ -3680,6 +3680,8 @@ dependencies = [
  "fancy-regex",
  "indexmap",
  "rustc-hash",
+ "serde",
+ "serde_json",
  "sha2",
  "unicode-ident",
 ]

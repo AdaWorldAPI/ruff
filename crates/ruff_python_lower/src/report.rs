@@ -172,6 +172,15 @@ fn facts(config: &Config, compiled: &Compiled, callers: &Crossings<'_>) -> Vec<T
             facts.push(Triple::new(&any, Predicate::AnsweredBy, layer, known));
         }
     }
+    for (name, _, _) in &compiled.slice.cut {
+        let (class, member) = name.rsplit_once('.').unwrap_or(("", name));
+        facts.push(Triple::new(
+            method(class, member),
+            Predicate::AnsweredBy,
+            "layer:instead",
+            known,
+        ));
+    }
     for (name, _, _) in by_hand(config, compiled) {
         let name = format!("{ns}:{name}");
         facts.push(Triple::new(
@@ -191,7 +200,9 @@ fn facts(config: &Config, compiled: &Compiled, callers: &Crossings<'_>) -> Vec<T
 fn boundary(config: &Config, compiled: &Compiled, callers: &Crossings<'_>) -> String {
     let declares = |name: &str| {
         let mut functions = config.boundary.functions.iter();
-        config.boundary.answers(name) || functions.any(|f| f.rsplit('.').next() == Some(name))
+        config.boundary.answers(name)
+            || config.boundary.answers_member(name)
+            || functions.any(|f| f.rsplit('.').next() == Some(name))
     };
     let mut out = String::from("#version 1\n#schema name\tkind\tcallers\tdefined\treason\n");
     for (name, asked) in callers {
@@ -214,6 +225,10 @@ fn boundary(config: &Config, compiled: &Compiled, callers: &Crossings<'_>) -> St
         };
         let asked = asked.len();
         let _ = writeln!(out, "{name}\t{kind}\t{asked}\t{places}\t{reason}");
+    }
+    for (name, places, reason) in &compiled.slice.cut {
+        let places = places.join(",");
+        let _ = writeln!(out, "{name}\tINSTEAD\t-\t{places}\t{reason}");
     }
     for (name, primitive, places) in by_hand(config, compiled) {
         let places = places.join(",");

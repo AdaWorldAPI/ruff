@@ -5,6 +5,7 @@ writes what they return, or the exception they raise.
 """
 import binascii
 import calendar
+import copy
 import enum
 import functools
 import hashlib
@@ -12,6 +13,7 @@ import itertools
 import json
 import logging
 import math
+import operator
 import re
 import types
 from collections import Counter, defaultdict
@@ -1245,6 +1247,10 @@ def case_moments_as_text():
     return out + [datetime.combine(date(2024, 2, 29), time.max), datetime(2024, 1, 31).replace(month=3, second=9, tzinfo=None), datetime(2024, 1, 31).tzinfo]
 
 
+def case_separators_are_spaces():
+    return ['\x1c a\x1f'.strip(), '\x1da'.lstrip(), 'a\x1e'.rstrip(), 'a\x1cb'.split()]
+
+
 def case_moments_read():
     out = []
     for text, how in [
@@ -1252,7 +1258,7 @@ def case_moments_read():
         ('20240111', '%Y%m%d'), ('2024111', '%Y%m%d'), ('2024101', '%Y%m%d'), ('2024-02-29  \t 1:5:7', '%Y-%m-%d %H:%M:%S'), ('2024-01- 5', '%Y-%m-%d'),
         ('2024-02-29t01', '%Y-%m-%dT%H'), ('12:30', '%H:%M'), ('2024-02-29 23:05:07 ', '%Y-%m-%d %H:%M:%S'), ('2024-02-30', '%Y-%m-%d'),
         ('2024-13-01', '%Y-%m-%d'), ('2024-02-29 23:05:07.5', '%Y-%m-%d %H:%M:%S'), ('x', '%Y'), ('', '%Y'), ('2024-01-01 00:00:61', '%Y-%m-%d %H:%M:%S'),
-        ("it's", '%Y'), ('2024', '%Y '), ('2024 ', '%Y '), ('2024-01-32', '%Y-%m-%d'), ('24-01-01', '%Y-%m-%d'),
+        ("it's", '%Y'), ('2024', '%Y '), ('2024 ', '%Y '), ('2024-01-32', '%Y-%m-%d'), ('24-01-01', '%Y-%m-%d'), ('2024\x1c01', '%Y %m'), ('2024\x1f 01', '%Y\x1d%m'),
     ]:
         try:
             out.append(datetime.strptime(text, how))
@@ -1999,3 +2005,134 @@ def case_not_lowered_is_an_import_that_may_not_happen():
     if LIMITS['low'] > 1:
         from calendar import isleap as leap
     return leap(2024)
+
+
+ORDER = re.compile(r'''
+    ^
+    (\s*                              # a part, ( or [ in a comment
+        (?P<field>[a-z0-9_]+)
+        (\s+(?P<direction>desc|asc))?
+        (\s+(?P<nulls>nulls\ first|nulls\ last))?
+        \s*
+        (,|$)
+    )+
+    (?<!,)
+    $
+''', re.IGNORECASE | re.VERBOSE)
+
+
+def case_verbose_patterns():
+    spaced = re.compile('[ #]x \\#  # the end\n y', re.X)
+    return [
+        [m and [m['field'], m['direction'], m['nulls']] for m in map(ORDER.match, ('a, B desc', 'a desc nulls last', 'a,', 'a b', 'a nulls  last', ''))],
+        [bool(spaced.fullmatch(s)) for s in (' x#y', '#x#y', 'x#y', ' x #y')],
+    ]
+
+
+def case_functions_of_operators():
+    pairs = [(1, 1), (1, 2), (2, 1)]
+    return [
+        [list(itertools.starmap(f, pairs)) for f in (operator.lt, operator.le, operator.gt, operator.ge, operator.eq, operator.ne, operator.add, operator.sub, operator.mul)],
+        sorted(functools.reduce(operator.and_, [{1, 2, 3}, {2, 3}, {3, 4}])), operator.or_(1, 4), operator.is_(None, None), operator.is_not(None, None),
+        list(map(operator.is_, [None, 1], [None, None])),
+    ]
+
+
+class Answering:
+    def __call__(self):
+        return 1
+
+
+def case_what_can_be_called():
+    return [callable(x) for x in (len, str, Answering, Answering(), Countdown(1), ValueError, lambda: 1, case_verbose_patterns, 1, 'a', None, [], date.today)]
+
+
+def case_bytes():
+    return [isinstance(x, bytes) for x in ('a', 'a'.encode(), None)]
+
+
+def case_several_from_one_iterator():
+    asked = []
+
+    def ask(n):
+        asked.append(n)
+        return n
+
+    items = map(ask, range(5))
+    first, second = itertools.tee(items)
+    seen = [next(first), next(first), next(second), list(asked)]
+    first, third = itertools.tee(first)
+    return [seen, list(third), list(asked), next(first), list(second), list(first), len(itertools.tee([1], 3))]
+
+
+def case_the_first_items():
+    items = iter(range(6))
+    some = itertools.islice(items, 2)
+    return [list(some), next(items), list(some), list(itertools.islice(items, 0)), list(itertools.islice(items, 9)), list(items)]
+
+
+def case_escaped_patterns():
+    text = 'a.b c\nd#e-f&g~h[i]j{k}\\l%_"\'/<>=!,;:@`é\t'
+    return [re.escape(text), bool(re.compile(re.escape(text), re.S).fullmatch(text)), bool(re.compile(re.escape('a.b')).match('axb'))]
+
+
+def case_json_that_is_read():
+    text = '{"b": [1, 2.5, -3, 1e2, true, false, null], "a": {"é\\u00e9\\n": "x"}, "b2": [], "z": {}, "big": 9223372036854775807, "f": [0.1, 1.2999999999999998, 5e-324, 2.2250738585072011e-308, 123456789012345680.5, 8.41e21, 0.0, 0]}'
+    return [json.loads(text), json.loads(' "x" '), json.loads('7'), type(json.loads('1.0')) is float, list(json.loads('{"b": 1, "a": 2, "b": 3}').items())]
+
+
+def case_not_lowered_is_an_integer_that_json_has_beyond_64_bits():
+    return json.loads('9223372036854775808')
+
+
+def case_json_with_a_default():
+    def shown(value):
+        return [str(value)] if isinstance(value, date) else sorted(value)
+
+    return [json.dumps({'a': date(2024, 1, 2), 'b': [{3, 1}]}, default=shown), json.loads(json.dumps(['é', None], ensure_ascii=False, default=None))]
+
+
+def case_deep_copies():
+    inner = [1, {'a': (2, [3])}]
+    given = {'x': inner, 'y': inner, 'z': defaultdict(list)}
+    other = copy.deepcopy(given)
+    other['x'].append(4)
+    other['x'][1]['a'][1].append(5)
+    other['z'][1].append(6)
+    return [given['x'], dict(given['z']), other['x'], dict(other['z']), other['x'] is other['y'], other['x'] is inner]
+
+
+def case_names_of_functions():
+    some = [case_deep_copies, len]
+    return [[f.__name__ for f in some], (lambda: 1).__name__, Answering().__call__.__name__, 'abc'.upper.__name__]
+
+
+def case_datetime_from_iso():
+    return [str(datetime.fromisoformat(s)) for s in ('2024-02-29 01:02:03', '2024-02-29T01:02:03.5', '2024-02-29')]
+
+
+def case_spans_of_time():
+    second, day = timedelta(seconds=1), timedelta(days=1)
+    at = datetime(2024, 2, 29, 23, 59, 59, 5)
+    spans = [timedelta(hours=-25), timedelta(days=1, minutes=90, microseconds=7), timedelta(weeks=1, milliseconds=1500), day - second, second * 100000, -second, timedelta(0), timedelta(days=-2)]
+    return [
+        [[str(s), repr(s), s.days, s.seconds, s.microseconds, s.total_seconds(), bool(s)] for s in spans],
+        [at + second, at - day - second, second + at, at - datetime(2023, 1, 1), at + relativedelta(years=1), at - relativedelta(months=1, day=31)],
+        [date(2024, 3, 1) + timedelta(hours=25), date(2024, 3, 1) - timedelta(hours=25), date(2024, 3, 1) - second],
+        second < day, second == timedelta(microseconds=1000000), {second: 1}[timedelta(milliseconds=1000)],
+    ]
+
+
+def case_a_time_after_the_last():
+    try:
+        return datetime(9999, 12, 31, 23, 59, 59) + timedelta(seconds=1)
+    except OverflowError as e:
+        return str(e)
+
+
+def case_not_lowered_is_a_zero_of_json_with_a_sign():
+    return json.loads('[-0]')
+
+
+def case_not_lowered_is_a_digit_after_the_number_of_a_group():
+    return bool(re.compile('(a)\\1 # twice\n1', re.X).match('aa1'))
