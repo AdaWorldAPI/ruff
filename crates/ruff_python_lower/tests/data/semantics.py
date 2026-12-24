@@ -5,7 +5,9 @@ writes what they return, or the exception they raise.
 """
 import calendar
 import json
+import logging
 import math
+import re
 from collections import Counter, defaultdict
 from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import date, datetime, timedelta
@@ -15,6 +17,8 @@ from dateutil.relativedelta import relativedelta
 
 LIMITS = {'low': 0.1, 'high': 9.5}
 LOG: list = []
+WORD = re.compile(r'\w+')
+_logger = logging.getLogger(__name__)
 UNSET = object()
 TWICE = 1
 if LIMITS:
@@ -796,7 +800,7 @@ def guarded(log, kind):
 
 
 @contextmanager
-def chosen(log, inner):
+def branching(log, inner):
     """A yield in each branch, one of them inside another manager."""
     if inner == 'none':
         log.append('no yield')
@@ -887,17 +891,17 @@ def case_with_branches():
     out = []
     for inner in (True, False):
         log = []
-        with chosen(log, inner) as value:
+        with branching(log, inner) as value:
             log.append(value)
         out.append(log)
     log = []
     try:
-        with chosen(log, 'none'):
+        with branching(log, 'none'):
             log.append('never')
     except RuntimeError:
         log.append('did not yield')
     try:
-        with chosen(log, True):
+        with branching(log, True):
             raise ValueError
     except ValueError:
         log.append('through both')
@@ -1054,3 +1058,183 @@ def case_with_enters_some_managers_again():
             log.append((value, own is stack))
             own.enter_context(noted(log, i))
     return log
+
+
+NUMBERS = (
+    r'^(?P<prefix1>.*?)(?P<year>((?<=\D)|(?<=^))((19|20|21)?\d{2}))(?P<prefix2>\D+?)(?P<seq>\d*)(?P<suffix>\D*?)$',
+    r'^(?P<prefix1>.*?)(?P<seq>\d{0,9})(?P<suffix>\D*?)$',
+    r'^(?P<prefix1>.*?)(?P<year>((?<=\D)|(?<=^))((19|20|21)\d{2}|(\d{2}(?=\D))))(?P<prefix2>\D*?)(?P<month>(0[1-9]|1[0-2]))(?P<prefix3>\D+?)(?P<seq>\d*)$',
+)
+
+
+def case_re_match():
+    out = []
+    for text in ('INV/2024/00001', 'BNK1/24/03/7-x', '2024', 'x\n', '', 'RINV/2024/12/0042\n', 'Ä/19/٣'):
+        for pattern in NUMBERS:
+            match = re.match(pattern, text)
+            out.append(match and [match.groupdict(), match.start(), match.end('seq'), match.groups('-'), match[0], match.group(1, 'seq')])
+    match = re.match(r'(a)|(b)', 'b')
+    return out + [match.start(1), match.end(1), match.groupdict(), match.group(), bool(match)]
+
+
+def case_re_anchors_and_classes():
+    return [
+        bool(re.match('b', 'ab')), bool(re.search('b', 'ab')), bool(re.fullmatch('a|ab', 'ab')), bool(re.match('a|ab$', 'ab\n')),
+        bool(re.fullmatch('ab', 'ab\n')), bool(re.search(r'ab\Z', 'ab\n')), re.findall(r'[]a[&&-]', 'a]b[&-'), re.findall(r'[^]\w]', 'a]b é!'),
+        re.findall(r'\w+|\s', 'né ٣_x\x1c-²'), re.findall(r'\W|\S', 'a b'), re.findall(r'[\s\d]', 'a 1\x1f'),
+    ]
+
+
+def case_re_findall_and_sub():
+    return [
+        re.findall(r'\b(prefix\d|seq|year)\b', NUMBERS[0]), re.findall(r'(\d)(\D)?', '1a2'), re.findall('x*', 'axxb'),
+        re.sub(r'\?P<\w+>', '?:', NUMBERS[1]), re.sub('x*', '-', 'abxd'), re.sub('a', 'b', 'aaa', count=2), re.sub(r'\D', '', 'a1b2'),
+        re.sub('[ab]', lambda m: m.group().upper() + str(m.start()), 'xaéb'), WORD.findall('a b'), WORD.sub('x', 'a b'), WORD.match(' a'),
+        re.match(WORD, 'ab c').end(),
+    ]
+
+
+def case_re_no_such_group():
+    return re.match('a', 'a').group('b')
+
+
+def case_str_format():
+    values = {'seq': 7, 'seq_length': 5, 'name': 'x'}
+    return [
+        '{name}/{seq:0{seq_length}d}'.format(**values), '{} {}'.format(1, 'a'), '{1}{0}{1!r}'.format('a', 'b'), '{{{}}}'.format(2),
+        '{:{}}|{:.2f}'.format('a', 4, 1.005), '{!s:5}|'.format('ab'), '{:}'.format(None), 'none'.format(1), '{0:{1}}'.format(3, ''),
+    ]
+
+
+def case_str_format_missing():
+    return '{name}'.format(other=1)
+
+
+def case_str_format_too_few():
+    return '{} {}'.format(1)
+
+
+def case_str_format_unbalanced():
+    return '{} }'.format(1)
+
+
+def case_str_format_mixed():
+    return '{} {0}'.format(1)
+
+
+def case_str_padding():
+    return [
+        '7'.zfill(3), '-7'.zfill(4), '+'.zfill(2), 'abc'.zfill(2), 'a'.ljust(3) + '|', 'é'.rjust(3, '0'), 'ab'.ljust(-1, '.'),
+        '12'.isdigit(), ''.isdigit(), '1a'.isdigit(), '-1'.isdigit(),
+    ]
+
+
+def case_set_intersection():
+    some = {1, 2, 3}
+    return [
+        sorted(some.intersection([2, 3, 4], (3,))), sorted(some.difference([1], {2})), sorted(some.intersection()), frozenset([1]).difference([1]),
+        some == {1, 2, 3},
+    ]
+
+
+def case_logging_returns_nothing():
+    return [_logger.info('a %s', 1), _logger.warning('b', exc_info=False), __name__]
+
+
+def flattened(items):
+    for item in items:
+        if item == 'stop':
+            return
+        yield from item
+        yield len(item)
+
+
+def case_yield_from():
+    return list(flattened(['ab', (1, 2), {'k': 0}, 'stop', 'c']))
+
+
+@contextmanager
+def failing_again():
+    yield
+    yield 1 / 0
+
+
+def case_with_evaluates_the_second_yield():
+    with failing_again():
+        pass
+
+
+def case_a_raise_in_finally_raises_what_is_pending():
+    out = []
+    for inner in (True, False):
+        try:
+            try:
+                raise ValueError
+            except ValueError:
+                try:
+                    if inner:
+                        raise TypeError
+                finally:
+                    raise
+        except TypeError:
+            out.append('type error')
+        except ValueError:
+            out.append('value error')
+    try:
+        try:
+            out.append('nothing to raise')
+        finally:
+            raise
+    except RuntimeError:
+        out.append('runtime error')
+    return out
+
+
+def case_a_raise_in_finally_may_come_twice():
+    out = []
+    for wanted in (0, 1, 5):
+        try:
+            try:
+                raise KeyError
+            finally:
+                for i in range(3):
+                    if i == wanted:
+                        raise
+                if wanted > 3:
+                    raise
+                out.append('not reached')
+        except KeyError:
+            out.append(wanted)
+    try:
+        raise ValueError
+    except ValueError:
+        for i in range(2):
+            try:
+                raise
+            except ValueError:
+                out.append(i)
+    return out
+
+
+def case_managers_are_equal_to_themselves():
+    null, stack = nullcontext(), ExitStack()
+    return [
+        null == null, null == nullcontext(), [stack, null].count(stack), isinstance(stack, ExitStack), isinstance(null, nullcontext),
+        isinstance(noted([], 'a'), nullcontext), isinstance(null, ExitStack), WORD == re.compile(r'\w+'), WORD == null,
+    ]
+
+
+@contextmanager
+def replacing():
+    try:
+        yield
+    finally:
+        raise ValueError
+
+
+def case_not_lowered_is_not_replaced_by_an_exit():
+    try:
+        with replacing():
+            return date(2024, 1, 1) + relativedelta(hours=1)
+    except ValueError:
+        return 'replaced'

@@ -11,6 +11,7 @@ license = "MIT"
 doctest = false
 
 [dependencies]
+fancy-regex = "0.14.0"
 indexmap = { workspace = true }
 
 [lints]

@@ -499,6 +499,9 @@ pub fn is(a: &Value, b: &Value) -> bool {
         (Value::Object(x), Value::Object(y)) => Rc::ptr_eq(x, y),
         (Value::Manager(x), Value::Manager(y)) => Rc::ptr_eq(x, y),
         (Value::ExitStack(x), Value::ExitStack(y)) => Rc::ptr_eq(x, y),
+        (Value::Match(x), Value::Match(y)) => Rc::ptr_eq(x, y),
+        (Value::Logger, Value::Logger) => true,
+        (Value::StackMap(x), Value::StackMap(y)) => Rc::ptr_eq(x, y),
         (Value::Func(x), Value::Func(y)) => Rc::ptr_eq(&x.f, &y.f),
         (Value::Sql(x), Value::Sql(y)) => Rc::ptr_eq(x, y),
         (Value::Env(_), Value::Env(_)) => a.py_eq(b),
@@ -578,6 +581,15 @@ pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
                 }
                 (None, None) => Err(key_error(key)),
             }
+        }
+        Value::Match(found) => found.group(key),
+        Value::StackMap(maps) => {
+            for map in maps.borrow().iter().rev() {
+                if contains(ctx, map, key)? {
+                    return getitem(ctx, map, key);
+                }
+            }
+            Err(key_error(key))
         }
         Value::FrozenDict(d) => d
             .map
@@ -774,6 +786,27 @@ pub fn call_method(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> 
     }
 }
 
+/// The value of a property, or of an attribute of the class, that a call by its
+/// name reads first. `None` for a method.
+pub fn property(ctx: &Ctx, value: &Value, name: &'static str) -> R<Option<Value>> {
+    match value {
+        Value::Records(r) if ctx.method(&r.model, name).is_none() => ctx
+            .getter(&r.model, name)
+            .map(|_| attr(ctx, value, name))
+            .transpose(),
+        _ => Ok(None),
+    }
+}
+
+/// The value of an attribute of a class. Read from a record, a function would
+/// be bound to it.
+pub fn class_value(value: Value) -> R {
+    match value {
+        Value::Func(_) => Err(Exc::not_lowered("a class attribute that is a function")),
+        value => Ok(value),
+    }
+}
+
 /// `super().name(...)` in a method of a record, where the host has the next
 /// definition.
 pub fn call_super(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
@@ -843,6 +876,38 @@ mod tests {
             &Value::FrozenSet(Rc::new(set(a)?)),
             &Value::FrozenSet(Rc::new(set(b)?)),
         )
+    }
+
+    /// A call by name reads a property first, and neither a method nor what
+    /// only another model has.
+    #[test]
+    fn a_property_is_read_and_a_method_is_not() {
+        const fn method(model: &'static str, name: &'static str) -> crate::Method {
+            crate::Method {
+                model,
+                name,
+                f: |_, _| Ok(Value::Int(7)),
+            }
+        }
+        const METHODS: &[crate::Method] = &[
+            method("m", "both"),
+            method("m", "both@get"),
+            method("m", "value@get"),
+        ];
+        let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), METHODS, 12);
+        let of = |model: &str| Value::records(model, vec![1], Rc::new(crate::Env::default()));
+        let read = |model: &str, name| property(&ctx, &of(model), name).unwrap().is_some();
+        assert!(read("m", "value"));
+        assert!(!read("m", "both"));
+        assert!(!read("n", "value"));
+        assert!(
+            property(&ctx, &Value::str("text"), "value")
+                .unwrap()
+                .is_none()
+        );
+        assert!(class_value(Value::Int(7)).is_ok());
+        let function = crate::func("value", |_, _| Ok(Value::None));
+        assert!(class_value(function).is_err());
     }
 
     /// Whether two sets share a NaN is a matter of which object it is, so only

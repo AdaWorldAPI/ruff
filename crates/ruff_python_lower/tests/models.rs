@@ -285,15 +285,17 @@ fn super_may_name_its_own_class() {
         let compiled = compile(&config, &read).unwrap();
         let code = emit::lib_rs(&config, &compiled);
         let resolved = code.contains("self::shape__area__0(ctx, rt::Args::new().pos(");
+        let checked = code.contains("rt::call::of_model(");
+        assert_eq!(checked, resolved && !arguments.is_empty(), "{code}");
         let slag = report::report(&config, &compiled).not_lowered;
         assert_eq!(resolved, slag == 0, "{arguments}");
         slag
     };
+    assert_eq!(slag(""), 0);
     assert_eq!(slag("Shape, self"), 0);
-    // Another class begins the search elsewhere, and another object is not
-    // the one the method was called on.
+    // Another class begins the search elsewhere.
     assert_eq!(slag("Circle, self"), 1);
-    assert_eq!(slag("Shape, other"), 1);
+    assert_eq!(slag("Shape, self[0]"), 0);
     // Nor is a local variable the class whose name it has.
     let text = EXTENSION.replace(
         "return super()",
@@ -427,6 +429,19 @@ fn the_boundary_cuts_one_model() {
     assert!(slag.is_empty(), "{slag:?}");
     assert!(rows.contains("UNRESOLVED_CALL demo::shape::total dynamic"));
 
+    // The ledger names the model of such a call as well.
+    let config = self::config(&["shape.total"], cut);
+    let read = |p: &str| Ok(if p == "base.py" { BASE } else { EXTENSION }.to_owned());
+    let files = report::files(&config, &compile(&config, &read).unwrap());
+    let ledger = &files["demo.boundary.tsv"];
+    for name in ["circle.area", "shape.area"] {
+        let row = |l: &&str| l.starts_with(&format!("{name}\tINSTEAD\t1\t"));
+        assert!(ledger.lines().any(|l| row(&l)), "{ledger}");
+        let facts = &files["demo.boundary.spo.ndjson"];
+        assert!(facts.contains(&format!("demo:{name}")), "{facts}");
+    }
+    assert_eq!(ledger.lines().count(), 4, "{ledger}");
+
     let read = |p: &str| Ok(if p == "base.py" { BASE } else { EXTENSION }.to_owned());
     for (boundary, why) in [
         (
@@ -436,7 +451,7 @@ fn the_boundary_cuts_one_model() {
         ("calls = ['a.b']\ninstead = { 'a.b' = 'x' }", "names a.b"),
         ("calls = ['exists']\nbase = ['exists']", "exists is both"),
     ] {
-        let config = config(&["shape.total"], &format!("[boundary]\n{boundary}"));
+        let config = self::config(&["shape.total"], &format!("[boundary]\n{boundary}"));
         let error = compile(&config, &read).err().unwrap().to_string();
         assert!(error.contains(why), "{error}");
     }
@@ -684,6 +699,310 @@ fn what_the_host_answers_instead_of_the_slice_needs_a_reason() {
             "demo:any.fetchall answered_by layer:sql",
         ]
     );
+}
+
+const ATTRIBUTES: &str = "
+class Base(Model):
+    _name = 'base'
+    part = 'a'
+    pair = part + 'b'
+    _key = [pair, part]
+    _plain = 'plain'
+    label = fields.Char()
+    def _twice(self):
+        return [self._key, self._shown, self._plain, self.label]
+    @property
+    def _shown(self):
+        return 'base'
+class Heir(Model):
+    _name = 'heir'
+    _inherit = 'base'
+    _plain = 'heir'
+    @property
+    def _shown(self):
+        return super()._shown + self._name
+    def rebound(self):
+        self = self.browse(7)
+        return super().rebound()
+class Late(Model):
+    _name = 'late'
+    part = 'a'
+    joined = part + 'b'
+    part = joined + 'c'
+    last = part + joined
+    def f(self):
+        return self.last
+";
+
+/// What is read and not called is compiled like a method without arguments.
+#[test]
+fn class_attributes_and_properties() {
+    let compiled = |roots: &[&str]| {
+        let config = config(roots, "[boundary]\nbase = ['rebound']");
+        let read = |p: &str| Ok(if p == "base.py" { ATTRIBUTES } else { "" }.to_owned());
+        let compiled = compile(&config, &read).unwrap();
+        let slag = report::report(&config, &compiled).slag;
+        let slag: Vec<_> = slag.into_iter().flat_map(|s| s.items).collect();
+        (emit::lib_rs(&config, &compiled), slag)
+    };
+    let (code, slag) = compiled(&["base._twice", "heir.rebound"]);
+    assert!(slag.is_empty(), "{slag:?}");
+    for (model, name, ident) in [
+        ("base", "_key@get", "base___key_get"),
+        ("base", "_shown@get", "base___shown_get"),
+        ("heir", "_key@get", "base___key_get"),
+        ("heir", "_plain@get", "heir___plain_get"),
+        ("heir", "_shown@get", "heir___shown_get"),
+    ] {
+        let row = format!("rt::Method {{ model: {model:?}, name: {name:?}, f: {ident} }}");
+        assert_eq!(code.matches(&row).count(), 1, "{row}: {code}");
+    }
+    // A field is the host's.
+    assert!(!code.contains("label_get"));
+    assert!(code.contains("self::base___shown_get(ctx, rt::Args::new().pos("));
+    // `super()` takes what its first parameter holds by then.
+    assert!(code.contains("rt::ops::call_super(ctx, &rt::call::load(&l_self, \"self\")?"));
+    // Two values of one name are not told apart.
+    assert_eq!(compiled(&["late.f"]).1.len(), 1);
+}
+
+/// A property is cut off for `super()` too, and the host knows its name.
+#[test]
+fn the_boundary_cuts_a_property() {
+    let config = config(
+        &["heir._shown"],
+        "[boundary]\ncalls = ['base._shown']\ninstead = { 'base._shown' = 'x' }",
+    );
+    let read = |p: &str| Ok(if p == "base.py" { ATTRIBUTES } else { "" }.to_owned());
+    let compiled = compile(&config, &read);
+    assert!(compiled.is_err(), "a property is no root");
+    let config = self::config(
+        &["heir.show"],
+        "[boundary]\ncalls = ['base._shown']\ninstead = { 'base._shown' = 'x' }",
+    );
+    let text = ATTRIBUTES.replace(
+        "    def rebound(self):",
+        "    def show(self):\n        return self._shown\n    def rebound(self):",
+    );
+    let read = |p: &str| Ok(if p == "base.py" { &*text } else { "" }.to_owned());
+    let compiled = compile(&config, &read).unwrap();
+    let code = emit::lib_rs(&config, &compiled);
+    assert!(!code.contains("fn base___shown_get("), "{code}");
+    assert!(code.contains("\"_shown\", rt::Args::new())?"), "{code}");
+    let ledger = &report::files(&config, &compiled)["demo.boundary.tsv"];
+    assert!(ledger.contains("base._shown\tINSTEAD\t1\t"), "{ledger}");
+}
+
+/// What a model has under one name is what comes first in its lineage, be it
+/// called or read.
+#[test]
+fn an_attribute_replaces_a_method_and_a_method_an_attribute() {
+    let text = "
+class A(Model):
+    _name = 'a'
+    _both = 'read'
+    def _kind(self):
+        return 'called'
+    def f(self):
+        return [self._kind, self._both]
+class B(Model):
+    _name = 'b'
+    _inherit = 'a'
+    _kind = 'read'
+    def _both(self):
+        return 'called'
+";
+    let config = config(&["a.f"], "");
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let code = emit::lib_rs(&config, &compile(&config, &read).unwrap());
+    for (model, name, there) in [
+        ("a", "_kind", true),
+        ("a", "_kind@get", false),
+        ("a", "_both", false),
+        ("a", "_both@get", true),
+        ("b", "_kind", false),
+        ("b", "_kind@get", true),
+        ("b", "_both", true),
+        ("b", "_both@get", false),
+    ] {
+        let row = format!("rt::Method {{ model: {model:?}, name: {name:?}, ");
+        assert_eq!(code.contains(&row), there, "{row}: {code}");
+    }
+}
+
+/// An attribute that names an earlier one has the very same value. A function
+/// in a class body does not see the class.
+#[test]
+fn a_class_attribute_takes_what_another_has() {
+    let text = "
+import odoo.fields
+from odoo import fields as kinds
+from odoo.fields import Char
+shared = 1
+class M(Model):
+    _name = 'm'
+    shared = 'own'
+    both = [shared, shared]
+    changing = []
+    copied = list(changing)
+    named = (saved := [])
+    later = [lambda: shared]
+    bound = lambda self: 7
+    mixed = [shared, lambda: shared]
+    drawn = [x for x in shared]
+    inner = [shared for x in ()]
+    a, b = 1, 2
+    one = odoo.fields.Char()
+    two = kinds.Char()
+    three = Char()
+    def f(self):
+        return [self.both, self.drawn]
+    def g(self):
+        return [self.later, self.inner]
+    def h(self):
+        return self.mixed
+    def i(self):
+        return self.copied
+    def j(self):
+        return self.named
+    def k(self):
+        return self.call(1 / 0)
+    def l(self):
+        return self.bound()
+    def n(self):
+        return ','.join(x for x in ['a', 'b'])
+    @property
+    def join(self):
+        return 1
+    @property
+    def call(self):
+        return lambda *given: 7
+    def fields(self):
+        return [self.one, self.two, self.three]
+";
+    let compiled = |root: &str| {
+        let config = config(&[root], "");
+        let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+        let compiled = compile(&config, &read).unwrap();
+        let failed = report::report(&config, &compiled).not_lowered;
+        (emit::lib_rs(&config, &compiled), failed)
+    };
+    let (code, failed) = compiled("m.f");
+    let taken = "let l_shared = self::m__shared_get(ctx, rt::Args::new())?;";
+    assert_eq!((code.matches(taken).count(), failed), (2, 0), "{code}");
+    let (code, failed) = compiled("m.g");
+    assert_eq!(
+        (code.contains("m__shared_get"), failed),
+        (false, 0),
+        "{code}"
+    );
+    // One name for the attribute and the constant of the module.
+    assert_eq!(compiled("m.h").1, 1);
+    // It may be read before or after a change of the other.
+    assert_eq!(compiled("m.i").1, 1);
+    assert_eq!(compiled("m.j").1, 1);
+    // A property that is a function is called at once.
+    let (code, failed) = compiled("m.k");
+    assert_eq!(
+        (code.contains("fn m__call_get("), failed),
+        (true, 0),
+        "{code}"
+    );
+    // What it is called with comes after it.
+    let read_first = "\"call\")? { Some(f) => rt::call::call(ctx, &f, ";
+    assert!(code.contains(read_first), "{code}");
+    // A text has no property.
+    let (code, failed) = compiled("m.n");
+    assert_eq!((code.contains("m__join_get"), failed), (false, 0), "{code}");
+    // One that is cut off is a method of the host.
+    let own = config(
+        &["m.k"],
+        "[boundary]\ncalls = ['m.call']\ninstead = { 'm.call' = 'x' }",
+    );
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let own = emit::lib_rs(&own, &compile(&own, &read).unwrap());
+    assert!(!own.contains("m__call_get"), "{own}");
+    assert!(own.contains("None => rt::ops::call_method(ctx, "), "{own}");
+    // One that belongs to the class would have to be bound.
+    assert_eq!(compiled("m.l").1, 1);
+    let cut = config(
+        &["m.k"],
+        "[boundary]\ncalls = ['call']\ninstead = { call = 'x' }",
+    );
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let cut = emit::lib_rs(&cut, &compile(&cut, &read).unwrap());
+    assert!(!cut.contains("m__call_get"), "{cut}");
+    let (code, failed) = compiled("m.fields");
+    assert_eq!((code.contains("@get"), failed), (false, 0), "{code}");
+}
+
+#[test]
+fn the_host_answers_functions() {
+    let text = "
+from app.tools import shown, hidden
+class M(Model):
+    _name = 'm'
+    def f(self):
+        return map(shown, [shown(1, by=2)])
+    def g(self):
+        return hidden(1)
+";
+    let config = config(
+        &["m.f", "m.g"],
+        "[boundary]\nfunctions = ['app.tools.shown']",
+    );
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let compiled = compile(&config, &read).unwrap();
+    assert_eq!(report::report(&config, &compiled).not_lowered, 1);
+    let code = emit::lib_rs(&config, &compiled);
+    assert_eq!(
+        code.matches("ctx.host.function(ctx, \"app.tools.shown\", ")
+            .count(),
+        2
+    );
+    let ledger = &report::files(&config, &compiled)["demo.boundary.tsv"];
+    assert!(ledger.contains("shown\tNOT_FOUND\t1\t-\t-\n"), "{ledger}");
+
+    // One of the slice is cut off for a reason.
+    let text = "def own():\n    return 1\nclass M(Model):\n    _name = 'm'\n    def f(self):\n        return own()\n";
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let with = |instead: &str| {
+        let boundary = format!("[boundary]\nfunctions = ['base.own']\n{instead}");
+        let config = self::config(&["m.f"], &boundary);
+        compile(&config, &read).map(|compiled| emit::lib_rs(&config, &compiled))
+    };
+    let error = with("").err().unwrap().to_string();
+    assert!(error.contains("cuts base.own without a reason"), "{error}");
+    let code = with("instead = { 'base.own' = 'x' }").unwrap();
+    assert!(
+        code.contains("ctx.host.function(ctx, \"base.own\", ") && !code.contains("fn base__own(")
+    );
+}
+
+/// A call on a model that is known, and that has no such method, is not one of
+/// the method that another model has.
+#[test]
+fn a_known_model_reaches_no_other() {
+    let text = "class A(Model):\n    _name = 'a'\n    def f(self):\n        return self.area()\n\
+                class B(Model):\n    _name = 'b'\n    def area(self):\n        return 1\n";
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let compile = |boundary: &str| {
+        let config = self::config(&["a.f"], boundary);
+        let compiled = compile(&config, &read).unwrap();
+        let open = compiled.program.open.iter().map(|o| o.what.clone());
+        (emit::lib_rs(&config, &compiled), open.collect::<Vec<_>>())
+    };
+    let (code, open) = compile("");
+    assert!(!code.contains("fn b__area("));
+    assert_eq!(open, ["area"]);
+    // Neither does a text that has a method of this name.
+    let named = text.replace("area", "format");
+    let read = |p: &str| Ok(if p == "base.py" { &*named } else { "" }.to_owned());
+    let known = ruff_python_lower::compile(&self::config(&["a.f"], ""), &read).unwrap();
+    assert!(known.program.open.iter().any(|o| o.what == "format"));
+    // That the method of the other model is cut off does not declare it.
+    let cut = "[boundary]\ncalls = ['b.area']\ninstead = { 'b.area' = 'x' }";
+    assert_eq!(compile(cut).1, ["area"]);
 }
 
 #[test]

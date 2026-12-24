@@ -27,6 +27,7 @@ mod iter;
 pub mod methods;
 pub mod ops;
 pub mod recordset;
+pub mod regex;
 mod sql;
 mod value;
 

@@ -108,6 +108,11 @@ fn no_yield() -> Exc {
     Exc::new("RuntimeError", "generator didn't yield")
 }
 
+/// A `raise` alone where no exception is handled.
+pub fn nothing_to_raise() -> Exc {
+    Exc::new("RuntimeError", "No active exception to reraise")
+}
+
 pub fn second_yield() -> Exc {
     Exc::new("RuntimeError", "generator didn't stop")
 }
@@ -144,9 +149,10 @@ pub fn leave(ctx: &Ctx, exit: Exit, done: R<Flow>) -> R<Flow> {
     match done {
         Ok(flow) => exit(ctx, None).map(|_| flow),
         Err(e) => {
-            let ends = exit(ctx, Some(e.clone()))?;
-            // What is not implemented is no exception of the program.
-            if ends && &*e.kind != "NotLoweredError" {
+            let ends = exit(ctx, Some(e.clone()));
+            // What is not implemented is no exception of the program, which
+            // neither ends it nor raises another one in its place.
+            if &*e.kind != "NotLoweredError" && ends? {
                 Ok(Flow::Next)
             } else {
                 Err(e)

@@ -58,6 +58,11 @@ pub trait Host {
         Err(Exc::not_lowered(format!("{}.{name}()", records.model)))
     }
 
+    /// A function that the config leaves to the host, by qualified name.
+    fn function(&self, _ctx: &Ctx, name: &str, _args: Args) -> R {
+        Err(Exc::not_lowered(format!("{name}()")))
+    }
+
     /// `super().name(...)` in a compiled method that overrides the host's own.
     fn call_super(&self, _ctx: &Ctx, records: &Records, name: &str, _args: Args) -> R {
         Err(Exc::not_lowered(format!(

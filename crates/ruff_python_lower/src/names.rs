@@ -31,6 +31,18 @@ impl Scope {
         scope
     }
 
+    /// What one statement of a class body binds.
+    pub(crate) fn statement(stmt: &Stmt) -> Self {
+        let mut scope = Self::default();
+        scope.visit_stmt(stmt);
+        scope.settle();
+        scope
+    }
+
+    pub(crate) fn binds(&self, name: &str) -> bool {
+        self.bound.contains(name)
+    }
+
     pub(crate) fn lambda(parameters: Option<&Parameters>, body: &Expr) -> Self {
         let mut scope = Self::default();
         if let Some(parameters) = parameters {

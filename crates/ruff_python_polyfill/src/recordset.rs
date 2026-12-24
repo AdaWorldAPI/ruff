@@ -25,7 +25,9 @@ pub const NAMES: &[&str] = &[
 ];
 
 /// What [`attr`] answers besides fields and methods.
-pub(crate) const ATTRIBUTES: &[&str] = &["_fields", "_ids", "_name", "_origin", "env", "id", "ids"];
+pub(crate) const ATTRIBUTES: &[&str] = &[
+    "_fields", "_ids", "_name", "_origin", "env", "id", "ids", "pool",
+];
 
 pub(crate) fn with_ids(r: &Records, ids: Vec<i64>) -> Value {
     Value::records(&r.model, ids, Rc::clone(&r.env))
@@ -155,11 +157,15 @@ pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
         // Ids here are of stored records, so a record is its own origin.
         "_origin" => return Ok(Value::Records(Rc::clone(r))),
         "_fields" => return Ok(Value::Fields(Rc::clone(&r.model))),
+        "pool" => return ctx.host.env_attr(&r.env, "registry"),
         _ => {}
     }
     if ctx.method(&r.model, name).is_some() || NAMES.contains(&name) {
         let bound = Rc::clone(r);
         return Ok(func(name, move |ctx, args| call(ctx, &bound, name, args)));
+    }
+    if let Some(getter) = ctx.getter(&r.model, name) {
+        return (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))));
     }
     field(ctx, r, name)
 }
@@ -196,6 +202,10 @@ pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -
         all.pos.extend(args.pos);
         all.kw = args.kw;
         return (method.f)(ctx, all);
+    }
+    if let Some(getter) = ctx.getter(&r.model, name) {
+        let function = (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))))?;
+        return crate::call::call(ctx, &function, args);
     }
     if !NAMES.contains(&name) {
         return ctx.host.call(ctx, r, name, args);

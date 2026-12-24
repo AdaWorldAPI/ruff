@@ -72,8 +72,12 @@ fn main() -> Result<ExitCode> {
             "--name-only",
             &config.source_revision,
         ];
-        let all = String::from_utf8(git(&all)?)?;
-        let paths: Vec<String> = all.split_terminator('\0').map(Into::into).collect();
+        // A path that is no UTF-8 matches no pattern.
+        let all = git(&all)?;
+        let paths = all.split(|b| *b == 0).filter(|p| !p.is_empty());
+        let paths: Vec<String> = paths
+            .filter_map(|p| String::from_utf8(p.to_vec()).ok())
+            .collect();
         found = overrides::find(&config, &compiled, &paths, &read)?;
     }
     for (name, text) in overrides::files(&config, &found) {

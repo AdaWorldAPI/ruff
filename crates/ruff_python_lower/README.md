@@ -24,7 +24,8 @@ One TOML file, and nothing else, names the application:
   defines them: a name, or `model.method` for that model alone. `base` are the
   names that the framework defines below the slice, as `write` in an ORM: the
   slice's own definitions are compiled, and the last `super()` and the models
-  without one ask the host.
+  without one ask the host. `functions` are functions of modules, by qualified
+  name, that the host answers, as one that formats for the user's language.
 - `[boundary.instead]`: those the slice does define, each with the reason why the
   host answers instead. The run stops when one is missing, so that nothing is
   written by hand unnoticed that could be compiled.
@@ -74,6 +75,10 @@ method, `super()` is refused. A model outside the slice that is inherited too is
 the host's: it is asked last, so what such a model does before a mixin of the
 slice is for the host to know.
 
+A property, and a class attribute that is no field, is compiled as a method
+without arguments and stands in `METHODS` as `name@get`. An attribute's value is
+made once and shared, as in Python.
+
 ## Context managers
 
 `with` enters its manager, runs its body and leaves it, however the body ended;
@@ -100,7 +105,7 @@ stop early (except `any`, `all` and `next`, which stop where Python does).
 
 `tests/semantics.rs` runs the lowered Rust of `tests/data/semantics.py` and
 compares it with what CPython recorded for the same functions: arithmetic,
-compensated `sum`, rounding, formatting, ordering, aliasing, closures,
+compensated `sum`, rounding, formatting, regular expressions, ordering, aliasing, closures,
 short-circuiting, exceptions, dates and `relativedelta`. An application adds its own oracle on top.
 
 `ruff_python_polyfill` documents where it differs from CPython on purpose:

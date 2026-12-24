@@ -8,13 +8,15 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 use ruff_python_ast::visitor::{Visitor, walk_except_handler, walk_expr, walk_stmt};
 use ruff_python_ast::{
-    Decorator, ExceptHandler, Expr, ExprContext, ModModule, Stmt, StmtFunctionDef,
+    Comprehension, Decorator, ExceptHandler, Expr, ExprContext, ModModule, Stmt, StmtFunctionDef,
 };
 use ruff_python_parser::parse_module;
+use ruff_python_polyfill::call::GETTER;
 use ruff_source_file::LineIndex;
-use ruff_text_size::{Ranged, TextSize};
+use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use crate::config::{Boundary, Config, is_method};
+use crate::names::Scope;
 
 pub struct Module {
     pub name: String,
@@ -140,7 +142,7 @@ impl Module {
                         (f.name.to_string(), false, hooks)
                     }
                     Stmt::Assign(a) => match (a.targets.as_slice(), &*a.value) {
-                        ([Expr::Name(n)], Expr::Call(c)) if is_field(&c.func) => {
+                        ([Expr::Name(n)], Expr::Call(c)) if self.is_field(&c.func) => {
                             (n.id.to_string(), true, Vec::new())
                         }
                         _ => continue,
@@ -157,6 +159,22 @@ impl Module {
             }
         }
         out
+    }
+
+    /// `fields.Something`, by whatever name the module has it.
+    fn is_field(&self, func: &Expr) -> bool {
+        let mut names = Vec::new();
+        let mut at = func;
+        while let Expr::Attribute(a) = at {
+            names.push(a.attr.as_str());
+            at = &a.value;
+        }
+        let Expr::Name(n) = at else { return false };
+        let local = n.id.as_str();
+        let qualified = self.imports.get(local).map_or(local, String::as_str);
+        names.extend(qualified.rsplit('.'));
+        let is_class = names[0].starts_with(char::is_uppercase);
+        is_class && names.get(1) == Some(&"fields")
     }
 
     pub fn line(&self, at: TextSize) -> usize {
@@ -303,6 +321,10 @@ pub struct MethodId {
     stmt: usize,
 }
 
+/// A class attribute that the value of another takes: its name, and the model
+/// and the place of its definition there.
+pub type Taken<'a> = (&'a str, String, usize);
+
 pub struct Slice {
     pub modules: Vec<Module>,
     /// `(model, method)` to its definitions, the overriding one last.
@@ -356,10 +378,118 @@ fn hook(decorator: &Decorator) -> Option<&'static str> {
         .find(|hook| is_api && a.attr.as_str() == *hook)
 }
 
-/// `fields.Something`.
-fn is_field(func: &Expr) -> bool {
-    matches!(func, Expr::Attribute(a)
-        if matches!(&*a.value, Expr::Name(n) if n.id.as_str() == "fields"))
+/// Whether a value is one that nobody can change.
+fn cannot_change(value: &Expr) -> bool {
+    match value {
+        Expr::Tuple(t) => t.elts.iter().all(cannot_change),
+        Expr::BinOp(b) => cannot_change(&b.left) && cannot_change(&b.right),
+        Expr::UnaryOp(u) => cannot_change(&u.operand),
+        // Another attribute, which is looked at where it is taken.
+        Expr::Name(_) => true,
+        value => value.is_literal_expr(),
+    }
+}
+
+/// The names that a value in the body of a class takes from there, and those
+/// that a function or a comprehension in it uses, which sees no class.
+#[derive(Default)]
+struct ClassNames {
+    read: BTreeSet<String>,
+    nested: BTreeSet<String>,
+    inside: usize,
+    /// Whether it gives a name to a part of itself.
+    binds: bool,
+}
+
+impl ClassNames {
+    fn inside(&mut self, visit: impl FnOnce(&mut Self)) {
+        self.inside += 1;
+        visit(self);
+        self.inside -= 1;
+    }
+
+    fn comprehension(&mut self, elements: &[&Expr], generators: &[Comprehension]) {
+        let Some((first, others)) = generators.split_first() else {
+            return;
+        };
+        // The first is made where the comprehension is.
+        self.visit_expr(&first.iter);
+        self.inside(|this| {
+            first.ifs.iter().for_each(|e| this.visit_expr(e));
+            for g in others {
+                this.visit_comprehension(g);
+            }
+            for e in elements {
+                this.visit_expr(e);
+            }
+        });
+    }
+}
+
+impl<'a> Visitor<'a> for ClassNames {
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        match expr {
+            Expr::Name(n) => {
+                let names = match self.inside {
+                    0 => &mut self.read,
+                    _ => &mut self.nested,
+                };
+                names.insert(n.id.to_string());
+            }
+            Expr::Lambda(l) => {
+                let parameters = l
+                    .parameters
+                    .iter()
+                    .flat_map(|p| p.iter_non_variadic_params());
+                for default in parameters.filter_map(|p| p.default()) {
+                    self.visit_expr(default);
+                }
+                self.inside(|this| this.visit_expr(&l.body));
+            }
+            Expr::ListComp(c) => self.comprehension(&[&c.elt], &c.generators),
+            Expr::SetComp(c) => self.comprehension(&[&c.elt], &c.generators),
+            Expr::Generator(c) => self.comprehension(&[&c.elt], &c.generators),
+            Expr::Named(n) => {
+                self.binds = true;
+                self.visit_expr(&n.value);
+            }
+            Expr::DictComp(c) => {
+                let elements: Vec<&Expr> = c.key.iter().map(|k| &**k).chain([&*c.value]).collect();
+                self.comprehension(&elements, &c.generators);
+            }
+            expr => walk_expr(self, expr),
+        }
+    }
+}
+
+/// The name and the value of a plain assignment.
+fn assigned(stmt: &Stmt) -> Option<(&str, &Expr)> {
+    match stmt {
+        Stmt::Assign(a) => match a.targets.as_slice() {
+            [Expr::Name(n)] => Some((n.id.as_str(), &a.value)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The name in [`Slice::methods`] of what a statement of a class defines. What
+/// is read and not called, a property or a class attribute that is no field,
+/// ends in [`GETTER`].
+fn defined(module: &Module, stmt: &Stmt) -> Option<String> {
+    if let Stmt::FunctionDef(f) = stmt {
+        let property =
+            |d: &Decorator| matches!(&d.expression, Expr::Name(n) if n.id.as_str() == "property");
+        let getter = if f.decorator_list.iter().any(property) {
+            GETTER
+        } else {
+            ""
+        };
+        return Some(format!("{}{getter}", f.name));
+    }
+    let (name, value) = assigned(stmt)?;
+    let field = matches!(value, Expr::Call(c) if module.is_field(&c.func));
+    (!field).then(|| format!("{name}{GETTER}"))
 }
 
 /// A string literal assigned to `name` in a class body.
@@ -454,11 +584,8 @@ impl Slice {
                     known.push(other);
                 }
                 for (s, stmt) in class.body.iter().enumerate() {
-                    if let Stmt::FunctionDef(f) = stmt {
-                        let defs = slice
-                            .methods
-                            .entry((model.clone(), f.name.to_string()))
-                            .or_default();
+                    if let Some(name) = defined(&module, stmt) {
+                        let defs = slice.methods.entry((model.clone(), name)).or_default();
                         // Within one class a later definition replaces the
                         // earlier; `super()` never reaches that one.
                         if defs.last().is_some_and(|d| (d.module, d.class) == (at, c)) {
@@ -485,6 +612,53 @@ impl Slice {
             },
             _ => None,
         }
+    }
+
+    pub fn range(&self, id: MethodId) -> TextRange {
+        match self.modules[id.module].ast.body.get(id.class) {
+            Some(Stmt::ClassDef(class)) => class.body[id.stmt].range(),
+            _ => TextRange::default(),
+        }
+    }
+
+    /// A class attribute: its value, and the class attributes before it that
+    /// the value takes, each as its name and the definition of that. `None`
+    /// for one whose names are bound in another way.
+    pub fn class_value(&self, id: MethodId) -> Option<(&Expr, Vec<Taken<'_>>)> {
+        let Stmt::ClassDef(class) = self.modules[id.module].ast.body.get(id.class)? else {
+            return None;
+        };
+        let (_, value) = assigned(class.body.get(id.stmt)?)?;
+        let mut names = ClassNames::default();
+        names.visit_expr(value);
+        if names.binds {
+            return None;
+        }
+        let mut taken = Vec::new();
+        for name in &names.read {
+            let binds = |stmt: &&Stmt| Scope::statement(stmt).binds(name);
+            let mut earlier = class.body[..id.stmt].iter().enumerate();
+            let Some((at, stmt)) = earlier.rfind(|(_, stmt)| binds(stmt)) else {
+                continue;
+            };
+            let (name, value) = assigned(stmt)?;
+            // Each is made when it is first read, which may be after a change
+            // of the other.
+            if !cannot_change(value) {
+                return None;
+            }
+            // A function in the value would take the one of the module.
+            if names.nested.contains(name) {
+                return None;
+            }
+            let own = MethodId { stmt: at, ..id };
+            let (model, nth) = self.methods.iter().find_map(|((model, _), defs)| {
+                let nth = defs.iter().position(|def| *def == own)?;
+                Some((model.clone(), nth))
+            })?;
+            taken.push((name, model, nth));
+        }
+        Some((value, taken))
     }
 
     /// The name of the class that a definition is in.
@@ -560,6 +734,25 @@ impl Slice {
             .map_or(Definer::Nobody, |m| Definer::Model(m.clone()))
     }
 
+    /// Whether a method and an attribute have one name and the other of the two
+    /// is the one that a record of `model` has.
+    pub fn is_shadowed(&self, model: &str, name: &str) -> bool {
+        let other = match name.strip_suffix(GETTER) {
+            Some(name) => name.to_owned(),
+            None => format!("{name}{GETTER}"),
+        };
+        let Some(lineage) = self.lineage(model) else {
+            return false;
+        };
+        let place = |name: &str| {
+            lineage.iter().enumerate().find_map(|(at, m)| {
+                let defs = self.methods.get(&(m.clone(), name.to_owned()))?;
+                Some((std::cmp::Reverse(at), *defs.last()?))
+            })
+        };
+        place(&other) > place(name)
+    }
+
     /// The models of the slice that are `model` or inherit from it. One that
     /// nobody can read may.
     pub fn heirs(&self, model: &str) -> BTreeSet<String> {
@@ -576,13 +769,13 @@ impl Slice {
     /// Where the slice defines a method of this name, or `model.method`, as
     /// `path:line`.
     pub fn places(&self, method: &str) -> Vec<String> {
-        let own = self
-            .methods
-            .iter()
-            .filter(|((model, name), _)| name == method || is_method(method, model, name));
+        let own = self.methods.iter().filter(|((model, name), _)| {
+            let name = name.trim_end_matches(GETTER);
+            name == method || is_method(method, model, name)
+        });
         let mut places: Vec<String> = own
             .flat_map(|(_, defs)| defs)
-            .filter_map(|id| Some(self.modules[id.module].loc(self.def(*id)?)))
+            .map(|id| self.modules[id.module].loc(&self.range(*id)))
             .collect();
         places.sort();
         places
@@ -603,6 +796,13 @@ impl Slice {
         (layers, places)
     }
 
+    fn has_function(&self, qualified: &str) -> bool {
+        qualified.rsplit_once('.').is_some_and(|(module, name)| {
+            let module = self.module(module);
+            module.is_some_and(|m| self.modules[m].function(name).is_some())
+        })
+    }
+
     /// A method that the slice defines is only cut off by the boundary for a
     /// declared reason.
     pub fn check_boundary(&self, boundary: &Boundary) -> Result<()> {
@@ -611,7 +811,8 @@ impl Slice {
             if reason.trim().is_empty() || reason.contains(char::is_control) {
                 bail!("the reason of {name} in [boundary.instead] must be one line of text");
             }
-            if !boundary.calls.contains(name) || self.places(name).is_empty() {
+            let function = boundary.functions.contains(name) && self.has_function(name);
+            if !function && (!boundary.calls.contains(name) || self.places(name).is_empty()) {
                 bail!("[boundary.instead] names {name}, which is no call that the slice defines");
             }
         }
@@ -624,6 +825,10 @@ impl Slice {
         }
         if let Some(name) = boundary.base.iter().find(|n| boundary.calls.contains(n)) {
             bail!("{name} is both in [boundary] calls and in its base");
+        }
+        let own = |f: &&String| self.has_function(f) && !boundary.instead.contains_key(*f);
+        if let Some(function) = boundary.functions.iter().find(own) {
+            bail!("[boundary] cuts {function} without a reason in [boundary.instead]");
         }
         let undeclared: Vec<String> = boundary
             .calls

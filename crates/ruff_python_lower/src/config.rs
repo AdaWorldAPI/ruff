@@ -1,6 +1,7 @@
 //! The only application-specific input: which files, which roots, and what the
 //! names that leave the slice mean.
 
+use ruff_python_polyfill::call::GETTER;
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
@@ -70,6 +71,10 @@ pub struct Boundary {
     /// last one that has.
     #[serde(default)]
     pub base: Vec<String>,
+    /// Functions of modules that the host answers, by qualified name. One that
+    /// the slice defines needs its reason in `instead` too.
+    #[serde(default)]
+    pub functions: Vec<String>,
     /// Those of `calls` that the slice does define, each with the reason why
     /// the host answers instead. One that is missing here is an error: what is
     /// written by hand although it could be compiled must not go unnoticed.
@@ -85,6 +90,7 @@ pub struct Boundary {
 impl Boundary {
     /// Whether the host answers `method` of `model` instead of the slice.
     pub fn cuts(&self, model: &str, method: &str) -> bool {
+        let method = method.trim_end_matches(GETTER);
         self.calls.iter().any(|call| call == method) || self.cuts_only(model, method)
     }
 
@@ -93,10 +99,24 @@ impl Boundary {
         self.calls.iter().any(|call| is_method(call, model, method))
     }
 
-    /// Whether a call of `method` that leaves the slice is declared.
-    pub fn declares(&self, method: &str) -> bool {
-        let cut = |call: &String| call.rsplit_once('.').is_some_and(|(_, m)| m == method);
-        self.answers(method) || self.calls.iter().any(cut)
+    /// The declared call that cuts off this method: `model.method` where the
+    /// model is named, or else `method`.
+    pub fn crossed(&self, model: &str, method: &str) -> Option<String> {
+        // A property is cut off by its name like a method.
+        let method = method.trim_end_matches(GETTER);
+        if self.cuts_only(model, method) {
+            return Some(format!("{model}.{method}"));
+        }
+        self.cuts(model, method).then(|| method.to_owned())
+    }
+
+    /// How the ledger names a function of the host: by its last part, as the
+    /// intake is searched, unless it is cut off of the slice.
+    pub fn asked<'a>(&self, function: &'a str) -> &'a str {
+        if self.instead.contains_key(function) {
+            return function;
+        }
+        function.rsplit('.').next().unwrap_or(function)
     }
 
     /// Whether the host answers `method` of any model.

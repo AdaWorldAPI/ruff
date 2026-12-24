@@ -9,6 +9,7 @@ use crate::call::Func;
 use crate::context::{Manager, Stack};
 use crate::date::{Date, RelativeDelta};
 use crate::iter::{Iter, Part};
+use crate::regex::Match;
 use crate::sql::Sql;
 
 /// A raised Python exception.
@@ -102,6 +103,15 @@ pub enum Value {
     Manager(Rc<Manager>),
     /// `contextlib.ExitStack`, once it is entered.
     ExitStack(Stack),
+    /// A compiled regular expression.
+    Pattern(Rc<str>),
+    /// Where one matched.
+    Match(Rc<Match>),
+    /// What `logging.getLogger` returns.
+    Logger,
+    /// Odoo's `StackMap`: dictionaries of which the last one that has a key
+    /// answers.
+    StackMap(Rc<RefCell<Vec<Value>>>),
 }
 
 /// An Odoo environment.
@@ -305,6 +315,10 @@ impl Value {
             Self::Object(_) => "object",
             Self::Manager(_) => "_GeneratorContextManager",
             Self::ExitStack(_) => "ExitStack",
+            Self::Pattern(_) => "re.Pattern",
+            Self::Match(_) => "re.Match",
+            Self::StackMap(_) => "StackMap",
+            Self::Logger => "Logger",
         }
     }
 
@@ -334,7 +348,11 @@ impl Value {
             | Self::Iter(_)
             | Self::Object(_)
             | Self::Manager(_)
-            | Self::ExitStack(_) => true,
+            | Self::ExitStack(_)
+            | Self::Pattern(_)
+            | Self::Match(_)
+            | Self::Logger => true,
+            Self::StackMap(maps) => maps.borrow().iter().any(Self::truthy),
         }
     }
 
@@ -359,6 +377,12 @@ impl Value {
             }
             (Self::Str(a), Self::Str(b)) => a == b,
             (Self::Date(a), Self::Date(b)) => a == b,
+            (Self::Pattern(a), Self::Pattern(b)) => a == b,
+            (Self::Manager(a), Self::Manager(b)) => Rc::ptr_eq(a, b),
+            (Self::ExitStack(a), Self::ExitStack(b)) => Rc::ptr_eq(a, b),
+            (Self::Match(a), Self::Match(b)) => Rc::ptr_eq(a, b),
+            (Self::StackMap(a), Self::StackMap(b)) => Rc::ptr_eq(a, b),
+            (Self::Logger, Self::Logger) => true,
             (Self::Days(a), Self::Days(b)) => a == b,
             (Self::Delta(a), Self::Delta(b)) => a == b,
             (Self::Sql(a), Self::Sql(b)) => {
