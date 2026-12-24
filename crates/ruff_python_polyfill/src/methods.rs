@@ -563,10 +563,9 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             _ => return Err(missing()),
         },
         Value::Date(d) => crate::date::method(*d, name, &mut p)?.ok_or_else(missing)?,
-        Value::DateTime(d) => match name {
-            "date" => Value::Date(d.date),
-            "isoformat" => Value::str(d.to_string().replacen(' ', "T", 1)),
-            _ => return Err(Exc::not_lowered(format!("datetime.{name}()"))),
+        Value::DateTime(d) => match crate::date::moment(d, name, &mut p)? {
+            Some(value) => value,
+            None => return Err(Exc::not_lowered(format!("datetime.{name}()"))),
         },
         Value::Digest(digest) if name == "hexdigest" => {
             let mut text = String::new();

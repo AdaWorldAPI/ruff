@@ -23,7 +23,7 @@
 
 use ruff_python_polyfill as rt;
 
-/// `circle.area`, base.py:87-88
+/// `circle.area`, base.py:91-92
 pub fn circle__area(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -36,14 +36,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "circle.area")
 }
 
-/// `shape._name`, base.py:24-24
+/// `shape._name`, base.py:26-26
 pub fn shape___name_get(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
-rt::ops::class_value(ctx.global("shape._name#0.556", |ctx| {
+rt::ops::class_value(ctx.global("shape._name#0.633", |ctx| {
 Ok(rt::Value::str("shape"))
 })?, args)
 }
 
-/// `shape.area`, base.py:68-69
+/// `shape.area`, base.py:72-73
 pub fn shape__area__0(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -69,14 +69,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.area")
 }
 
-/// `shape.by_token`, base.py:30-32
+/// `shape.by_token`, base.py:32-34
 pub fn shape__by_token(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("by_token", args);
 let mut l_self = p.required("self")?;
 let mut l_token = p.required("token")?;
 p.finish()?;
-let kept = ("base#736", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::call::load(&l_token, "token")?]));
+let kept = ("base#813", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::call::load(&l_token, "token")?]));
 ctx.remember(kept, || {
 return Ok(rt::ops::attr(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_token, "token")?, "shape")?, "width")?);
 Ok(rt::Value::None)
@@ -86,7 +86,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.by_token")
 }
 
-/// `shape.create`, base.py:74-76
+/// `shape.create`, base.py:78-80
 pub fn shape__create(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("create", args);
@@ -102,14 +102,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, rt::call::create_multi(args)), "shape.create")
 }
 
-/// `shape.measured`, base.py:56-60
+/// `shape.measured`, base.py:60-64
 pub fn shape__measured__0(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("measured", args);
 let mut l_self = p.required("self")?;
 let mut l_by = p.optional("by")?.unwrap_or(rt::Value::Int(1));
 p.finish()?;
-let kept = ("base#1476", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "ids")?))?, rt::call::load(&l_by, "by")?]));
+let kept = ("base#1632", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "ids")?))?, rt::call::load(&l_by, "by")?]));
 ctx.remember(kept, || {
 if { let c1 = rt::call::load(&l_by, "by")?; let c2 = rt::Value::None; rt::ops::is(&c1, &c2) } {
 return Ok(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "missing")?);
@@ -141,14 +141,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.measured")
 }
 
-/// `shape.nested`, base.py:44-50
+/// `shape.nested`, base.py:48-54
 pub fn shape__nested(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("nested", args);
 let mut l_self = p.required("self")?;
 let mut l_what = p.required("what")?;
 p.finish()?;
-let kept = ("base#1154", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::call::load(&l_what, "what")?]));
+let kept = ("base#1310", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::call::load(&l_what, "what")?]));
 ctx.remember(kept, || {
 if { let c1 = rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "width")?; let c2 = rt::Value::Int(100); rt::ops::lt(&c1, &c2)? } {
 {
@@ -166,14 +166,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.nested")
 }
 
-/// `shape.sized`, base.py:26-28
+/// `shape.sized`, base.py:28-30
 pub fn shape__sized(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("sized", args);
 let mut l_self = p.required("self")?;
 let mut l_what = p.required("what")?;
 p.finish()?;
-let kept = ("base#653", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_what, "what")?, &rt::Value::str(""))?, rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "id")?]));
+let kept = ("base#730", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_what, "what")?, &rt::Value::str(""))?, rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "id")?]));
 ctx.remember(kept, || {
 return Ok(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "width")?);
 Ok(rt::Value::None)
@@ -183,7 +183,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.sized")
 }
 
-/// `shape.tokens`, base.py:34-42
+/// `shape.tokens`, base.py:36-46
 pub fn shape__tokens(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("tokens", args);
@@ -230,6 +230,11 @@ Err(e7) => return Err(e7),
 Err(e4) => return Err(e4),
 }
 }
+{
+let v8 = rt::Value::Int(50);
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "width", v8.clone())?;
+}
+rt::ops::call_method(ctx, &rt::call::load(&l_found, "found")?, "append", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "by_token", rt::Args::new().pos(rt::call::call(ctx, &rt::class::named(ctx, "base.Token")?, rt::Args::new().pos(rt::call::load(&l_self, "self")?).pos(rt::Value::None))?))?))?;
 return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_found, "found")?, &rt::Value::list(vec![rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "nested", rt::Args::new().pos(rt::Value::str("n")))?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "nested", rt::Args::new().pos(rt::Value::str("n")))?]))?);
 Ok(rt::Value::None)
     };
@@ -237,7 +242,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.tokens")
 }
 
-/// `shape.total`, base.py:52-54
+/// `shape.total`, base.py:56-58
 pub fn shape__total(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("total", args);
@@ -253,7 +258,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.total")
 }
 
-/// `shape.unlink`, base.py:71-72
+/// `shape.unlink`, base.py:75-76
 pub fn shape__unlink(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("unlink", args);
@@ -267,14 +272,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.unlink")
 }
 
-/// `shape.wide`, base.py:63-63
+/// `shape.wide`, base.py:67-67
 pub fn shape__wide_get(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
-rt::ops::class_value(ctx.global("shape.wide#0.1645", |ctx| {
+rt::ops::class_value(ctx.global("shape.wide#0.1801", |ctx| {
 Ok(ctx.global("base.widened", |_| Ok(rt::func("base.widened", self::base__widened)))?)
 })?, args)
 }
 
-/// `shape.widths`, base.py:65-66
+/// `shape.widths`, base.py:69-70
 pub fn shape__widths(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("widths", args);
@@ -305,14 +310,18 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "base.widened")
 }
 
-/// `base.Token.__eq__`, base.py:20-21
+/// `base.Token.__eq__`, base.py:20-23
 pub fn base_Token____eq__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__eq__", args);
 let mut l_self = p.required("self")?;
 let mut l_other = p.required("other")?;
 p.finish()?;
-return Ok(rt::Value::Bool({ let c1 = rt::ops::call_method(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "shape")?, "sized", rt::Args::new().pos(rt::Value::str("eq")))?; let c2 = rt::ops::call_method(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_other, "other")?, "shape")?, "sized", rt::Args::new().pos(rt::Value::str("eq")))?; rt::ops::eq(&c1, &c2)? }));
+if { let c1 = rt::ops::attr(ctx, &rt::call::load(&l_other, "other")?, "fails")?; let c2 = rt::Value::None; rt::ops::is(&c1, &c2) } {
+let e = rt::call::exception("TypeError", &rt::Args::new().pos(rt::Value::str("no comparison")));
+return Err(e);
+}
+return Ok(rt::Value::Bool({ let c3 = rt::ops::call_method(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "shape")?, "sized", rt::Args::new().pos(rt::Value::str("eq")))?; let c4 = rt::ops::call_method(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_other, "other")?, "shape")?, "sized", rt::Args::new().pos(rt::Value::str("eq")))?; rt::ops::eq(&c3, &c4)? }));
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
