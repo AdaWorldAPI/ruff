@@ -17,6 +17,7 @@ const BASE: &str = r"
 from odoo import api, models
 from contextlib import contextmanager
 from app.errors import AccessError
+from app.tools import remembered
 
 class Shape(models.Model):
     _name = 'shape'
@@ -57,6 +58,10 @@ class Circle(models.Model):
 
     @unheard_of
     def decorated(self):
+        return 1
+
+    @remembered('self.id')
+    def kept(self):
         return 1
 
     def unknown(self):
@@ -195,6 +200,19 @@ fn records_answer_as_in_odoo() {
     assert_eq!(company(records(vec![4])), Ok(Some(4)));
     assert_eq!(company(records(Vec::new())), Ok(None));
     assert_eq!(&*company(two.clone()).unwrap_err().kind, "ValueError");
+}
+
+/// What a decorator of the application does shows in no call, says the config.
+#[test]
+fn a_decorator_is_transparent_by_the_config() {
+    let slag = |kind: &str| {
+        let own = format!("[decorators]\n'app.tools.remembered' = '{kind}'");
+        run(&config(&["circle.kept"], &own)).2
+    };
+    assert_eq!(slag("transparent"), [""; 0]);
+    // A property is none of a model that is called.
+    assert_eq!(slag("property").len(), 1);
+    assert_eq!(run(&config(&["circle.kept"], "")).2.len(), 1);
 }
 
 #[test]

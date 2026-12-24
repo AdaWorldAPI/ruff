@@ -23,7 +23,7 @@
 
 use ruff_python_polyfill as rt;
 
-/// `circle.area`, base.py:32-33
+/// `circle.area`, base.py:33-34
 pub fn circle__area(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -36,7 +36,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "circle.area")
 }
 
-/// `shape.area`, base.py:13-14
+/// `shape.area`, base.py:14-15
 pub fn shape__area__0(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -62,7 +62,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.area")
 }
 
-/// `shape.create`, base.py:19-21
+/// `shape.create`, base.py:20-22
 pub fn shape__create(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("create", args);
@@ -78,7 +78,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, rt::call::create_multi(args)), "shape.create")
 }
 
-/// `shape.total`, base.py:9-11
+/// `shape.total`, base.py:10-12
 pub fn shape__total(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("total", args);
@@ -94,7 +94,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.total")
 }
 
-/// `shape.unlink`, base.py:16-17
+/// `shape.unlink`, base.py:17-18
 pub fn shape__unlink(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("unlink", args);

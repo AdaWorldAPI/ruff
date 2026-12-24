@@ -15,6 +15,7 @@ import math
 import re
 import types
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import date, datetime, timedelta
 from functools import cached_property
@@ -1701,6 +1702,10 @@ def case_split_by_a_pattern():
     return [re.split('[,;]', '60,61;;7'), re.split('(,)|;', 'a,b;c'), re.split(',', 'a,b,c', maxsplit=1), re.split(',', ''), re.split('x*', 'axb'), re.compile(r'\\s').split('a b')]
 
 
+def case_an_empty_match_before_characters():
+    return [re.split('|a', 'a'), re.findall('|a', 'aba'), re.sub('|a', '-', 'ab'), re.split('(|a+)', 'aab'), re.findall('x*|b', 'abxb'), re.sub('', '-', 'éa'), re.findall('|(?<=a)b', 'ab')]
+
+
 class Reflecting:
     def __init__(self, *args):
         self.args = args
@@ -1912,6 +1917,37 @@ def outer_and_own():
 
 def case_import_before_what_is_around():
     return outer_and_own()
+
+
+def import_for_what_is_around():
+    leap = lambda year: 'outer'
+
+    def inner():
+        nonlocal leap
+        from calendar import isleap as leap
+    inner()
+    return leap(2024)
+
+
+def case_not_lowered_is_an_import_for_what_is_around():
+    return import_for_what_is_around()
+
+
+class NoLongerIterable(Countdown):
+    __iter__ = None
+
+
+def case_iteration_taken_back():
+    taken = NoLongerIterable(1)
+    return [NoLongerIterable.__iter__, isinstance(taken, Iterable), isinstance(Countdown(1), Iterable)]
+
+
+def with_tuple_defaults(given, among=(1, 'a', (None, -2)), *, also=(True,)):
+    return [given in among, among[2], also]
+
+
+def case_tuple_defaults():
+    return [with_tuple_defaults('a'), with_tuple_defaults(5, (5, 0, 0), also=())]
 
 
 def case_not_lowered_is_an_import_that_may_not_happen():

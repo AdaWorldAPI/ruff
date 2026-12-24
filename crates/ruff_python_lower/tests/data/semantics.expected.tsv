@@ -3,6 +3,7 @@ case_a_loop_sees_what_it_appends	[[1, 2, 3, 4, 5, 'completed'], 5, 8]
 case_a_raise_in_finally_may_come_twice	[0, 1, 5, 0, 1]
 case_a_raise_in_finally_raises_what_is_pending	['type error', 'value error', 'nothing to raise', 'runtime error']
 case_aliasing	[[1, 2, 3], True, [1, 2, 3, 4], {'x': {'n': 1.5, 'items': ['i']}, 'y': {'n': 0.0, 'items': []}}, [[0, 7], [0, 7]], (1,), (1, 2)]
+case_an_empty_match_before_characters	[['', '', '', ''], ['', 'a', '', '', 'a', ''], '---b-', ['', '', '', 'aa', '', '', 'b', '', ''], ['', '', 'b', 'x', '', 'b', ''], '-é-a-', ['', '', 'b', '']]
 case_an_except_lets_others_pass	!ZeroDivisionError
 case_assignment_expressions	[[1, 2, 3], 'now', 1.5, 7, 4, 12, 'now', datetime.timedelta(days=3652058), 1, 2]
 case_changed_while_iterating	!RuntimeError
@@ -73,6 +74,7 @@ case_integer_edges	[False, True, True, [9007199254740992.0, 9007199254740993], '
 case_inverted	[-6, 0, -1]
 case_isinstance	[True, True, False, True, True, True]
 case_iter_of_an_iterator_is_the_iterator	[True, [1]]
+case_iteration_taken_back	[None, False, True]
 case_json	['{"a": [1, 2.0, [true, null]], "1": -0.0, "2.5": "x", "null": {}, "false": []}', '1e+16', '1e-07', '"q\\"b\\\\s/\\n\\r\\t\\b\\f\\u0000\\u001f\\u007f \\u00e9 \\u20ac \\ud83d\\ude00"', '[Infinity, -Infinity, NaN]', '[]']
 case_json_as_asked	['{"B":[],"a":"\\u00e9\\"","ab":{},"b":[1,{"a":null,"z":1,"\\u00e9":2}]}', '{"B": [], "a": "\\u00e9\\"", "ab": {}, "b": [1, {"a": null, "z": 1, "\\u00e9": 2}]}', '{"b": [1, {"z": 1, "é": 2, "a": null}], "a": "é\\"", "B": [], "ab": {}}', '{"b"=[1;{"z"=1;"\\u00e9"=2;"a"=null}];"a"="\\u00e9\\"";"B"=[];"ab"={}}', '{"true": 3, "1.5": 2, "2": 1}', '"\\u0000\\u001f\x7f é"']
 case_json_keys_without_an_order	!TypeError
@@ -99,6 +101,7 @@ case_not_implemented	[True, False, True]
 case_not_lowered_is_a_name_bound_twice	2
 case_not_lowered_is_a_nan_in_a_sequence	[0, 1]
 case_not_lowered_is_an_error	[1, 3]
+case_not_lowered_is_an_import_for_what_is_around	True
 case_not_lowered_is_an_import_that_may_not_happen	!UnboundLocalError
 case_not_lowered_is_not_caught	datetime.datetime(2024, 1, 1, 1, 0)
 case_not_lowered_is_not_replaced_by_an_exit	'replaced'
@@ -142,6 +145,7 @@ case_sum_is_compensated	[948209374.5979555, -43994.58020056962, 1.0, 0.0, 1.0, 6
 case_too_many_values	!ValueError
 case_truth	[False, False, False, False, True, False, True, False, False, False, True, True, True, False, True, False, True]
 case_try	[[12, -1, 2, 'stopped', 'none'], ['else', 'not a number', 'a', 'lookup', 'again', 'try', 'outer'], 1014]
+case_tuple_defaults	[[True, (None, -2), (True,)], [True, 0, ()]]
 case_type_error	!TypeError
 case_type_of_values	[True, True, False, True, 'str', 'dict_keys', 2, ['a', 'a', 'a'], True, True, True]
 case_unbound_local	!UnboundLocalError

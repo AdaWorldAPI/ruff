@@ -485,12 +485,17 @@ pub(crate) fn special(value: &Value, name: &str, others: &[&Value]) -> R<Option<
     (member.f)(&ctx, args).map(Some)
 }
 
-/// Whether an object has the special method `name`.
+/// Whether an object has the special method `name`, which its class can take
+/// back with `name = None`.
 pub(crate) fn has(value: &Value, name: &str) -> R<bool> {
-    match value {
-        Value::Instance(i) => find(&i.ctx()?, i.class, name, None, false).map(|m| m.is_some()),
-        _ => Ok(false),
-    }
+    let Value::Instance(i) = value else {
+        return Ok(false);
+    };
+    let ctx = i.ctx()?;
+    Ok(match find(&ctx, i.class, name, None, false)? {
+        Some(m) if m.bind == Bind::Value => !matches!((m.f)(&ctx, Args::new())?, Value::None),
+        found => found.is_some(),
+    })
 }
 
 /// As [`special`], with `NotImplemented` as no answer.

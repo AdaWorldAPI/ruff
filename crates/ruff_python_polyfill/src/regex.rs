@@ -3,9 +3,7 @@
 //! Patterns run on `fancy-regex`, which tries alternatives in Python's order.
 //! What the two spell differently is translated first; a pattern it does not
 //! take is an error, never another meaning. Of the flags only `re.I` and `re.S`
-//! are supported, and only when a pattern is compiled. After an
-//! empty match the search goes on at the next character, as in Python unless the
-//! pattern prefers an empty match to one of characters at the same place.
+//! are supported, and only when a pattern is compiled.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -25,6 +23,8 @@ enum Anchor {
     Anywhere,
     Start,
     Whole,
+    /// Where the search starts, and not empty.
+    Longer,
 }
 
 /// A match, with byte positions.
@@ -89,6 +89,7 @@ fn compiled(pattern: &str, anchor: Anchor) -> R<Rc<Regex>> {
         Anchor::Anywhere => own,
         Anchor::Start => format!(r"\A(?:{own})"),
         Anchor::Whole => format!(r"\A(?:{own})\z"),
+        Anchor::Longer => format!(r"\G(?:{own})(?!\G)"),
     });
     let regex = Rc::new(regex.map_err(|e| Exc::not_lowered(format!("re of {pattern:?}: {e}")))?);
     KNOWN.with(|known| known.borrow_mut().insert(key, Rc::clone(&regex)));
@@ -113,22 +114,30 @@ impl Match {
         }))
     }
 
-    /// Every match, one after the other.
+    /// Every match, one after the other. After an empty one comes one of
+    /// characters at the same place, or else the search goes on at the next.
     fn all(pattern: &str, text: &Rc<str>) -> R<Vec<Self>> {
-        let mut out = Vec::new();
-        let mut from = Some(0);
-        while let Some(at) = from
-            && let Some(found) = Self::find(pattern, Anchor::Anywhere, text, at)?
-        {
-            let (start, end) = found.span();
-            from = if start == end {
-                text[end..].chars().next().map(|c| end + c.len_utf8())
+        let mut out: Vec<Self> = Vec::new();
+        loop {
+            let (start, end) = out.last().map_or((0, 0), Self::span);
+            let found = if out.is_empty() || start < end {
+                Self::find(pattern, Anchor::Anywhere, text, end)?
             } else {
-                Some(end)
+                match (
+                    Self::find(pattern, Anchor::Longer, text, end)?,
+                    text[end..].chars().next(),
+                ) {
+                    (None, Some(c)) => {
+                        Self::find(pattern, Anchor::Anywhere, text, end + c.len_utf8())?
+                    }
+                    (found, _) => found,
+                }
             };
-            out.push(found);
+            match found {
+                Some(found) => out.push(found),
+                None => return Ok(out),
+            }
         }
-        Ok(out)
     }
 
     fn span(&self) -> (usize, usize) {

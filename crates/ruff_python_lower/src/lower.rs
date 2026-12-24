@@ -19,7 +19,7 @@ use ruff_python_polyfill::Bind;
 use ruff_python_polyfill::call::GETTER;
 use ruff_text_size::{Ranged, TextRange};
 
-use crate::config::Config;
+use crate::config::{Config, Decorator};
 use crate::names::Scope;
 use crate::source::{Definer, MethodId, PlainMember, SETTER, Slice, mangled};
 
@@ -947,7 +947,14 @@ impl<'l, 'a> Body<'l, 'a> {
                 continue;
             }
             let getter = known.as_deref() == Some("property") && self.owner.is_some();
-            if !getter && !known.as_deref().is_some_and(|d| TRANSPARENT.contains(&d)) {
+            let config = self.l.config;
+            let transparent = known.as_deref().is_some_and(|d| {
+                TRANSPARENT.contains(&d)
+                    || config
+                        .names(d)
+                        .any(|d| config.decorators.get(&d) == Some(&Decorator::Transparent))
+            });
+            if !getter && !transparent {
                 return self.fail(
                     decorator,
                     Reason::Decorator,
@@ -1155,7 +1162,14 @@ impl<'l, 'a> Body<'l, 'a> {
             {
                 Ok(format!("rt::ops::neg(&{})?", self.constant(&u.operand)?))
             }
-            Expr::Tuple(t) if t.elts.is_empty() => Ok("rt::Value::tuple(Vec::new())".into()),
+            Expr::Tuple(t) => {
+                let parts: Vec<_> = t
+                    .elts
+                    .iter()
+                    .map(|e| self.literal(e))
+                    .collect::<Result<_, _>>()?;
+                Ok(format!("rt::Value::tuple(vec![{}])", parts.join(", ")))
+            }
             _ => self.syntax(e, "a parameter default that is not a literal"),
         }
     }

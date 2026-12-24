@@ -36,7 +36,7 @@ impl Scope {
         let bound = std::mem::take(&mut scope.imports);
         scope.imports = bound
             .into_iter()
-            .filter(|(name, _)| !scope.bound.contains(name))
+            .filter(|(name, _)| !scope.bound.contains(name) && !scope.nonlocal.contains(name))
             .collect();
         scope
     }
