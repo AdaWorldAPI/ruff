@@ -1016,7 +1016,8 @@ impl Slice {
             let Some((at, stmt)) = earlier.rfind(|(_, stmt)| binds(stmt)) else {
                 continue;
             };
-            let (name, value) = assigned(stmt)?;
+            let (read, value) = assigned(stmt)?;
+            let name = read;
             // Each is made when it is first read, which may be after a change
             // of the other.
             if !cannot_change(value) {
@@ -1031,11 +1032,13 @@ impl Slice {
             if let Some((class, of)) =
                 classes.find(|(_, c)| (c.module, c.class) == (id.module, id.class))
             {
-                // The table has the last value of a name, not this one.
-                if of.rebound.contains(&mangled(class, name)) {
+                // The table has the last value of a name, not this one, and
+                // none of what the host answers.
+                let name = mangled(class, name);
+                if of.rebound.contains(&name) || !of.members.contains_key(&name) {
                     return None;
                 }
-                taken.push((name, class.clone(), 0));
+                taken.push((read, class.clone(), 0));
                 continue;
             }
             let (model, nth) = self.methods.iter().find_map(|((model, _), defs)| {
@@ -1311,6 +1314,8 @@ impl Slice {
     /// Leave out what the host answers of the classes that are no models: a
     /// member of the class named, and of those that derive from it.
     fn cut_members(&mut self, boundary: &Boundary) -> Result<()> {
+        // One may be left out of a class and of an heir of it by name.
+        let mut gone = Vec::new();
         for (top, members) in &boundary.members {
             let heirs = self.classes.keys();
             let heirs = heirs.filter(|heir| self.plain_lineage(heir).0.contains(top));
@@ -1322,16 +1327,14 @@ impl Slice {
                 }
                 let mut places = Vec::new();
                 for heir in &heirs {
-                    let Some(class) = self.classes.get_mut(heir) else {
-                        continue;
-                    };
+                    let class = &self.classes[heir];
                     for own in [member.clone(), format!("{member}{SETTER}")] {
-                        if let Some(PlainMember { id, .. }) = class.members.remove(&own) {
+                        if let Some(PlainMember { id, .. }) = class.members.get(&own) {
                             let module = &self.modules[id.module];
                             if let Some(Stmt::ClassDef(of)) = module.ast.body.get(id.class) {
                                 places.push(module.loc(&of.body[id.stmt]));
                             }
-                            class.open.push(member.clone());
+                            gone.push((heir.clone(), member.clone(), own));
                         }
                     }
                 }
@@ -1341,6 +1344,13 @@ impl Slice {
                 places.sort();
                 places.dedup();
                 self.cut.push((whole, places, reason.clone()));
+            }
+        }
+        for (class, member, own) in gone {
+            if let Some(class) = self.classes.get_mut(&class)
+                && class.members.remove(&own).is_some()
+            {
+                class.open.push(member);
             }
         }
         Ok(())

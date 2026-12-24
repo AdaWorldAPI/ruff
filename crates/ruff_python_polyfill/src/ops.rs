@@ -412,7 +412,7 @@ pub fn neg(value: &Value) -> R {
     match num(value) {
         Some(Num::Int(i)) => i.checked_neg().map(Value::Int).ok_or_else(overflow),
         Some(Num::Float(f)) => Ok(Value::Float(-f)),
-        None => crate::date::neg(value).ok_or_else(|| {
+        None => crate::date::neg(value)?.ok_or_else(|| {
             Exc::type_error(format!(
                 "bad operand type for unary -: '{}'",
                 value.type_name()

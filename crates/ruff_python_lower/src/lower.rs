@@ -2759,8 +2759,9 @@ impl<'l, 'a> Body<'l, 'a> {
             let receiver = self.expr(&a.value)?;
             let boundary = &self.l.config.boundary;
             let answers = boundary.answers(name);
-            // Of what may also be a class the host answers for a part of.
-            let declared = answers || boundary.answers_member(name);
+            // Of what may be of a class that the host answers a part of.
+            let declared =
+                answers || boundary.answers_member(name) && self.receiver_model(&a.value).is_none();
             // A record has none of the methods that a list or a pattern has.
             let known = match self.receiver_model(&a.value) {
                 Some(_) => polyfill::recordset::NAMES.contains(&name),

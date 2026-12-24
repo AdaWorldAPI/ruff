@@ -375,7 +375,9 @@ fn span(span: Option<i128>) -> R {
 /// `span.total_seconds()`.
 pub(crate) fn total_seconds(span: i128) -> R<f64> {
     // Exact before the division, which then rounds once.
-    let exact = i64::try_from(span).ok().filter(|s| s.abs() < 1 << 53);
+    let exact = i64::try_from(span)
+        .ok()
+        .filter(|s| s.unsigned_abs() < 1 << 53);
     let exact = exact.ok_or_else(|| Exc::not_lowered("the seconds of centuries"))?;
     Ok(ops::float(exact) / 1e6)
 }
@@ -436,12 +438,12 @@ pub(crate) fn binary(op: Op, a: &Value, b: &Value) -> R<Option<Value>> {
     }))
 }
 
-pub(crate) fn neg(value: &Value) -> Option<Value> {
-    match value {
-        Value::Span(n) => Some(Value::Span(-n)),
+pub(crate) fn neg(value: &Value) -> R<Option<Value>> {
+    Ok(match value {
+        Value::Span(n) => Some(span(Some(-n))?),
         Value::Delta(r) => Some(Value::Delta(Rc::new(r.neg()))),
         _ => None,
-    }
+    })
 }
 
 pub(crate) fn attr(value: &Value, name: &str) -> Option<Value> {

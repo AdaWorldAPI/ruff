@@ -41,6 +41,12 @@ pub struct Match {
 /// A pattern of `re.X` without its spaces and comments, which count only in a
 /// class of characters or after a backslash.
 fn terse(pattern: &str) -> R<String> {
+    // Between the numbers of a repetition a space makes it a plain text.
+    let in_repetition = |out: &str| {
+        let (before, numbers) = out.rsplit_once('{')?;
+        let open = numbers.bytes().all(|b| b.is_ascii_digit() || b == b',');
+        (open && !before.ends_with('\\')).then_some(())
+    };
     let mut out = String::new();
     let mut chars = pattern.chars().peekable();
     // Whether in a class, and whether after the number of a group.
@@ -65,8 +71,14 @@ fn terse(pattern: &str) -> R<String> {
                 out.push(c);
             }
             ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c' | '#' if !class => {
-                if c == '#' {
+                if c == '#' && out.ends_with("(?") {
+                    // A comment that is a group of its own.
+                    out.truncate(out.len() - 2);
+                    chars.by_ref().find(|c| *c == ')');
+                } else if c == '#' {
                     chars.by_ref().find(|c| *c == '\n');
+                } else if in_repetition(&out).is_some() {
+                    return Err(Exc::not_lowered("a space after a brace of a pattern"));
                 }
                 if number && chars.peek().is_some_and(char::is_ascii_digit) {
                     return Err(Exc::not_lowered("a digit after the number of a group"));
@@ -83,6 +95,18 @@ fn terse(pattern: &str) -> R<String> {
         number = false;
     }
     Ok(out)
+}
+
+/// Whether a group turns `re.X` on or off, for which the engine has other
+/// rules.
+fn switches_spaces(pattern: &str) -> bool {
+    pattern.split("(?").skip(1).any(|group| {
+        let flags = group.split(|c: char| !(c.is_ascii_alphabetic() || c == '-'));
+        let flags = flags
+            .take(1)
+            .filter(|f| group[f.len()..].starts_with([':', ')']));
+        flags.into_iter().any(|flags| flags.contains('x'))
+    })
 }
 
 /// Python's spelling of a pattern in that of `fancy-regex`.
@@ -134,6 +158,9 @@ fn compiled(pattern: &str, anchor: Anchor) -> R<Rc<Regex>> {
     let key = (pattern.to_owned(), anchor);
     if let Some(known) = KNOWN.with(|known| known.borrow().get(&key).cloned()) {
         return Ok(known);
+    }
+    if switches_spaces(pattern) {
+        return Err(Exc::not_lowered(format!("the spaces of {pattern:?}")));
     }
     let own = translated(pattern);
     let regex = Regex::new(&match anchor {

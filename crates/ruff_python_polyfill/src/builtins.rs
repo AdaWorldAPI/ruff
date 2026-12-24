@@ -8,7 +8,7 @@ use std::rc::Rc;
 use sha2::{Digest as _, Sha256};
 
 use crate::call::{Args, Ctx, Params, call as call_value};
-use crate::iter::{Iter, Part, iter};
+use crate::iter::{Iter, Later, Part, Pulled, iter};
 use crate::ops::{self, Op};
 use crate::value::{Dict, Exc, R, Set, Value};
 
@@ -1017,13 +1017,12 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             };
             // One that already is a part goes on as another part.
             let part = match &*items.borrow() {
-                Iter::Tee { items, seen, at } => (Rc::clone(items), Rc::clone(seen), *at),
-                _ => (Rc::clone(&items), Rc::default(), 0),
+                Iter::Tee { items, at } => (Rc::clone(items), at.clone()),
+                _ => (Rc::new(Pulled::new(Rc::clone(&items))), Later::default()),
             };
             let parts = (0..n).map(|_| {
-                let (items, seen) = (Rc::clone(&part.0), Rc::clone(&part.1));
-                let at = part.2;
-                Iter::Tee { items, seen, at }.into_value()
+                let (items, at) = part.clone();
+                Iter::Tee { items, at }.into_value()
             });
             Value::tuple(parts.collect())
         }

@@ -2,10 +2,8 @@
 
 use std::fmt::Write as _;
 
-use std::rc::Rc;
-
 use crate::call::Args;
-use crate::value::{Exc, R, Value};
+use crate::value::{Dict, Exc, R, Value};
 
 /// `repr` of a float: the shortest digits that read back, in Python's layout.
 pub fn float_repr(f: f64) -> String {
@@ -224,37 +222,44 @@ impl Json<'_> {
     }
 }
 
-/// `outer` are the lists and dictionaries that the value is in, by address: one
-/// that is in itself has no end.
-fn json_within(value: &Value, outer: &mut Vec<usize>, how: &Json) -> R<String> {
-    let address = match value {
-        Value::List(l) => Some(Rc::as_ptr(l) as usize),
-        Value::Dict(d) => Some(Rc::as_ptr(d) as usize),
-        _ => None,
-    };
-    if let Some(address) = address {
-        if outer.contains(&address) {
-            return Err(Exc::new("ValueError", "Circular reference detected"));
-        }
-        outer.push(address);
-        let text = json_text(value, outer, how);
-        outer.pop();
-        return text;
+/// `outer` are the lists and dictionaries that the value is in, and what
+/// `default` was asked for: one that is in itself has no end.
+fn json_within(value: &Value, outer: &mut Vec<Value>, how: &Json) -> R<String> {
+    let has_own = matches!(
+        value,
+        Value::None
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Str(_)
+            | Value::Tuple(_)
+    );
+    if has_own {
+        return json_text(value, outer, how);
     }
-    json_text(value, outer, how)
+    let same = |other: &Value| match (value, other) {
+        // These are the same when they are equal.
+        (Value::Date(_), Value::Date(_)) | (Value::Span(_), Value::Span(_)) => value.py_eq(other),
+        _ => crate::ops::is(value, other),
+    };
+    if outer.iter().any(same) {
+        return Err(Exc::new("ValueError", "Circular reference detected"));
+    }
+    if outer.len() == 500 {
+        return Err(Exc::not_lowered("JSON of 500 levels"));
+    }
+    outer.push(value.clone());
+    let text = json_text(value, outer, how);
+    outer.pop();
+    text
 }
 
-fn json_text(value: &Value, outer: &mut Vec<usize>, how: &Json) -> R<String> {
+fn json_text(value: &Value, outer: &mut Vec<Value>, how: &Json) -> R<String> {
     let number = |f: f64| match f {
         f if f.is_nan() => "NaN".into(),
         f64::INFINITY => "Infinity".into(),
         f64::NEG_INFINITY => "-Infinity".into(),
         f => float_repr(f),
-    };
-    let mut list = |items: &[Value]| -> R<String> {
-        let items = items.iter().map(|item| json_within(item, outer, how));
-        let items = items.collect::<R<Vec<_>>>()?;
-        Ok(format!("[{}]", items.join(how.between_items)))
     };
     Ok(match value {
         Value::None => "null".into(),
@@ -263,10 +268,24 @@ fn json_text(value: &Value, outer: &mut Vec<usize>, how: &Json) -> R<String> {
         Value::Instance(i) if let Some(n) = i.number => n.to_string(),
         Value::Float(f) => number(*f),
         Value::Str(s) => json_quoted(s, how.ascii),
-        Value::Tuple(t) => list(t)?,
-        Value::List(l) => list(&l.borrow())?,
+        Value::Tuple(_) | Value::List(_) => {
+            // `default` may change a list, so it is asked again for each item.
+            let item = |at: usize| match value {
+                Value::List(l) => l.borrow().get(at).cloned(),
+                Value::Tuple(t) => t.get(at).cloned(),
+                _ => None,
+            };
+            let mut items = Vec::new();
+            while let Some(item) = item(items.len()) {
+                items.push(json_within(&item, outer, how)?);
+            }
+            format!("[{}]", items.join(how.between_items))
+        }
         Value::Dict(_) | Value::FrozenDict(_) => {
-            let items = value.with_dict(|d| -> R<Vec<String>> {
+            // The items as they are now, as Python takes them.
+            let now = value.with_dict(Dict::clone);
+            let items = {
+                let d = &now;
                 let item = |(key, value): (&crate::value::Key, &Value)| {
                     let key = match &key.0 {
                         Value::Str(s) => json_quoted(s, how.ascii),
@@ -299,8 +318,8 @@ fn json_text(value: &Value, outer: &mut Vec<usize>, how: &Json) -> R<String> {
                         return Err(refused);
                     }
                 }
-                items.into_iter().map(item).collect()
-            })?;
+                items.into_iter().map(item).collect::<R<Vec<String>>>()?
+            };
             format!("{{{}}}", items.join(how.between_items))
         }
         other if let Some((ctx, default)) = how.default => {
@@ -687,7 +706,7 @@ impl<'de> serde::de::Visitor<'de> for Reader {
     }
 
     fn visit_map<A: serde::de::MapAccess<'de>>(self, mut all: A) -> Result<Value, A::Error> {
-        let mut out = crate::value::Dict::default();
+        let mut out = Dict::default();
         while let Some((key, Read(value))) = all.next_entry::<String, Read>()? {
             let known = out.insert(Value::str(key), value);
             known.map_err(|_| serde::de::Error::custom("a key"))?;

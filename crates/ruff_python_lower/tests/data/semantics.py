@@ -2023,7 +2023,9 @@ ORDER = re.compile(r'''
 
 def case_verbose_patterns():
     spaced = re.compile('[ #]x \\#  # the end\n y', re.X)
+    comments = re.compile('(?# note\\n:ignored)a {1,2}  # not (?# this\n b\\{ 1', re.X)
     return [
+        [bool(comments.fullmatch(s)) for s in ('aab{1', 'ignoredab{1', 'ab{1')],
         [m and [m['field'], m['direction'], m['nulls']] for m in map(ORDER.match, ('a, B desc', 'a desc nulls last', 'a,', 'a b', 'a nulls  last', ''))],
         [bool(spaced.fullmatch(s)) for s in (' x#y', '#x#y', 'x#y', ' x #y')],
     ]
@@ -2065,6 +2067,35 @@ def case_several_from_one_iterator():
     return [seen, list(third), list(asked), next(first), list(second), list(first), len(itertools.tee([1], 3))]
 
 
+def case_a_tee_is_asked_while_it_asks():
+    def ask(n):
+        if n == 0:
+            try:
+                next(second)
+            except RuntimeError as e:
+                seen.append(str(e))
+        return n
+
+    seen = []
+    first, second = itertools.tee(map(ask, [0, 1]))
+    return [next(first), list(first), list(second), seen]
+
+
+def case_a_tee_that_is_far_ahead():
+    first, second = itertools.tee(range(200000))
+    total = sum(first)
+    return [total, next(second), next(second)]
+
+
+def case_no_first_items_after_an_error():
+    items = map(int, ['bad', '7'])
+    some = itertools.islice(items, 2)
+    try:
+        next(some)
+    except ValueError:
+        return [list(some), list(items)]
+
+
 def case_the_first_items():
     items = iter(range(6))
     some = itertools.islice(items, 2)
@@ -2090,6 +2121,26 @@ def case_json_with_a_default():
         return [str(value)] if isinstance(value, date) else sorted(value)
 
     return [json.dumps({'a': date(2024, 1, 2), 'b': [{3, 1}]}, default=shown), json.loads(json.dumps(['é', None], ensure_ascii=False, default=None))]
+
+
+def case_json_of_what_changes_meanwhile():
+    def shown(value):
+        items.append(1)
+        named['c'] = 3
+        return value.isoformat()
+
+    items, named = [date(2024, 1, 2)], {'a': date(2024, 1, 3), 'b': 2}
+    return [json.dumps(items, default=shown), json.dumps(named, default=shown), len(items), len(named)]
+
+
+def case_json_without_an_end():
+    out = []
+    for value in ({1}, date(2024, 1, 2)):
+        try:
+            json.dumps([value], default=lambda x: x)
+        except ValueError as e:
+            out.append(str(e))
+    return out
 
 
 def case_deep_copies():
@@ -2131,6 +2182,15 @@ def case_spans_of_time():
     ]
 
 
+def case_a_span_without_an_opposite():
+    out = [str(-timedelta(days=999999999))]
+    try:
+        out.append(-timedelta(days=999999999, microseconds=1))
+    except OverflowError:
+        out.append('none')
+    return out
+
+
 def case_a_time_after_the_last():
     try:
         return datetime(9999, 12, 31, 23, 59, 59) + timedelta(seconds=1)
@@ -2148,3 +2208,15 @@ def case_not_lowered_is_a_digit_after_the_number_of_a_group():
 
 def case_not_lowered_is_a_large_integer_of_json():
     return json.loads('{"a": 123456789012345678901234567890}')
+
+
+def case_not_lowered_is_a_space_in_a_repetition():
+    return bool(re.compile('a{1, 2}', re.X).match('a'))
+
+
+def case_not_lowered_is_a_group_with_its_own_spaces():
+    return bool(re.compile('(?-x:a b)', re.X).match('a b'))
+
+
+def case_not_lowered_is_a_span_of_centuries_in_seconds():
+    return timedelta(microseconds=-9223372036854775807 - 1).total_seconds()

@@ -394,7 +394,10 @@ pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -
         }
         "with_user" => {
             let user = match p.required("user")? {
-                user if !user.truthy() => return Ok(Value::Records(Rc::clone(r))),
+                user if !user.truthy() => {
+                    p.finish()?;
+                    return Ok(Value::Records(Rc::clone(r)));
+                }
                 Value::Int(user) => user,
                 Value::Records(user) if user.ids.len() == 1 => user.ids[0],
                 _ => return Err(Exc::type_error("with_user() takes a user")),
@@ -594,5 +597,12 @@ mod tests {
         assert_eq!(of(user), (Some(7), false));
         assert_eq!(of(Value::Int(1)), (Some(1), true));
         assert_eq!(of(Value::Bool(false)), (None, true));
+        let two = crate::Args::new()
+            .pos(Value::Bool(false))
+            .pos(Value::Int(7));
+        let error = crate::ops::call_method(&ctx, &records, "with_user", two)
+            .err()
+            .unwrap();
+        assert_eq!(&*error.kind, "TypeError");
     }
 }
