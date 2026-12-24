@@ -1224,6 +1224,8 @@ def case_moments():
     return [
         early.date(), late.date() == date(2024, 2, 29), str(early), str(late), early < late, early == datetime(2024, 2, 29, 0, 0),
         {early: 1}.get(datetime(2024, 2, 29)), early, late, datetime(1999, 12, 31, 1, 2, 3), bool(early), early == early.date(),
+        early.isoformat(), late.isoformat(), isinstance(late, date), isinstance(late, datetime), early is early, early is late,
+        [late.year, late.month, late.day, late.hour, late.minute, late.second, late.microsecond],
     ]
 
 
@@ -1236,6 +1238,7 @@ def case_hashes():
     return [
         hashlib.sha256(text.encode('utf-8')).hexdigest(), hashlib.sha256('a'.encode()).hexdigest(), hashlib.sha256().hexdigest(),
         'a'.encode() == 'a'.encode('utf-8'), 'a'.encode() == 'a', bool(''.encode()),
+        len('Grüße'.encode()), str('Grüße'.encode()), repr('\\ \'\n\t\r\0'.encode()), repr('"\''.encode()),
     ]
 
 

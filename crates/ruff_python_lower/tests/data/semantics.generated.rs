@@ -1330,14 +1330,14 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.case_getattr"))
 }
 
-/// `semantics.case_hashes`, semantics.py:1234-1239
+/// `semantics.case_hashes`, semantics.py:1236-1242
 pub fn semantics__case_hashes(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_hashes", args);
 p.finish()?;
 let mut l_text = rt::Value::Unbound;
 l_text = rt::Value::str("Grüße, {\"a\":1}");
-return Ok(rt::Value::list(vec![rt::ops::call_method(ctx, &rt::builtins::call(ctx, "hashlib.sha256", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::call::load(&l_text, "text")?, "encode", rt::Args::new().pos(rt::Value::str("utf-8")))?))?, "hexdigest", rt::Args::new())?, rt::ops::call_method(ctx, &rt::builtins::call(ctx, "hashlib.sha256", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::Value::str("a"), "encode", rt::Args::new())?))?, "hexdigest", rt::Args::new())?, rt::ops::call_method(ctx, &rt::builtins::call(ctx, "hashlib.sha256", rt::Args::new())?, "hexdigest", rt::Args::new())?, rt::Value::Bool({ let c1 = rt::ops::call_method(ctx, &rt::Value::str("a"), "encode", rt::Args::new())?; let c2 = rt::ops::call_method(ctx, &rt::Value::str("a"), "encode", rt::Args::new().pos(rt::Value::str("utf-8")))?; c1.py_eq(&c2) }), rt::Value::Bool({ let c3 = rt::ops::call_method(ctx, &rt::Value::str("a"), "encode", rt::Args::new())?; let c4 = rt::Value::str("a"); c3.py_eq(&c4) }), rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::Value::str(""), "encode", rt::Args::new())?))?]));
+return Ok(rt::Value::list(vec![rt::ops::call_method(ctx, &rt::builtins::call(ctx, "hashlib.sha256", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::call::load(&l_text, "text")?, "encode", rt::Args::new().pos(rt::Value::str("utf-8")))?))?, "hexdigest", rt::Args::new())?, rt::ops::call_method(ctx, &rt::builtins::call(ctx, "hashlib.sha256", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::Value::str("a"), "encode", rt::Args::new())?))?, "hexdigest", rt::Args::new())?, rt::ops::call_method(ctx, &rt::builtins::call(ctx, "hashlib.sha256", rt::Args::new())?, "hexdigest", rt::Args::new())?, rt::Value::Bool({ let c1 = rt::ops::call_method(ctx, &rt::Value::str("a"), "encode", rt::Args::new())?; let c2 = rt::ops::call_method(ctx, &rt::Value::str("a"), "encode", rt::Args::new().pos(rt::Value::str("utf-8")))?; c1.py_eq(&c2) }), rt::Value::Bool({ let c3 = rt::ops::call_method(ctx, &rt::Value::str("a"), "encode", rt::Args::new())?; let c4 = rt::Value::str("a"); c3.py_eq(&c4) }), rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::Value::str(""), "encode", rt::Args::new())?))?, rt::builtins::call(ctx, "len", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::Value::str("Grüße"), "encode", rt::Args::new())?))?, rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::Value::str("Grüße"), "encode", rt::Args::new())?))?, rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::Value::str("\\ '\n\t\r\0"), "encode", rt::Args::new())?))?, rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::Value::str("\"'"), "encode", rt::Args::new())?))?]));
 Ok(rt::Value::None)
     };
     run(ctx, args).map_err(|e| e.at("semantics.case_hashes"))
@@ -1541,7 +1541,7 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.case_logging_returns_nothing"))
 }
 
-/// `semantics.case_managers_are_equal_to_themselves`, semantics.py:1242-1247
+/// `semantics.case_managers_are_equal_to_themselves`, semantics.py:1245-1250
 pub fn semantics__case_managers_are_equal_to_themselves(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_managers_are_equal_to_themselves", args);
@@ -1729,7 +1729,7 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.case_module_state_is_shared"))
 }
 
-/// `semantics.case_moment_out_of_range`, semantics.py:1230-1231
+/// `semantics.case_moment_out_of_range`, semantics.py:1232-1233
 pub fn semantics__case_moment_out_of_range(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_moment_out_of_range", args);
@@ -1740,7 +1740,7 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.case_moment_out_of_range"))
 }
 
-/// `semantics.case_moments`, semantics.py:1222-1227
+/// `semantics.case_moments`, semantics.py:1222-1229
 pub fn semantics__case_moments(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_moments", args);
@@ -1755,7 +1755,7 @@ l_early = i3;
 let i4 = u2.next().unwrap_or(rt::Value::None);
 l_late = i4;
 }
-return Ok(rt::Value::list(vec![rt::ops::call_method(ctx, &rt::call::load(&l_early, "early")?, "date", rt::Args::new())?, rt::Value::Bool({ let c5 = rt::ops::call_method(ctx, &rt::call::load(&l_late, "late")?, "date", rt::Args::new())?; let c6 = rt::builtins::call(ctx, "datetime.date", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(2)).pos(rt::Value::Int(29)))?; c5.py_eq(&c6) }), rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_early, "early")?))?, rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_late, "late")?))?, rt::Value::Bool({ let c7 = rt::call::load(&l_early, "early")?; let c8 = rt::call::load(&l_late, "late")?; rt::ops::lt(&c7, &c8)? }), rt::Value::Bool({ let c9 = rt::call::load(&l_early, "early")?; let c10 = rt::builtins::call(ctx, "datetime.datetime", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(2)).pos(rt::Value::Int(29)).pos(rt::Value::Int(0)).pos(rt::Value::Int(0)))?; c9.py_eq(&c10) }), rt::ops::call_method(ctx, &{ let mut d11 = rt::Dict::default(); d11.insert(rt::call::load(&l_early, "early")?, rt::Value::Int(1))?; rt::Value::dict(d11) }, "get", rt::Args::new().pos(rt::builtins::call(ctx, "datetime.datetime", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(2)).pos(rt::Value::Int(29)))?))?, rt::call::load(&l_early, "early")?, rt::call::load(&l_late, "late")?, rt::builtins::call(ctx, "datetime.datetime", rt::Args::new().pos(rt::Value::Int(1999)).pos(rt::Value::Int(12)).pos(rt::Value::Int(31)).pos(rt::Value::Int(1)).pos(rt::Value::Int(2)).pos(rt::Value::Int(3)))?, rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::call::load(&l_early, "early")?))?, rt::Value::Bool({ let c12 = rt::call::load(&l_early, "early")?; let c13 = rt::ops::call_method(ctx, &rt::call::load(&l_early, "early")?, "date", rt::Args::new())?; c12.py_eq(&c13) })]));
+return Ok(rt::Value::list(vec![rt::ops::call_method(ctx, &rt::call::load(&l_early, "early")?, "date", rt::Args::new())?, rt::Value::Bool({ let c5 = rt::ops::call_method(ctx, &rt::call::load(&l_late, "late")?, "date", rt::Args::new())?; let c6 = rt::builtins::call(ctx, "datetime.date", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(2)).pos(rt::Value::Int(29)))?; c5.py_eq(&c6) }), rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_early, "early")?))?, rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_late, "late")?))?, rt::Value::Bool({ let c7 = rt::call::load(&l_early, "early")?; let c8 = rt::call::load(&l_late, "late")?; rt::ops::lt(&c7, &c8)? }), rt::Value::Bool({ let c9 = rt::call::load(&l_early, "early")?; let c10 = rt::builtins::call(ctx, "datetime.datetime", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(2)).pos(rt::Value::Int(29)).pos(rt::Value::Int(0)).pos(rt::Value::Int(0)))?; c9.py_eq(&c10) }), rt::ops::call_method(ctx, &{ let mut d11 = rt::Dict::default(); d11.insert(rt::call::load(&l_early, "early")?, rt::Value::Int(1))?; rt::Value::dict(d11) }, "get", rt::Args::new().pos(rt::builtins::call(ctx, "datetime.datetime", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(2)).pos(rt::Value::Int(29)))?))?, rt::call::load(&l_early, "early")?, rt::call::load(&l_late, "late")?, rt::builtins::call(ctx, "datetime.datetime", rt::Args::new().pos(rt::Value::Int(1999)).pos(rt::Value::Int(12)).pos(rt::Value::Int(31)).pos(rt::Value::Int(1)).pos(rt::Value::Int(2)).pos(rt::Value::Int(3)))?, rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::call::load(&l_early, "early")?))?, rt::Value::Bool({ let c12 = rt::call::load(&l_early, "early")?; let c13 = rt::ops::call_method(ctx, &rt::call::load(&l_early, "early")?, "date", rt::Args::new())?; c12.py_eq(&c13) }), rt::ops::call_method(ctx, &rt::call::load(&l_early, "early")?, "isoformat", rt::Args::new())?, rt::ops::call_method(ctx, &rt::call::load(&l_late, "late")?, "isoformat", rt::Args::new())?, rt::builtins::call(ctx, "isinstance", rt::Args::new().pos(rt::call::load(&l_late, "late")?).pos(rt::Value::Builtin("datetime.date")))?, rt::builtins::call(ctx, "isinstance", rt::Args::new().pos(rt::call::load(&l_late, "late")?).pos(rt::Value::Builtin("datetime.datetime")))?, rt::Value::Bool({ let c14 = rt::call::load(&l_early, "early")?; let c15 = rt::call::load(&l_early, "early")?; rt::ops::is(&c14, &c15) }), rt::Value::Bool({ let c16 = rt::call::load(&l_early, "early")?; let c17 = rt::call::load(&l_late, "late")?; rt::ops::is(&c16, &c17) }), rt::Value::list(vec![rt::ops::attr(ctx, &rt::call::load(&l_late, "late")?, "year")?, rt::ops::attr(ctx, &rt::call::load(&l_late, "late")?, "month")?, rt::ops::attr(ctx, &rt::call::load(&l_late, "late")?, "day")?, rt::ops::attr(ctx, &rt::call::load(&l_late, "late")?, "hour")?, rt::ops::attr(ctx, &rt::call::load(&l_late, "late")?, "minute")?, rt::ops::attr(ctx, &rt::call::load(&l_late, "late")?, "second")?, rt::ops::attr(ctx, &rt::call::load(&l_late, "late")?, "microsecond")?])]));
 Ok(rt::Value::None)
     };
     run(ctx, args).map_err(|e| e.at("semantics.case_moments"))
@@ -1860,7 +1860,7 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.case_not_lowered_is_not_caught"))
 }
 
-/// `semantics.case_not_lowered_is_not_replaced_by_an_exit`, semantics.py:1258-1263
+/// `semantics.case_not_lowered_is_not_replaced_by_an_exit`, semantics.py:1261-1266
 pub fn semantics__case_not_lowered_is_not_replaced_by_an_exit(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_not_lowered_is_not_replaced_by_an_exit", args);
@@ -4350,7 +4350,7 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.remember"))
 }
 
-/// `semantics.replacing`, semantics.py:1250-1255
+/// `semantics.replacing`, semantics.py:1253-1258
 pub fn semantics__replacing(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("replacing", args);

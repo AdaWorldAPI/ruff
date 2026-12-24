@@ -386,7 +386,10 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 Value::Bool(!s.is_empty() && s.as_bytes().iter().all(fits))
             }
             "removeprefix" | "removesuffix" => {
-                let part = text(&p.required("prefix")?)?;
+                let part = p.positional_only().ok_or_else(|| {
+                    Exc::type_error(format!("str.{name}() takes exactly one argument (0 given)"))
+                })?;
+                let part = text(&part)?;
                 let rest = if name == "removeprefix" {
                     s.strip_prefix(&*part)
                 } else {
@@ -487,7 +490,11 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             _ => return Err(missing()),
         },
         Value::Date(d) => crate::date::method(*d, name, &mut p)?.ok_or_else(missing)?,
-        Value::DateTime(d) if name == "date" => Value::Date(d.date),
+        Value::DateTime(d) => match name {
+            "date" => Value::Date(d.date),
+            "isoformat" => Value::str(d.to_string().replacen(' ', "T", 1)),
+            _ => return Err(Exc::not_lowered(format!("datetime.{name}()"))),
+        },
         Value::Digest(digest) if name == "hexdigest" => {
             let mut text = String::new();
             for byte in &**digest {

@@ -507,6 +507,10 @@ pub fn is(a: &Value, b: &Value) -> bool {
         (Value::Sql(x), Value::Sql(y)) => Rc::ptr_eq(x, y),
         (Value::Env(_), Value::Env(_)) => a.py_eq(b),
         (Value::Builtin(x), Value::Builtin(y)) => x == y,
+        (Value::DateTime(x), Value::DateTime(y)) => Rc::ptr_eq(x, y),
+        (Value::Bytes(x), Value::Bytes(y)) | (Value::Digest(x), Value::Digest(y)) => {
+            Rc::ptr_eq(x, y)
+        }
         _ => false,
     }
 }
@@ -731,7 +735,7 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
             "_" => Ok(Value::Builtin("odoo.translate")),
             _ => ctx.host.env_attr(env, name),
         },
-        Value::Date(_) | Value::Days(_) | Value::Delta(_)
+        Value::Date(_) | Value::DateTime(_) | Value::Days(_) | Value::Delta(_)
             if let Some(part) = crate::date::attr(value, name) =>
         {
             Ok(part)

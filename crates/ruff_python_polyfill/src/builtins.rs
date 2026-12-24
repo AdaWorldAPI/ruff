@@ -353,6 +353,7 @@ fn is_instance(value: &Value, class: &Value) -> R<bool> {
             ("odoo.Model", Value::Records(_))
             | ("int", Value::Bool(_))
             | ("dict", Value::FrozenDict(_))
+            | ("datetime.date", Value::DateTime(_))
             | ("object", _) => true,
             ("dateutil.relativedelta.relativedelta", v) => matches!(v, Value::Delta(_)),
             ("odoo.SQL", v) => matches!(v, Value::Sql(_)),
@@ -850,6 +851,7 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
 /// `len(value)`.
 pub fn len(value: &Value) -> R<i64> {
     let n = match value {
+        Value::Bytes(b) => b.len(),
         Value::Str(s) => s.chars().count(),
         Value::Tuple(t) => t.len(),
         Value::List(l) => l.borrow().len(),

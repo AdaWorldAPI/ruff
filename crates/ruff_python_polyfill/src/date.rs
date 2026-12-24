@@ -1,6 +1,7 @@
 //! Calendar dates, spans of days and `dateutil`'s `relativedelta` over them.
 //!
-//! There is no time of day: what would need one raises `NotLoweredError`.
+//! A time of day is only kept, compared and shown: what would calculate with
+//! one raises `NotLoweredError`.
 
 use std::fmt::Write as _;
 use std::rc::Rc;
@@ -360,7 +361,8 @@ pub(crate) fn binary(op: Op, a: &Value, b: &Value) -> R<Option<Value>> {
         (Op::Sub, Value::Delta(x), Value::Delta(y)) => Value::Delta(Rc::new(y.neg().plus(**x)?)),
         // `'%s' % value` is the string's operation.
         (Op::Mod, Value::Str(_), _) => return Ok(None),
-        (_, Value::Delta(_) | Value::Days(_), _) | (_, _, Value::Delta(_) | Value::Days(_)) => {
+        (_, Value::Delta(_) | Value::Days(_) | Value::DateTime(_), _)
+        | (_, _, Value::Delta(_) | Value::Days(_) | Value::DateTime(_)) => {
             return Err(Exc::not_lowered(format!(
                 "this operation on '{}' and '{}'",
                 a.type_name(),
@@ -380,6 +382,16 @@ pub(crate) fn neg(value: &Value) -> Option<Value> {
 }
 
 pub(crate) fn attr(value: &Value, name: &str) -> Option<Value> {
+    if let Value::DateTime(moment) = value {
+        let [hour, minute, second, microsecond] = moment.parts();
+        return match name {
+            "hour" => Some(Value::Int(hour)),
+            "minute" => Some(Value::Int(minute)),
+            "second" => Some(Value::Int(second)),
+            "microsecond" => Some(Value::Int(microsecond)),
+            _ => attr(&Value::Date(moment.date), name),
+        };
+    }
     let part = |p: Option<i64>| p.map_or(Value::None, Value::Int);
     Some(match (value, name) {
         (Value::Date(d), "year") => Value::Int(d.year),
@@ -458,6 +470,7 @@ fn to_date(value: &Value) -> R {
     match value {
         v if !v.truthy() => Ok(Value::None),
         Value::Date(d) => Ok(Value::Date(*d)),
+        Value::DateTime(d) => Ok(Value::Date(d.date)),
         Value::Str(s) => {
             let head: String = s.chars().take(10).collect();
             Date::parse(&head).map(Value::Date)
@@ -572,6 +585,7 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
         "odoo.fields.Date.to_string" => match p.required("value")? {
             v if !v.truthy() => Value::Bool(false),
             Value::Date(d) => Value::str(strftime(d, "%Y-%m-%d")?),
+            Value::DateTime(d) => Value::str(strftime(d.date, "%Y-%m-%d")?),
             other => return Err(ops::no_attribute(&other, "strftime")),
         },
         "datetime.timedelta" => {

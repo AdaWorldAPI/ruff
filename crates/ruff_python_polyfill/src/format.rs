@@ -45,6 +45,34 @@ pub fn str(value: &Value) -> String {
     }
 }
 
+fn bytes_repr(bytes: &[u8]) -> String {
+    let quote = if bytes.contains(&b'\'') && !bytes.contains(&b'"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut out = format!("b{quote}");
+    for byte in bytes {
+        match byte {
+            b'\t' => out.push_str("\\t"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\\' => out.push_str("\\\\"),
+            0x20..=0x7e => {
+                if char::from(*byte) == quote {
+                    out.push('\\');
+                }
+                out.push(char::from(*byte));
+            }
+            _ => {
+                let _ = write!(out, "\\x{byte:02x}");
+            }
+        }
+    }
+    out.push(quote);
+    out
+}
+
 fn quoted(s: &str) -> String {
     let quote = if s.contains('\'') && !s.contains('"') {
         '"'
@@ -84,6 +112,7 @@ pub fn repr(value: &Value) -> String {
         Value::Str(s) => quoted(s),
         Value::Date(d) => d.repr(),
         Value::DateTime(d) => d.repr(),
+        Value::Bytes(b) => bytes_repr(b),
         Value::Days(n) => crate::date::span_repr(*n),
         Value::Delta(r) => r.repr(),
         Value::Sql(s) => s.repr(),

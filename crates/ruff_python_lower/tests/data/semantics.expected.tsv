@@ -30,7 +30,7 @@ case_float_repr	[0.00020842566672299982, -0.0043107419777740665, -0.036147480157
 case_formats	['1.234567890000000e+03', '1234.57', '1234.568', '1.23e-04', '007', '-007', '1234.56789', '31234.56789', '2.67', 'a-00042', 'z 2.2%', '1.0', 'None', '"it\'s"', 'ü']
 case_generators_that_read_what_they_feed	[[1, 2, 3], [0, 1, 2, 3, 4, 5], {'a': 2, 'b': 1}, [1, 'stopped']]
 case_getattr	[2024, 'none', True, False]
-case_hashes	['0f682ba8ed10d4fa9702a4057f83c17e90f295e91bc2dab24ec1800ca85561bc', 'ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', True, False, False]
+case_hashes	['0f682ba8ed10d4fa9702a4057f83c17e90f295e91bc2dab24ec1800ca85561bc', 'ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', True, False, False, 7, "b'Gr\\xc3\\xbc\\xc3\\x9fe'", 'b"\\\\ \'\\n\\t\\r\\x00"', 'b\'"\\\'\'']
 case_identity	[True, False, True, True, True, True, False]
 case_integer_edges	[False, True, True, [9007199254740992.0, 9007199254740993], 'i', 'i', 'ab', [], (1, 1), 'x', 1000, -7, 10.5]
 case_isinstance	[True, True, False, True, True, True]
@@ -53,7 +53,7 @@ case_missing_argument	!TypeError
 case_module_names	[0.1, 3, [('high', 9.5), ('low', 0.1)], 3]
 case_module_state_is_shared	[[1, 2], True, False, True]
 case_moment_out_of_range	!ValueError
-case_moments	[datetime.date(2024, 2, 29), True, '2024-02-29 00:00:00', '2024-02-29 23:05:07.000120', True, True, 1, datetime.datetime(2024, 2, 29, 0, 0), datetime.datetime(2024, 2, 29, 23, 5, 7, 120), datetime.datetime(1999, 12, 31, 1, 2, 3), True, False]
+case_moments	[datetime.date(2024, 2, 29), True, '2024-02-29 00:00:00', '2024-02-29 23:05:07.000120', True, True, 1, datetime.datetime(2024, 2, 29, 0, 0), datetime.datetime(2024, 2, 29, 23, 5, 7, 120), datetime.datetime(1999, 12, 31, 1, 2, 3), True, False, '2024-02-29T00:00:00', '2024-02-29T23:05:07.000120', True, True, True, False, [2024, 2, 29, 23, 5, 7, 120]]
 case_next_leaves_a_map_to_its_function	[(1, True, (2, True, (3, True, (4, True, None)))), [1, [2, [3]]], []]
 case_not_lowered_is_a_name_bound_twice	2
 case_not_lowered_is_a_nan_in_a_sequence	[0, 1]
