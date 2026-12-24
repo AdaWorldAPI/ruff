@@ -25,6 +25,8 @@ case_isinstance	[True, True, False, True, True, True]
 case_key_error	!KeyError
 case_keyword_twice	!TypeError
 case_keywords_named_like_parameters	[{'iterable': 5}, {'other': 1, 'key': 2}, 1]
+case_map_is_lazy	[[], 1, [1], [4], [1, 2], [7, 8], None]
+case_map_raises_when_it_gets_there	[1, 'refused']
 case_match	['bit', 'bit', 'bit', 'none', 'letter', 'else', 'else']
 case_missing_argument	!TypeError
 case_module_names	[0.1, 3, [('high', 9.5), ('low', 0.1)], 3]
