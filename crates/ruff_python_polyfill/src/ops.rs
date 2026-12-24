@@ -274,6 +274,9 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> R {
     if let Some(out) = crate::date::binary(op, a, b)? {
         return Ok(out);
     }
+    if let Some(out) = crate::domain::binary(op, a, b) {
+        return Ok(out);
+    }
     match (op, a, b) {
         (Op::Add, Value::Str(x), Value::Str(y)) => return Ok(Value::str(format!("{x}{y}"))),
         (Op::Add, Value::List(x), Value::List(y)) => {
@@ -505,6 +508,11 @@ pub fn is(a: &Value, b: &Value) -> bool {
         (Value::StackMap(x), Value::StackMap(y)) => Rc::ptr_eq(x, y),
         (Value::Func(x), Value::Func(y)) => Rc::ptr_eq(&x.f, &y.f),
         (Value::Sql(x), Value::Sql(y)) => Rc::ptr_eq(x, y),
+        // There is one domain for everything and one for nothing.
+        (Value::Domain(x), Value::Domain(y)) => {
+            Rc::ptr_eq(x, y)
+                || matches!((&**x, &**y), (crate::Domain::Bool(x), crate::Domain::Bool(y)) if x == y)
+        }
         (Value::Env(_), Value::Env(_)) => a.py_eq(b),
         (Value::Builtin(x), Value::Builtin(y)) => x == y,
         (Value::DateTime(x), Value::DateTime(y)) => Rc::ptr_eq(x, y),
@@ -788,6 +796,19 @@ pub fn call_method(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> 
         Value::Env(_) => call(ctx, &attr(ctx, value, name)?, args),
         Value::Field(field) => ctx.host.field_call(ctx, &field.0, &field.1, name, args),
         other => crate::methods::call(ctx, other, name, args),
+    }
+}
+
+/// `~value`.
+pub fn invert(value: &Value) -> R {
+    match value {
+        Value::Int(i) => Ok(Value::Int(!i)),
+        Value::Bool(b) => Ok(Value::Int(!i64::from(*b))),
+        Value::Domain(d) => Ok(Value::Domain(Rc::clone(d).negated())),
+        other => Err(Exc::type_error(format!(
+            "bad operand type for unary ~: '{}'",
+            other.type_name()
+        ))),
     }
 }
 

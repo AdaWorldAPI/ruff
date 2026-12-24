@@ -34,6 +34,7 @@ case_getattr	[2024, 'none', True, False]
 case_hashes	['0f682ba8ed10d4fa9702a4057f83c17e90f295e91bc2dab24ec1800ca85561bc', 'ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', True, False, False, 7, "b'Gr\\xc3\\xbc\\xc3\\x9fe'", 'b"\\\\ \'\\n\\t\\r\\x00"', 'b\'"\\\'\'', b'a', b'a']
 case_identity	[True, False, True, True, True, True, False]
 case_integer_edges	[False, True, True, [9007199254740992.0, 9007199254740993], 'i', 'i', 'ab', [], (1, 1), 'x', 1000, -7, 10.5]
+case_inverted	[-6, 0, -1]
 case_isinstance	[True, True, False, True, True, True]
 case_iter_of_an_iterator_is_the_iterator	[True, [1]]
 case_json	['{"a": [1, 2.0, [true, null]], "1": -0.0, "2.5": "x", "null": {}, "false": []}', '1e+16', '1e-07', '"q\\"b\\\\s/\\n\\r\\t\\b\\f\\u0000\\u001f\\u007f \\u00e9 \\u20ac \\ud83d\\ude00"', '[Infinity, -Infinity, NaN]', '[]']
@@ -56,6 +57,7 @@ case_module_state_is_shared	[[1, 2], True, False, True]
 case_moment_out_of_range	!ValueError
 case_moments	[datetime.date(2024, 2, 29), True, '2024-02-29 00:00:00', '2024-02-29 23:05:07.000120', True, True, 1, datetime.datetime(2024, 2, 29, 0, 0), datetime.datetime(2024, 2, 29, 23, 5, 7, 120), datetime.datetime(1999, 12, 31, 1, 2, 3), True, False, '2024-02-29T00:00:00', '2024-02-29T23:05:07.000120', True, True, True, False, [2024, 2, 29, 23, 5, 7, 120]]
 case_next_leaves_a_map_to_its_function	[(1, True, (2, True, (3, True, (4, True, None)))), [1, [2, [3]]], []]
+case_not_implemented	[True, False, True]
 case_not_lowered_is_a_name_bound_twice	2
 case_not_lowered_is_a_nan_in_a_sequence	[0, 1]
 case_not_lowered_is_a_raise_with_a_cause	!ValueError
