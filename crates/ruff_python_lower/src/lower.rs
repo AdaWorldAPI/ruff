@@ -1946,12 +1946,28 @@ impl<'l, 'a> Body<'l, 'a> {
         true
     }
 
+    /// Whether this is `super()`, or `super(Class, self)` in a method of that
+    /// class, which is the same.
+    fn is_plain_super(&self, inner: &ExprCall) -> bool {
+        if inner.arguments.is_empty() {
+            return true;
+        }
+        let (Some((model, name, nth)), Some(receiver)) = (&self.owner, &self.receiver) else {
+            return false;
+        };
+        let defs = self.l.slice.methods.get(&(model.clone(), name.clone()));
+        let own = defs.and_then(|defs| self.l.slice.class_name(*defs.get(*nth)?));
+        inner.arguments.keywords.is_empty()
+            && matches!(&*inner.arguments.args, [Expr::Name(class), Expr::Name(object)]
+                if Some(class.id.as_str()) == own && object.id.as_str() == receiver)
+    }
+
     fn super_call(&mut self, c: &ExprCall, name: &str, inner: &ExprCall) -> R {
         let function_frames = self.frames.iter().filter(|f| f.function).count();
         let (Some((model, own, nth)), Some(receiver), true, 1) = (
             self.owner.clone(),
             self.receiver.clone(),
-            inner.arguments.is_empty(),
+            self.is_plain_super(inner),
             function_frames,
         ) else {
             return self.fail(c, Reason::Super, format!("super().{name}"));

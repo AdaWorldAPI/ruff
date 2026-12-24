@@ -267,6 +267,26 @@ fn super_of_the_earliest_definition_is_the_hosts() {
     assert!(done.py_eq(&rt::Value::Int(3)), "{done:?}");
 }
 
+#[test]
+fn super_may_name_its_own_class() {
+    let slag = |arguments: &str| {
+        let config = config(&["shape.area"], "");
+        let text = EXTENSION.replace("super()", &format!("super({arguments})"));
+        let read = |p: &str| Ok(if p == "base.py" { BASE } else { &text }.to_owned());
+        let compiled = compile(&config, &read).unwrap();
+        let code = emit::lib_rs(&config, &compiled);
+        let resolved = code.contains("self::shape__area__0(ctx, rt::Args::new().pos(");
+        let slag = report::report(&config, &compiled).not_lowered;
+        assert_eq!(resolved, slag == 0, "{arguments}");
+        slag
+    };
+    assert_eq!(slag("Shape, self"), 0);
+    // Another class begins the search elsewhere, and another object is not
+    // the one the method was called on.
+    assert_eq!(slag("Circle, self"), 1);
+    assert_eq!(slag("Shape, other"), 1);
+}
+
 /// What a mixin of the slice defines comes before the host's.
 #[test]
 fn super_does_not_skip_a_mixin_for_the_host() {
