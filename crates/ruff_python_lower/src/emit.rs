@@ -53,6 +53,7 @@ pub fn lib_rs(config: &Config, compiled: &Compiled) -> String {
             }
         }
     }
+    methods.retain(|(model, name, _)| !slice.is_shadowed(model, name));
     methods.sort_unstable();
     out.push_str("/// The overriding definition of every method compiled, sorted by model and name.\npub static METHODS: &[rt::Method] = &[\n");
     for (model, name, ident) in methods {

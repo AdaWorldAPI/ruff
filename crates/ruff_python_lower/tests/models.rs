@@ -766,6 +766,95 @@ fn class_attributes_and_properties() {
     assert_eq!(compiled(&["late.f"]).1.len(), 1);
 }
 
+/// What a model has under one name is what comes first in its lineage, be it
+/// called or read.
+#[test]
+fn an_attribute_replaces_a_method_and_a_method_an_attribute() {
+    let text = "
+class A(Model):
+    _name = 'a'
+    _both = 'read'
+    def _kind(self):
+        return 'called'
+    def f(self):
+        return [self._kind, self._both]
+class B(Model):
+    _name = 'b'
+    _inherit = 'a'
+    _kind = 'read'
+    def _both(self):
+        return 'called'
+";
+    let config = config(&["a.f"], "");
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let code = emit::lib_rs(&config, &compile(&config, &read).unwrap());
+    for (model, name, there) in [
+        ("a", "_kind", true),
+        ("a", "_kind@get", false),
+        ("a", "_both", false),
+        ("a", "_both@get", true),
+        ("b", "_kind", false),
+        ("b", "_kind@get", true),
+        ("b", "_both", true),
+        ("b", "_both@get", false),
+    ] {
+        let row = format!("rt::Method {{ model: {model:?}, name: {name:?}, ");
+        assert_eq!(code.contains(&row), there, "{row}: {code}");
+    }
+}
+
+/// An attribute that names an earlier one has the very same value. A function
+/// in a class body does not see the class.
+#[test]
+fn a_class_attribute_takes_what_another_has() {
+    let text = "
+import odoo.fields
+from odoo import fields as kinds
+from odoo.fields import Char
+shared = 1
+class M(Model):
+    _name = 'm'
+    shared = []
+    both = [shared, shared]
+    later = lambda: shared
+    mixed = [shared, lambda: shared]
+    drawn = [x for x in shared]
+    inner = [shared for x in ()]
+    a, b = 1, 2
+    one = odoo.fields.Char()
+    two = kinds.Char()
+    three = Char()
+    def f(self):
+        return [self.both, self.drawn]
+    def g(self):
+        return [self.later, self.inner]
+    def h(self):
+        return self.mixed
+    def fields(self):
+        return [self.one, self.two, self.three]
+";
+    let compiled = |root: &str| {
+        let config = config(&[root], "");
+        let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+        let compiled = compile(&config, &read).unwrap();
+        let failed = report::report(&config, &compiled).not_lowered;
+        (emit::lib_rs(&config, &compiled), failed)
+    };
+    let (code, failed) = compiled("m.f");
+    let taken = "let l_shared = self::m__shared_get(ctx, rt::Args::new())?;";
+    assert_eq!((code.matches(taken).count(), failed), (2, 0), "{code}");
+    let (code, failed) = compiled("m.g");
+    assert_eq!(
+        (code.contains("m__shared_get"), failed),
+        (false, 0),
+        "{code}"
+    );
+    // One name for the attribute and the constant of the module.
+    assert_eq!(compiled("m.h").1, 1);
+    let (code, failed) = compiled("m.fields");
+    assert_eq!((code.contains("@get"), failed), (false, 0), "{code}");
+}
+
 #[test]
 fn the_host_answers_functions() {
     let text = "
@@ -825,6 +914,11 @@ fn a_known_model_reaches_no_other() {
     let (code, open) = compile("");
     assert!(!code.contains("fn b__area("));
     assert_eq!(open, ["area"]);
+    // Neither does a text that has a method of this name.
+    let named = text.replace("area", "format");
+    let read = |p: &str| Ok(if p == "base.py" { &*named } else { "" }.to_owned());
+    let known = ruff_python_lower::compile(&self::config(&["a.f"], ""), &read).unwrap();
+    assert!(known.program.open.iter().any(|o| o.what == "format"));
     // That the method of the other model is cut off does not declare it.
     let cut = "[boundary]\ncalls = ['b.area']\ninstead = { 'b.area' = 'x' }";
     assert_eq!(compile(cut).1, ["area"]);

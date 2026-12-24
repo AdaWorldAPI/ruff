@@ -381,6 +381,7 @@ impl Value {
             (Self::Manager(a), Self::Manager(b)) => Rc::ptr_eq(a, b),
             (Self::ExitStack(a), Self::ExitStack(b)) => Rc::ptr_eq(a, b),
             (Self::Match(a), Self::Match(b)) => Rc::ptr_eq(a, b),
+            (Self::StackMap(a), Self::StackMap(b)) => Rc::ptr_eq(a, b),
             (Self::Logger, Self::Logger) => true,
             (Self::Days(a), Self::Days(b)) => a == b,
             (Self::Delta(a), Self::Delta(b)) => a == b,

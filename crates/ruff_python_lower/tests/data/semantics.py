@@ -1190,6 +1190,32 @@ def case_a_raise_in_finally_raises_what_is_pending():
     return out
 
 
+def case_a_raise_in_finally_may_come_twice():
+    out = []
+    for wanted in (0, 1, 5):
+        try:
+            try:
+                raise KeyError
+            finally:
+                for i in range(3):
+                    if i == wanted:
+                        raise
+                if wanted > 3:
+                    raise
+                out.append('not reached')
+        except KeyError:
+            out.append(wanted)
+    try:
+        raise ValueError
+    except ValueError:
+        for i in range(2):
+            try:
+                raise
+            except ValueError:
+                out.append(i)
+    return out
+
+
 def case_managers_are_equal_to_themselves():
     null, stack = nullcontext(), ExitStack()
     return [

@@ -632,15 +632,28 @@ impl<'l, 'a> Body<'l, 'a> {
             function: true,
         });
         let mut code = String::new();
-        for (name, value) in taken {
-            let _ = writeln!(code, "let l_{name} = {};", self.expr(value)?);
+        for (name, model, nth) in taken {
+            // The very value that this name has, not another one like it.
+            let unit = Unit::Method {
+                model,
+                name: format!("{name}{GETTER}"),
+                nth,
+            };
+            let _ = writeln!(
+                code,
+                "let l_{name} = self::{}(ctx, rt::Args::new())?;",
+                self.l.rust_ident(&unit)
+            );
+            let symbol = self.l.symbol(&unit);
+            self.call_edge(Edge::Resolved, symbol, range);
+            self.l.enqueue(unit);
             if let Some(frame) = self.frames.last_mut() {
                 frame.locals.insert(name.to_owned(), Mode::Plain);
             }
         }
         let value = self.expr(value)?;
         self.frames.pop();
-        let key = format!("{}#{}", self.path[0], id.module);
+        let key = format!("{}#{}.{}", self.path[0], id.module, range.start().to_u32());
         Ok(format!(
             "pub fn {name}(ctx: &rt::Ctx, _: rt::Args) -> rt::R {{\nctx.global({key:?}, |ctx| {{\n{code}Ok({value})\n}})\n}}\n"
         ))
@@ -1184,7 +1197,7 @@ impl<'l, 'a> Body<'l, 'a> {
             Stmt::Raise(r) => {
                 let Some(exc) = r.exc.as_deref() else {
                     return match self.handling.last() {
-                        Some(e) => Ok(format!("return Err({e});\n")),
+                        Some(e) => Ok(format!("return Err({e}.clone());\n")),
                         None => self.syntax(stmt, "a bare raise outside an except"),
                     };
                 };
@@ -1338,9 +1351,7 @@ impl<'l, 'a> Body<'l, 'a> {
         let code = self.block(stmts);
         self.handling.pop();
         let code = code?;
-        if !code.contains(&format!("Err({pending})"))
-            && !code.contains(&format!("{pending}.clone()"))
-        {
+        if !code.contains(&format!("{pending}.clone()")) {
             return Ok(code);
         }
         Ok(format!(
@@ -2184,7 +2195,12 @@ impl<'l, 'a> Body<'l, 'a> {
             let name = a.attr.as_str();
             let receiver = self.expr(&a.value)?;
             let answers = self.l.config.boundary.answers(name);
-            if !self.reach(&a.value, name, c.range()) && (answers || !known_method(name)) {
+            // A record has none of the methods that a list or a pattern has.
+            let known = match self.receiver_model(&a.value) {
+                Some(_) => polyfill::recordset::NAMES.contains(&name),
+                None => known_method(name),
+            };
+            if !self.reach(&a.value, name, c.range()) && (answers || !known) {
                 self.call_edge(
                     Edge::Host,
                     format!("{}::host::{name}", self.l.config.namespace),

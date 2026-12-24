@@ -8,7 +8,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 use ruff_python_ast::visitor::{Visitor, walk_except_handler, walk_expr, walk_stmt};
 use ruff_python_ast::{
-    Decorator, ExceptHandler, Expr, ExprContext, ModModule, Stmt, StmtFunctionDef,
+    Comprehension, Decorator, ExceptHandler, Expr, ExprContext, ModModule, Stmt, StmtFunctionDef,
 };
 use ruff_python_parser::parse_module;
 use ruff_python_polyfill::call::GETTER;
@@ -142,7 +142,7 @@ impl Module {
                         (f.name.to_string(), false, hooks)
                     }
                     Stmt::Assign(a) => match (a.targets.as_slice(), &*a.value) {
-                        ([Expr::Name(n)], Expr::Call(c)) if is_field(&c.func) => {
+                        ([Expr::Name(n)], Expr::Call(c)) if self.is_field(&c.func) => {
                             (n.id.to_string(), true, Vec::new())
                         }
                         _ => continue,
@@ -159,6 +159,22 @@ impl Module {
             }
         }
         out
+    }
+
+    /// `fields.Something`, by whatever name the module has it.
+    fn is_field(&self, func: &Expr) -> bool {
+        let mut names = Vec::new();
+        let mut at = func;
+        while let Expr::Attribute(a) = at {
+            names.push(a.attr.as_str());
+            at = &a.value;
+        }
+        let Expr::Name(n) = at else { return false };
+        let local = n.id.as_str();
+        let qualified = self.imports.get(local).map_or(local, String::as_str);
+        names.extend(qualified.rsplit('.'));
+        let is_class = names[0].starts_with(char::is_uppercase);
+        is_class && names.get(1) == Some(&"fields")
     }
 
     pub fn line(&self, at: TextSize) -> usize {
@@ -305,6 +321,10 @@ pub struct MethodId {
     stmt: usize,
 }
 
+/// A class attribute that the value of another takes: its name, and the model
+/// and the place of its definition there.
+pub type Taken<'a> = (&'a str, String, usize);
+
 pub struct Slice {
     pub modules: Vec<Module>,
     /// `(model, method)` to its definitions, the overriding one last.
@@ -358,10 +378,70 @@ fn hook(decorator: &Decorator) -> Option<&'static str> {
         .find(|hook| is_api && a.attr.as_str() == *hook)
 }
 
-/// `fields.Something`.
-fn is_field(func: &Expr) -> bool {
-    matches!(func, Expr::Attribute(a)
-        if matches!(&*a.value, Expr::Name(n) if n.id.as_str() == "fields"))
+/// The names that a value in the body of a class takes from there, and those
+/// that a function or a comprehension in it uses, which sees no class.
+#[derive(Default)]
+struct ClassNames {
+    read: BTreeSet<String>,
+    nested: BTreeSet<String>,
+    inside: usize,
+}
+
+impl ClassNames {
+    fn inside(&mut self, visit: impl FnOnce(&mut Self)) {
+        self.inside += 1;
+        visit(self);
+        self.inside -= 1;
+    }
+
+    fn comprehension(&mut self, elements: &[&Expr], generators: &[Comprehension]) {
+        let Some((first, others)) = generators.split_first() else {
+            return;
+        };
+        // The first is made where the comprehension is.
+        self.visit_expr(&first.iter);
+        self.inside(|this| {
+            first.ifs.iter().for_each(|e| this.visit_expr(e));
+            for g in others {
+                this.visit_comprehension(g);
+            }
+            for e in elements {
+                this.visit_expr(e);
+            }
+        });
+    }
+}
+
+impl<'a> Visitor<'a> for ClassNames {
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        match expr {
+            Expr::Name(n) => {
+                let names = match self.inside {
+                    0 => &mut self.read,
+                    _ => &mut self.nested,
+                };
+                names.insert(n.id.to_string());
+            }
+            Expr::Lambda(l) => {
+                let parameters = l
+                    .parameters
+                    .iter()
+                    .flat_map(|p| p.iter_non_variadic_params());
+                for default in parameters.filter_map(|p| p.default()) {
+                    self.visit_expr(default);
+                }
+                self.inside(|this| this.visit_expr(&l.body));
+            }
+            Expr::ListComp(c) => self.comprehension(&[&c.elt], &c.generators),
+            Expr::SetComp(c) => self.comprehension(&[&c.elt], &c.generators),
+            Expr::Generator(c) => self.comprehension(&[&c.elt], &c.generators),
+            Expr::DictComp(c) => {
+                let elements: Vec<&Expr> = c.key.iter().map(|k| &**k).chain([&*c.value]).collect();
+                self.comprehension(&elements, &c.generators);
+            }
+            expr => walk_expr(self, expr),
+        }
+    }
 }
 
 /// The name and the value of a plain assignment.
@@ -378,7 +458,7 @@ fn assigned(stmt: &Stmt) -> Option<(&str, &Expr)> {
 /// The name in [`Slice::methods`] of what a statement of a class defines. What
 /// is read and not called, a property or a class attribute that is no field,
 /// ends in [`GETTER`].
-fn defined(stmt: &Stmt) -> Option<String> {
+fn defined(module: &Module, stmt: &Stmt) -> Option<String> {
     if let Stmt::FunctionDef(f) = stmt {
         let property =
             |d: &Decorator| matches!(&d.expression, Expr::Name(n) if n.id.as_str() == "property");
@@ -390,7 +470,7 @@ fn defined(stmt: &Stmt) -> Option<String> {
         return Some(format!("{}{getter}", f.name));
     }
     let (name, value) = assigned(stmt)?;
-    let field = matches!(value, Expr::Call(c) if is_field(&c.func));
+    let field = matches!(value, Expr::Call(c) if module.is_field(&c.func));
     (!field).then(|| format!("{name}{GETTER}"))
 }
 
@@ -486,7 +566,7 @@ impl Slice {
                     known.push(other);
                 }
                 for (s, stmt) in class.body.iter().enumerate() {
-                    if let Some(name) = defined(stmt) {
+                    if let Some(name) = defined(&module, stmt) {
                         let defs = slice.methods.entry((model.clone(), name)).or_default();
                         // Within one class a later definition replaces the
                         // earlier; `super()` never reaches that one.
@@ -523,36 +603,36 @@ impl Slice {
         }
     }
 
-    /// A class attribute: its value, and the names before it in the class that
-    /// the value takes, each with its own value, in order. `None` for one whose
-    /// names are bound in another way.
-    pub fn class_value(&self, id: MethodId) -> Option<(&Expr, Vec<(&str, &Expr)>)> {
+    /// A class attribute: its value, and the class attributes before it that
+    /// the value takes, each as its name and the definition of that. `None`
+    /// for one whose names are bound in another way.
+    pub fn class_value(&self, id: MethodId) -> Option<(&Expr, Vec<Taken<'_>>)> {
         let Stmt::ClassDef(class) = self.modules[id.module].ast.body.get(id.class)? else {
             return None;
         };
         let (_, value) = assigned(class.body.get(id.stmt)?)?;
-        let mut taken: Vec<(usize, &str, &Expr)> = Vec::new();
-        let mut wanted = vec![(id.stmt, value)];
-        while let Some((before, value)) = wanted.pop() {
-            for name in Scope::lambda(None, value).free() {
-                let binds = |stmt: &&Stmt| Scope::statement(stmt).binds(&name);
-                let mut earlier = class.body[..before].iter().enumerate();
-                if let Some((at, stmt)) = earlier.rfind(|(_, stmt)| binds(stmt)) {
-                    let (name, value) = assigned(stmt)?;
-                    if !taken.iter().any(|(known, ..)| *known == at) {
-                        taken.push((at, name, value));
-                        wanted.push((at, value));
-                    }
-                }
+        let mut names = ClassNames::default();
+        names.visit_expr(value);
+        let mut taken = Vec::new();
+        for name in &names.read {
+            let binds = |stmt: &&Stmt| Scope::statement(stmt).binds(name);
+            let mut earlier = class.body[..id.stmt].iter().enumerate();
+            let Some((at, stmt)) = earlier.rfind(|(_, stmt)| binds(stmt)) else {
+                continue;
+            };
+            let (name, _) = assigned(stmt)?;
+            // A function in the value would take the one of the module.
+            if names.nested.contains(name) {
+                return None;
             }
+            let own = MethodId { stmt: at, ..id };
+            let (model, nth) = self.methods.iter().find_map(|((model, _), defs)| {
+                let nth = defs.iter().position(|def| *def == own)?;
+                Some((model.clone(), nth))
+            })?;
+            taken.push((name, model, nth));
         }
-        taken.sort_by_key(|(at, ..)| *at);
-        // One name with two values in one class is no plain list of names.
-        let names: BTreeSet<&str> = taken.iter().map(|(_, name, _)| *name).collect();
-        (names.len() == taken.len()).then(|| {
-            let taken = taken.into_iter().map(|(_, name, value)| (name, value));
-            (value, taken.collect())
-        })
+        Some((value, taken))
     }
 
     /// The name of the class that a definition is in.
@@ -626,6 +706,25 @@ impl Slice {
                     .contains_key(&((*m).clone(), method.to_owned()))
             })
             .map_or(Definer::Nobody, |m| Definer::Model(m.clone()))
+    }
+
+    /// Whether a method and an attribute have one name and the other of the two
+    /// is the one that a record of `model` has.
+    pub fn is_shadowed(&self, model: &str, name: &str) -> bool {
+        let other = match name.strip_suffix(GETTER) {
+            Some(name) => name.to_owned(),
+            None => format!("{name}{GETTER}"),
+        };
+        let Some(lineage) = self.lineage(model) else {
+            return false;
+        };
+        let place = |name: &str| {
+            lineage.iter().enumerate().find_map(|(at, m)| {
+                let defs = self.methods.get(&(m.clone(), name.to_owned()))?;
+                Some((std::cmp::Reverse(at), *defs.last()?))
+            })
+        };
+        place(&other) > place(name)
     }
 
     /// The models of the slice that are `model` or inherit from it. One that
