@@ -210,13 +210,15 @@ impl Predicate {
             | Self::StaticAsserts
             | Self::ColumnNotNull => R::CONSTRAINS,
 
-            Self::RequiresConcept => R::REQUIRES,
+            Self::RequiresConcept | Self::CrossesTo => R::REQUIRES,
             Self::GuardedByPermission => R::AUTHORIZES.union(R::REQUIRES),
             Self::IsFriendOf | Self::HasVisibility => R::AUTHORIZES,
 
-            Self::AliasesMethod | Self::HasScope | Self::DefinesOperator | Self::RoutesTo => {
-                R::ENABLES
-            }
+            Self::AliasesMethod
+            | Self::HasScope
+            | Self::DefinesOperator
+            | Self::RoutesTo
+            | Self::AnsweredBy => R::ENABLES,
             Self::DelegatesTo => R::ENABLES.union(R::RELATES),
 
             Self::HasCallback | Self::HandlesEvent => R::TRIGGERS,

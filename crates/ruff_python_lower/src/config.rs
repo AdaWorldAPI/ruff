@@ -42,6 +42,11 @@ pub struct Slice {
     pub modules: Vec<Module>,
     /// `model.method` or `module.function`. What they reach is compiled too.
     pub roots: Vec<String>,
+    /// Patterns of files outside the slice that may redefine a compiled method,
+    /// as `addons/*/models/*.py`. The first `*` is the part of the application
+    /// that a file belongs to.
+    #[serde(default)]
+    pub others: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -59,6 +64,16 @@ pub struct Boundary {
     /// Method names the host answers, also where the slice defines them.
     #[serde(default)]
     pub calls: Vec<String>,
+    /// Those of `calls` that the slice does define, each with the reason why
+    /// the host answers instead. One that is missing here is an error: what is
+    /// written by hand although it could be compiled must not go unnoticed.
+    #[serde(default)]
+    pub instead: BTreeMap<String, String>,
+    /// Source files that are searched for what the slice does not define, by
+    /// the layer they belong to (the ORM, SQL, storage). A name found in none
+    /// means that a layer is missing here.
+    #[serde(default)]
+    pub intake: BTreeMap<String, Vec<String>>,
 }
 
 /// A generator function runs up front here, not interleaved with its consumer.

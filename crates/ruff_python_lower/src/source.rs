@@ -7,12 +7,14 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use ruff_python_ast::visitor::{Visitor, walk_except_handler, walk_expr, walk_stmt};
-use ruff_python_ast::{ExceptHandler, Expr, ExprContext, ModModule, Stmt, StmtFunctionDef};
+use ruff_python_ast::{
+    Decorator, ExceptHandler, Expr, ExprContext, ModModule, Stmt, StmtFunctionDef,
+};
 use ruff_python_parser::parse_module;
 use ruff_source_file::LineIndex;
 use ruff_text_size::{Ranged, TextSize};
 
-use crate::config::Config;
+use crate::config::{Boundary, Config};
 
 pub struct Module {
     pub name: String,
@@ -88,6 +90,43 @@ impl Module {
         parts.truncate(parts.len().saturating_sub(up));
         parts.extend(module);
         parts.join(".")
+    }
+
+    /// What the classes of this module put on the models they define or extend.
+    pub fn members(&self) -> Vec<Member> {
+        let mut out = Vec::new();
+        for stmt in &self.ast.body {
+            let Stmt::ClassDef(class) = stmt else {
+                continue;
+            };
+            let models: Vec<String> = match class_string(&class.body, "_name") {
+                Some(name) => vec![name],
+                None => inherited(&class.body).into_iter().flatten().collect(),
+            };
+            for stmt in &class.body {
+                let (name, is_field, hooks) = match stmt {
+                    Stmt::FunctionDef(f) => {
+                        let hooks = f.decorator_list.iter().filter_map(hook).collect();
+                        (f.name.to_string(), false, hooks)
+                    }
+                    Stmt::Assign(a) => match (a.targets.as_slice(), &*a.value) {
+                        ([Expr::Name(n)], Expr::Call(c)) if is_field(&c.func) => {
+                            (n.id.to_string(), true, Vec::new())
+                        }
+                        _ => continue,
+                    },
+                    _ => continue,
+                };
+                out.extend(models.iter().map(|model| Member {
+                    model: model.clone(),
+                    name: name.clone(),
+                    is_field,
+                    hooks: hooks.clone(),
+                    place: self.loc(stmt),
+                }));
+            }
+        }
+        out
     }
 
     pub fn line(&self, at: TextSize) -> usize {
@@ -241,6 +280,56 @@ pub struct Slice {
     /// A model to the others it inherits from; `None` for one that the source
     /// does not name with a string.
     parents: BTreeMap<String, BTreeSet<Option<String>>>,
+    /// Files that are only searched, with the layer each belongs to.
+    intake: Vec<(String, Module)>,
+}
+
+/// The functions of a module and the methods of its classes, also below an `if`
+/// or a `try`. What is local to a function is not among them.
+#[derive(Default)]
+struct Definitions<'a>(Vec<&'a StmtFunctionDef>);
+
+impl<'a> Visitor<'a> for Definitions<'a> {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        match stmt {
+            Stmt::FunctionDef(f) => self.0.push(f),
+            stmt => walk_stmt(self, stmt),
+        }
+    }
+}
+
+/// A method or a field that a class puts on a model.
+#[derive(Debug, Clone)]
+pub struct Member {
+    pub model: String,
+    pub name: String,
+    pub is_field: bool,
+    /// When the framework calls the method by itself: the names of its `api`
+    /// decorators that say so.
+    pub hooks: Vec<&'static str>,
+    /// `path:line`.
+    pub place: String,
+}
+
+/// `@api.constrains(...)` and the like: the framework calls such a method
+/// without anybody naming it.
+fn hook(decorator: &Decorator) -> Option<&'static str> {
+    let Expr::Call(call) = &decorator.expression else {
+        return None;
+    };
+    let Expr::Attribute(a) = &*call.func else {
+        return None;
+    };
+    let is_api = matches!(&*a.value, Expr::Name(n) if n.id.as_str() == "api");
+    ["constrains", "depends", "ondelete", "onchange"]
+        .into_iter()
+        .find(|hook| is_api && a.attr.as_str() == *hook)
+}
+
+/// `fields.Something`.
+fn is_field(func: &Expr) -> bool {
+    matches!(func, Expr::Attribute(a)
+        if matches!(&*a.value, Expr::Name(n) if n.id.as_str() == "fields"))
 }
 
 /// A string literal assigned to `name` in a class body.
@@ -285,7 +374,14 @@ impl Slice {
             modules: Vec::new(),
             methods: BTreeMap::new(),
             parents: BTreeMap::new(),
+            intake: Vec::new(),
         };
+        for (layer, paths) in &config.boundary.intake {
+            for path in paths {
+                let module = Module::new(path, path, read(path)?)?;
+                slice.intake.push((layer.clone(), module));
+            }
+        }
         for spec in &config.slice.modules {
             if slice.modules.iter().any(|m| m.name == spec.name) {
                 bail!("module {} is listed twice", spec.name);
@@ -375,6 +471,60 @@ impl Slice {
             }
         }
         false
+    }
+
+    /// Where the slice defines a method of this name, as `path:line`.
+    pub fn places(&self, method: &str) -> Vec<String> {
+        let own = self.methods.iter().filter(|((_, name), _)| name == method);
+        let mut places: Vec<String> = own
+            .flat_map(|(_, defs)| defs)
+            .filter_map(|id| Some(self.modules[id.module].loc(self.def(*id)?)))
+            .collect();
+        places.sort();
+        places
+    }
+
+    /// The layers whose files define a function or a method of this name, and
+    /// where they do.
+    pub fn layers(&self, method: &str) -> (BTreeSet<&str>, Vec<String>) {
+        let (mut layers, mut places) = (BTreeSet::new(), Vec::new());
+        for (layer, module) in &self.intake {
+            let mut defs = Definitions::default();
+            defs.visit_body(&module.ast.body);
+            for f in defs.0.iter().filter(|f| f.name.as_str() == method) {
+                layers.insert(layer.as_str());
+                places.push(module.loc(*f));
+            }
+        }
+        (layers, places)
+    }
+
+    /// A method that the slice defines is only cut off by the boundary for a
+    /// declared reason.
+    pub fn check_boundary(&self, boundary: &Boundary) -> Result<()> {
+        for (name, reason) in &boundary.instead {
+            // It is a cell of the table that `report` writes.
+            if reason.trim().is_empty() || reason.contains(char::is_control) {
+                bail!("the reason of {name} in [boundary.instead] must be one line of text");
+            }
+            if !boundary.calls.contains(name) || self.places(name).is_empty() {
+                bail!("[boundary.instead] names {name}, which is no call that the slice defines");
+            }
+        }
+        let undeclared: Vec<String> = boundary
+            .calls
+            .iter()
+            .filter(|name| !boundary.instead.contains_key(*name))
+            .filter_map(|name| Some(format!("{name} ({})", self.places(name).first()?)))
+            .collect();
+        if !undeclared.is_empty() {
+            bail!(
+                "[boundary] cuts off what the slice defines, without a reason in \
+                 [boundary.instead]: {}",
+                undeclared.join(", ")
+            );
+        }
+        Ok(())
     }
 
     /// The models that define `method`.

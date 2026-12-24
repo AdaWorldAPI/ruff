@@ -15,6 +15,7 @@ pub mod config;
 pub mod emit;
 pub mod lower;
 mod names;
+pub mod overrides;
 pub mod report;
 pub mod source;
 
@@ -33,6 +34,7 @@ pub struct Compiled {
 /// Compile the slice of `config`, reading source files with `read`.
 pub fn compile(config: &Config, read: &dyn Fn(&str) -> Result<String>) -> Result<Compiled> {
     let slice = Slice::load(config, read)?;
+    slice.check_boundary(&config.boundary)?;
     let program = Lowerer::new(&slice, config).run()?;
     Ok(Compiled { slice, program })
 }

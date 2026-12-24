@@ -13,11 +13,21 @@ takes facts about them.
 One TOML file, and nothing else, names the application:
 
 - `[slice]`: the source files in load order (a later file's method overrides an
-  earlier one's) and the roots. What a root reaches is compiled too.
+  earlier one's) and the roots. What a root reaches is compiled too. `others`
+  are patterns of files outside the slice, as `addons/*/models/*.py`, that are
+  searched for what else has a say in a compiled model: a method or a field that
+  is defined again, and a method that the framework calls by itself
+  (`api.constrains`, `api.depends`, `api.ondelete`, `api.onchange`).
 - `[aliases]`: what a name that leaves the slice means, as a primitive of
   `ruff_python_polyfill` or as the slice module that defines it.
 - `[boundary]`: method names the host answers, also where the slice defines them.
   `super()` in the earliest such definition asks the host for its own.
+- `[boundary.instead]`: those the slice does define, each with the reason why the
+  host answers instead. The run stops when one is missing, so that nothing is
+  written by hand unnoticed that could be compiled.
+- `[boundary.intake]`: files that are only searched, by the layer they belong to,
+  as in `sql = ["odoo/sql_db.py"]`. What the slice does not define is looked up
+  there.
 - `[generators.eager]`: generator functions and expressions (`<path>.<genexpr>`) that may run to their end before
   their consumer starts, each with the reason why that makes no difference.
 - `[exceptions]`: the application's exception classes and what each derives
@@ -35,6 +45,19 @@ The checkout must be at `source_revision`.
   time (its object is `<ns>::any::<method>`, which every model's own method
   `IMPLEMENTS`), and `UNRESOLVED_CALL`
   when the host answers it.
+- `<ns>.boundary.tsv`: what the host answers, how many functions ask for it, and
+  where the source defines it. `INSTEAD` is what the slice has itself, with the
+  declared reason: that is left to melt. Otherwise the kind is the layer of the
+  intake that defines it, which says what shape the answer must have, or
+  `NOT_FOUND`, which says that the intake must grow.
+- `<ns>.boundary.spo.ndjson`: the same as facts of `ruff_spo_triplet`, for the
+  graph that holds the harvest: `crosses_to` for each function that asks, and
+  `answered_by` for the layer that answers.
+- `<ns>.overrides.tsv` and `<ns>.overrides.spo.ndjson`: with `others`, what
+  the files outside the slice add or define again, each with the part of the
+  application it belongs to (what the first `*` stands for). As a fact:
+  `odoo:hr_timesheet/account_analytic_line.write virtually_overrides
+  odoo:account_analytic_line.write`.
 - `<ns>.report.json`: what was lowered, the primitives used, and the slag.
 
 The exit status is 1 when a reached function was not lowered.

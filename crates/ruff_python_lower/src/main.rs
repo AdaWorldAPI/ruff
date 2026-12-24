@@ -8,7 +8,7 @@ use std::process::{Command, ExitCode};
 
 use anyhow::{Context as _, Result, bail};
 use ruff_python_lower::config::Config;
-use ruff_python_lower::{compile, emit, report};
+use ruff_python_lower::{compile, emit, overrides, report};
 
 fn main() -> Result<ExitCode> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -47,10 +47,11 @@ fn main() -> Result<ExitCode> {
         );
     }
     // The files as the commit has them, whatever the working tree holds.
-    let compiled = compile(&config, &|p| {
+    let read = |p: &str| {
         let shown = git(&["show", &format!("{}:./{p}", config.source_revision)])?;
         String::from_utf8(shown).with_context(|| p.to_owned())
-    })?;
+    };
+    let compiled = compile(&config, &read)?;
 
     let output = base.join(&config.output);
     std::fs::create_dir_all(&output)?;
@@ -59,6 +60,16 @@ fn main() -> Result<ExitCode> {
     std::fs::create_dir_all(&harvest)?;
     for (name, text) in report::files(&config, &compiled) {
         std::fs::write(harvest.join(name), text)?;
+    }
+
+    if !config.slice.others.is_empty() {
+        let all = ["ls-tree", "-r", "--name-only", &config.source_revision];
+        let all = String::from_utf8(git(&all)?)?;
+        let paths: Vec<String> = all.lines().map(ToOwned::to_owned).collect();
+        let found = overrides::find(&config, &compiled, &paths, &read)?;
+        for (name, text) in overrides::files(&config, &found) {
+            std::fs::write(harvest.join(name), text)?;
+        }
     }
 
     let report = report::report(&config, &compiled);

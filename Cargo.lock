@@ -3634,6 +3634,7 @@ dependencies = [
  "ruff_python_parser",
  "ruff_python_polyfill",
  "ruff_source_file",
+ "ruff_spo_triplet",
  "ruff_text_size",
  "serde",
  "serde_json",
