@@ -528,6 +528,17 @@ def case_json():
     ]
 
 
+def case_json_of_itself():
+    items = [1]
+    items.append({'in': items})
+    return json.dumps(items)
+
+
+def case_json_twice_the_same():
+    item = [1]
+    return json.dumps([item, item, {'a': item}])
+
+
 def case_json_of_a_date():
     return json.dumps([date(2024, 1, 1)])
 

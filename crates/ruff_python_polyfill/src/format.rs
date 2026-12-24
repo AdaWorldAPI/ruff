@@ -2,6 +2,8 @@
 
 use std::fmt::Write as _;
 
+use std::rc::Rc;
+
 use crate::value::{Exc, R, Value};
 
 /// `repr` of a float: the shortest digits that read back, in Python's layout.
@@ -128,14 +130,39 @@ pub fn repr(value: &Value) -> String {
 
 /// `json.dumps(value)`.
 pub fn json(value: &Value) -> R<String> {
+    json_within(value, &mut Vec::new())
+}
+
+/// `outer` are the lists and dictionaries that the value is in, by address: one
+/// that is in itself has no end.
+fn json_within(value: &Value, outer: &mut Vec<usize>) -> R<String> {
+    let address = match value {
+        Value::List(l) => Some(Rc::as_ptr(l) as usize),
+        Value::Dict(d) => Some(Rc::as_ptr(d) as usize),
+        _ => None,
+    };
+    if let Some(address) = address {
+        if outer.contains(&address) {
+            return Err(Exc::new("ValueError", "Circular reference detected"));
+        }
+        outer.push(address);
+        let text = json_text(value, outer);
+        outer.pop();
+        return text;
+    }
+    json_text(value, outer)
+}
+
+fn json_text(value: &Value, outer: &mut Vec<usize>) -> R<String> {
     let number = |f: f64| match f {
         f if f.is_nan() => "NaN".into(),
         f64::INFINITY => "Infinity".into(),
         f64::NEG_INFINITY => "-Infinity".into(),
         f => float_repr(f),
     };
-    let list = |items: &[Value]| -> R<String> {
-        let items = items.iter().map(json).collect::<R<Vec<_>>>()?;
+    let mut list = |items: &[Value]| -> R<String> {
+        let items = items.iter().map(|item| json_within(item, outer));
+        let items = items.collect::<R<Vec<_>>>()?;
         Ok(format!("[{}]", items.join(", ")))
     };
     Ok(match value {
@@ -161,7 +188,7 @@ pub fn json(value: &Value) -> R<String> {
                             )));
                         }
                     };
-                    Ok(format!("{key}: {}", json(value)?))
+                    Ok(format!("{key}: {}", json_within(value, outer)?))
                 };
                 d.map.iter().map(item).collect()
             })?;

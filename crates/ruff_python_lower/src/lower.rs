@@ -1959,7 +1959,9 @@ impl<'l, 'a> Body<'l, 'a> {
         let own = defs.and_then(|defs| self.l.slice.class_name(*defs.get(*nth)?));
         inner.arguments.keywords.is_empty()
             && matches!(&*inner.arguments.args, [Expr::Name(class), Expr::Name(object)]
-                if Some(class.id.as_str()) == own && object.id.as_str() == receiver)
+                if Some(class.id.as_str()) == own
+                    && self.mode(class.id.as_str()).is_none()
+                    && object.id.as_str() == receiver)
     }
 
     fn super_call(&mut self, c: &ExprCall, name: &str, inner: &ExprCall) -> R {

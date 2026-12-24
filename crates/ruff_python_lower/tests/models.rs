@@ -225,6 +225,12 @@ fn one_record_is_created_as_several_are() {
     let args = rt::Args::new;
     assert_eq!(create(args().pos(values("a"))), "['a']");
     assert_eq!(create(args().kw("vals_list", values("a"))), "['a']");
+    let context = args()
+        .kw("context", values("b"))
+        .kw("vals_list", values("a"));
+    let context = rt::call::create_multi(context);
+    assert_eq!(rt::format::repr(&context.kw[0].1), "{'name': 'b'}");
+    assert_eq!(rt::format::repr(&context.kw[1].1), "[{'name': 'a'}]");
     let both = rt::Value::list(vec![values("a"), values("b")]);
     assert_eq!(create(args().pos(both)), "['a', 'b']");
 }
@@ -285,6 +291,15 @@ fn super_may_name_its_own_class() {
     // the one the method was called on.
     assert_eq!(slag("Circle, self"), 1);
     assert_eq!(slag("Shape, other"), 1);
+    // Nor is a local variable the class whose name it has.
+    let text = EXTENSION.replace(
+        "return super()",
+        "Shape = None\n        return super(Shape, self)",
+    );
+    let read = |p: &str| Ok(if p == "base.py" { BASE } else { &text }.to_owned());
+    let config = config(&["shape.area"], "");
+    let compiled = compile(&config, &read).unwrap();
+    assert_eq!(report::report(&config, &compiled).not_lowered, 1);
 }
 
 /// What a mixin of the slice defines comes before the host's.

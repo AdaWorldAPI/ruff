@@ -70,8 +70,11 @@ pub struct Args {
 /// also where the caller has those of one record.
 #[must_use]
 pub fn create_multi(mut args: Args) -> Args {
-    let named = args.kw.iter_mut().map(|(_, v)| v);
-    let given = args.pos.iter_mut().skip(1).chain(named).next();
+    let mut named = args
+        .kw
+        .iter_mut()
+        .filter(|(name, _)| &**name == "vals_list");
+    let given = args.pos.get_mut(1).or(named.next().map(|(_, v)| v));
     if let Some(values) = given
         && matches!(values, Value::Dict(_) | Value::FrozenDict(_))
     {
