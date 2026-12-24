@@ -384,6 +384,15 @@ def case_map_raises_when_it_gets_there():
     return got
 
 
+def case_map_ends_where_its_function_stops():
+    stopped = map(next, [iter([1]), iter([]), iter([3])])
+    found = [list(stopped), next(stopped)]
+    numbers = []
+    paired = map(lambda n: (n, next(numbers[0], None)) if n == 1 else n, [1, 2, 3])
+    numbers.append(paired)
+    return found + [list(paired), next(map(next, [iter([])]), 'none'), isinstance(paired, map), isinstance(iter([]), map)]
+
+
 def case_not_lowered_is_a_name_bound_twice():
     return TWICE
 

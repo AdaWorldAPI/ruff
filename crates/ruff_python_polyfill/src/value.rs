@@ -289,7 +289,10 @@ impl Value {
             Self::Field(_) => "Field",
             Self::Func(_) => "function",
             Self::Builtin(_) => "builtin_function_or_type",
-            Self::Iter(_) => "iterator",
+            Self::Iter(i) => match i.try_borrow().as_deref() {
+                Ok(Iter::Map { .. }) => "map",
+                _ => "iterator",
+            },
         }
     }
 
