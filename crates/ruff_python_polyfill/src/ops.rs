@@ -441,15 +441,22 @@ pub fn compare(a: &Value, b: &Value) -> R<Option<Ordering>> {
         (Value::Days(x), Value::Days(y)) => Ok(Some(x.cmp(y))),
         (Value::Tuple(x), Value::Tuple(y)) => sequence(x, y),
         (Value::List(x), Value::List(y)) => sequence(&x.borrow(), &y.borrow()),
-        (Value::Set(_) | Value::FrozenSet(_), Value::Set(_) | Value::FrozenSet(_)) => Ok(a
-            .with_set(|x| {
+        (Value::Set(_) | Value::FrozenSet(_), Value::Set(_) | Value::FrozenSet(_)) => {
+            a.with_set(|x| {
                 b.with_set(|y| {
-                    inclusion(
+                    // As in a sequence, both may hold the same NaN or not. What
+                    // has a NaN in it is not equal to itself here.
+                    let has_nan = |s: &Set| s.map.keys().any(|k| !k.0.py_eq(&k.0));
+                    if has_nan(x) && has_nan(y) {
+                        return Err(Exc::not_lowered("comparing sets that both have a NaN"));
+                    }
+                    Ok(inclusion(
                         x.map.keys().all(|k| y.map.contains_key(k)),
                         y.map.keys().all(|k| x.map.contains_key(k)),
-                    )
+                    ))
                 })
-            })),
+            })
+        }
         // Recordsets of a model compare as sets.
         (Value::Records(x), Value::Records(y)) if x.model == y.model => Ok(inclusion(
             x.ids.iter().all(|id| y.ids.contains(id)),
@@ -810,4 +817,30 @@ pub fn update(dict: &mut Dict, value: &Value) -> R<()> {
         }
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn less(a: &[&Value], b: &[&Value]) -> R<bool> {
+        let set = |items: &[&Value]| Set::collect(items.iter().map(|&v| v.clone()));
+        lt(
+            &Value::FrozenSet(Rc::new(set(a)?)),
+            &Value::FrozenSet(Rc::new(set(b)?)),
+        )
+    }
+
+    /// Whether two sets share a NaN is a matter of which object it is, so only
+    /// one with a NaN on one side has an order.
+    #[test]
+    fn sets_with_a_nan() {
+        let (nan, one) = (Value::Float(f64::NAN), Value::Int(1));
+        let nested = Value::tuple(vec![nan.clone()]);
+        for with in [&nan, &nested] {
+            assert!(less(&[with], &[with, &one]).is_err());
+            assert!(matches!(less(&[&one], &[with, &one]), Ok(true)));
+            assert!(matches!(less(&[with, &one], &[&one]), Ok(false)));
+        }
+    }
 }
