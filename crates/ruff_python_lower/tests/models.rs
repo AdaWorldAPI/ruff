@@ -1620,16 +1620,25 @@ fn a_static_method_is_of_the_class_that_its_name_means() {
             name.to_lowercase()
         )
     };
-    let f = "    def f(self):\n        return [Shape.times(1), list(map(Shape.times, [1]))]\n";
-    let slag = |classes: &str, calls: &str| {
+    let uses = ["Shape.times(1)", "list(map(Shape.times, [1]))"];
+    let is_known = |used: &str, classes: &str, calls: &str| {
+        let f = format!("    def f(self):\n        return {used}\n");
         let text = format!("{classes}class M(Model):\n    _name = 'm'\n{f}");
         let read = |p: &str| Ok(if p == "base.py" { &*text } else { "" }.to_owned());
         let config = self::config(&["m.f"], calls);
         let compiled = compile(&config, &read).unwrap();
-        report::report(&config, &compiled).slag.len()
+        report::report(&config, &compiled).slag.is_empty()
+    };
+    // Each way to name it on its own.
+    let slag = |classes: &str, calls: &str| {
+        let known = uses.map(|used| is_known(used, classes, calls));
+        assert_eq!(known[0], known[1], "{classes} {calls}");
+        usize::from(!known[0])
     };
     let shape = of("Shape", "");
     assert_eq!(slag(&shape, ""), 0);
+    // What the host has below the slice does not take the place of it.
+    assert_eq!(slag(&shape, "[boundary]\nbase = ['times']\n"), 0);
     // The last class of the name has no such method, or the name is no class.
     for again in ["class Shape(Model):\n    _name = 'z'\n", "Shape = 1\n"] {
         assert_ne!(slag(&format!("{shape}{again}"), ""), 0, "{again}");

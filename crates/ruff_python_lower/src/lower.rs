@@ -682,7 +682,6 @@ impl<'a> Lowerer<'a> {
                 && let Some((model, nth)) = self.slice.static_method(module, class, last)
                 // The host is asked with records, of which there are none.
                 && !self.config.boundary.cuts(model, last)
-                && !self.config.boundary.answers(last)
             {
                 return Some(Target::Static(Unit::Method {
                     model: model.to_owned(),
