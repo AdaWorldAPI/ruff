@@ -1108,7 +1108,13 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
         Value::Class(_) | Value::Instance(_) => {
             crate::class::attr(ctx, value, name)?.ok_or_else(|| ops::no_attribute(value, name))
         }
-        // In the order of `recordset::attr`.
+        // In the order of `recordset::attr`, which has the names that it knows.
+        Value::Records(r)
+            if let Some(name) =
+                find(crate::recordset::ATTRIBUTES).or_else(|| find(crate::recordset::NAMES)) =>
+        {
+            crate::recordset::attr(ctx, r, name)
+        }
         Value::Records(r) if let Some(value) = ctx.host.model_attr(&r.model, name) => Ok(value),
         Value::Records(r) if ctx.host.field_type(&r.model, name).is_some() => {
             crate::recordset::field(ctx, r, name)
@@ -1122,12 +1128,7 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
         Value::Records(r) if let Some(getter) = ctx.getter(&r.model, name) => {
             (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))))
         }
-        Value::Records(r) => {
-            match find(crate::recordset::ATTRIBUTES).or_else(|| find(crate::recordset::NAMES)) {
-                Some(name) => crate::recordset::attr(ctx, r, name),
-                None => Err(ops::no_attribute(value, name)),
-            }
-        }
+        Value::Records(_) => Err(ops::no_attribute(value, name)),
         Value::Dict(_) | Value::FrozenDict(_)
             if let Some(name) = find(&["keys", "items", "values", "get"]) =>
         {
