@@ -62,14 +62,16 @@ fn main() -> Result<ExitCode> {
         std::fs::write(harvest.join(name), text)?;
     }
 
+    // Also without `others`, so that no table of an earlier run stays behind.
+    let mut found = Vec::new();
     if !config.slice.others.is_empty() {
-        let all = ["ls-tree", "-r", "--name-only", &config.source_revision];
+        let all = ["ls-tree", "-r", "-z", "--name-only", &config.source_revision];
         let all = String::from_utf8(git(&all)?)?;
-        let paths: Vec<String> = all.lines().map(ToOwned::to_owned).collect();
-        let found = overrides::find(&config, &compiled, &paths, &read)?;
-        for (name, text) in overrides::files(&config, &found) {
-            std::fs::write(harvest.join(name), text)?;
-        }
+        let paths: Vec<String> = all.split_terminator('\0').map(Into::into).collect();
+        found = overrides::find(&config, &compiled, &paths, &read)?;
+    }
+    for (name, text) in overrides::files(&config, &found) {
+        std::fs::write(harvest.join(name), text)?;
     }
 
     let report = report::report(&config, &compiled);
