@@ -296,14 +296,34 @@ impl Imported {
     }
 }
 
-/// What an expression calls, wherever in it.
+/// What evaluating an expression calls and which names it binds, wherever in it.
+/// The body of a lambda is not evaluated then.
 #[derive(Default)]
-struct Callees<'a>(Vec<&'a Expr>);
+struct Evaluated<'a> {
+    calls: Vec<&'a Expr>,
+    binds: Vec<&'a Expr>,
+}
 
-impl<'a> Visitor<'a> for Callees<'a> {
+impl<'a> Evaluated<'a> {
+    fn by(expr: &'a Expr) -> Self {
+        let mut out = Self::default();
+        out.visit_expr(expr);
+        out
+    }
+}
+
+impl<'a> Visitor<'a> for Evaluated<'a> {
     fn visit_expr(&mut self, expr: &'a Expr) {
-        if let Expr::Call(call) = expr {
-            self.0.push(&call.func);
+        match expr {
+            Expr::Lambda(lambda) => {
+                if let Some(parameters) = &lambda.parameters {
+                    self.visit_parameters(parameters);
+                }
+                return;
+            }
+            Expr::Call(call) => self.calls.push(&call.func),
+            Expr::Named(_) => self.binds.push(expr),
+            _ => {}
         }
         visitor::walk_expr(self, expr);
     }
@@ -359,9 +379,7 @@ impl<'a> Lowerer<'a> {
                         }
                     }
                     AtImport::Evaluates(e) => {
-                        let mut calls = Callees::default();
-                        calls.visit_expr(e);
-                        if calls.0.into_iter().any(&mut is_ours) {
+                        if Evaluated::by(e).calls.into_iter().any(&mut is_ours) {
                             out.expressions.insert(e.range().start());
                         }
                     }
@@ -931,6 +949,15 @@ impl<'l, 'a> Body<'l, 'a> {
         ))
     }
 
+    /// Refuse an expression of a module that binds a name of it, which would be a
+    /// local here.
+    fn binds_nothing(&self, e: &Expr) -> R<()> {
+        match Evaluated::by(e).binds.first() {
+            Some(named) => self.syntax(named, "a name bound within an expression of a module"),
+            None => Ok(()),
+        }
+    }
+
     /// What a module does with its functions when it is imported.
     fn import_module(&mut self, name: &str) -> R {
         let source = &self.l.slice.modules[self.module];
@@ -941,6 +968,7 @@ impl<'l, 'a> Body<'l, 'a> {
             let function = match stmt {
                 AtImport::Decorates(f) if wanted.functions.contains(f.name.as_str()) => f,
                 AtImport::Evaluates(e) if wanted.expressions.contains(&e.range().start()) => {
+                    self.binds_nothing(e)?;
                     let _ = writeln!(code, "{};", self.expr(e)?);
                     continue;
                 }
@@ -952,6 +980,7 @@ impl<'l, 'a> Body<'l, 'a> {
             // The decorators are made in order, and called in reverse.
             let mut made = Vec::new();
             for decorator in &function.decorator_list {
+                self.binds_nothing(&decorator.expression)?;
                 let by = self.temp("by");
                 let _ = writeln!(code, "let {by} = {};", self.expr(&decorator.expression)?);
                 made.push(by);
@@ -2848,11 +2877,14 @@ impl<'l, 'a> Body<'l, 'a> {
                 Target::Unit(unit @ Unit::Function { .. }) => {
                     let (name, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));
                     self.call_edge(Edge::Resolved, symbol, c.range());
+                    let import = self.import_first(&unit);
                     self.l.enqueue(unit);
-                    Ok(format!(
-                        "self::{name}(ctx, {})?",
-                        self.args(&c.arguments, false)?
-                    ))
+                    let args = self.args(&c.arguments, false)?;
+                    Ok(if import.is_empty() {
+                        format!("self::{name}(ctx, {args})?")
+                    } else {
+                        format!("{{ {import} self::{name}(ctx, {args})? }}")
+                    })
                 }
                 Target::Static(unit) => {
                     let (name, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));

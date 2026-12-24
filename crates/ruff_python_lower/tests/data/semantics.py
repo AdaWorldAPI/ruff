@@ -25,6 +25,9 @@ from itertools import zip_longest
 
 from dateutil.relativedelta import relativedelta
 
+import hooks
+import registry
+
 LIMITS = {'low': 0.1, 'high': 9.5}
 LOG: list = []
 WORD = re.compile(r'\w+')
@@ -1731,6 +1734,31 @@ def handle_double(value):
 
 [handles(name)(functools.partial(shouting(handle_double))) for name in ('b2', 'c', 'd') if name > 'b2']
 handles('partly')(functools.partial(HANDLERS.get, 'none'))
+
+
+class Holding:
+    part = functools.partial(str, 'ok')
+    whole = shouting
+
+
+def case_a_partial_function_is_not_bound():
+    return [Holding.part(), Holding().part(), Holding.whole('a'.join)(['b', 'c'])]
+
+
+def case_a_partial_function_twice_given():
+    def named(**values):
+        return values
+    out = [functools.partial(named, x=1)(x=2)]
+    for twice in (lambda: functools.partial(named)(**{'x': 1}, x=2), lambda: functools.partial(named, **{'x': 1}, x=2)):
+        try:
+            out.append(twice())
+        except TypeError as e:
+            out.append(str(e).split(') ')[-1])
+    return out
+
+
+def case_a_module_is_imported_before_its_function_is_called():
+    return [hooks.touch(), registry.NAMES]
 
 
 def case_a_partial_function():

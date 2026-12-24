@@ -222,7 +222,7 @@ fn read(ctx: &Ctx, member: &'static Member, this: Option<&Value>, class: &Value)
         (Bind::ClassProperty, _) => given(class)?,
         (Bind::Value, this) => match ((member.f)(ctx, Args::new())?, this) {
             // Read from an object, a function is bound to it.
-            (Value::Func(f), Some(this)) => {
+            (Value::Func(f), Some(this)) if f.is_bound() => {
                 let (this, name) = (this.clone(), Rc::clone(&f.name));
                 func(&name, move |ctx, mut args: Args| {
                     args.pos.insert(0, this.clone());
