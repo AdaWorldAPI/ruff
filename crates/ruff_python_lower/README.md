@@ -21,6 +21,9 @@ One TOML file, and nothing else, names the application:
 - `[boundary.instead]`: those the slice does define, each with the reason why the
   host answers instead. The run stops when one is missing, so that nothing is
   written by hand unnoticed that could be compiled.
+- `[boundary.intake]`: files that are only searched, by the layer they belong to,
+  as in `sql = ["odoo/sql_db.py"]`. What the slice does not define is looked up
+  there.
 - `[generators.eager]`: generator functions and expressions (`<path>.<genexpr>`) that may run to their end before
   their consumer starts, each with the reason why that makes no difference.
 - `[exceptions]`: the application's exception classes and what each derives
@@ -38,9 +41,11 @@ The checkout must be at `source_revision`.
   time (its object is `<ns>::any::<method>`, which every model's own method
   `IMPLEMENTS`), and `UNRESOLVED_CALL`
   when the host answers it.
-- `<ns>.boundary.tsv`: what the host answers and how many functions ask for it:
-  `HOST` for what the slice does not have, `INSTEAD` for what it defines, with
-  the places and the declared reason. The second kind is what is left to melt.
+- `<ns>.boundary.tsv`: what the host answers, how many functions ask for it, and
+  where the source defines it. `INSTEAD` is what the slice has itself, with the
+  declared reason: that is left to melt. Otherwise the kind is the layer of the
+  intake that defines it, which says what shape the answer must have, or
+  `NOT_FOUND`, which says that the intake must grow.
 - `<ns>.report.json`: what was lowered, the primitives used, and the slag.
 
 The exit status is 1 when a reached function was not lowered.

@@ -99,9 +99,9 @@ fn store(config: &Config, compiled: &Compiled) -> (String, String) {
     (text, out)
 }
 
-/// What the host answers: `HOST` where the slice has no such method, `INSTEAD`
-/// where it has one, with its places and the declared reason. The callers are
-/// the compiled functions that ask.
+/// What the host answers, declared or not. `INSTEAD`: the slice has such a
+/// method and the declared reason says why it is cut off. Otherwise the kind is
+/// the layer of the intake that defines it, or `NOT_FOUND`.
 fn boundary(config: &Config, compiled: &Compiled) -> String {
     let mut callers: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     for unit in &compiled.program.units {
@@ -112,19 +112,29 @@ fn boundary(config: &Config, compiled: &Compiled) -> String {
             }
         }
     }
-    let mut calls = config.boundary.calls.clone();
-    calls.sort();
-    calls.dedup();
+    let declared = config.boundary.calls.iter().map(String::as_str);
+    let names: BTreeSet<&str> = declared.clone().chain(callers.keys().copied()).collect();
     let mut out = String::from("#version 1\n#schema name\tkind\tcallers\tdefined\treason\n");
-    for name in calls {
-        let asked = callers.get(name.as_str()).map_or(0, BTreeSet::len);
-        let _ = match config.boundary.instead.get(&name) {
-            Some(reason) => {
-                let places = compiled.slice.places(&name).join(",");
-                writeln!(out, "{name}\tINSTEAD\t{asked}\t{places}\t{reason}")
+    for name in names {
+        let (kind, places, reason) = match config.boundary.instead.get(name) {
+            Some(reason) => ("INSTEAD".into(), compiled.slice.places(name), &**reason),
+            None => {
+                let (layers, places) = compiled.slice.layers(name);
+                let layers: Vec<&str> = layers.into_iter().collect();
+                let kind = match layers.join("+") {
+                    none if none.is_empty() => "NOT_FOUND".to_owned(),
+                    layers => layers.to_uppercase(),
+                };
+                let known = declared.clone().any(|own| own == name);
+                (kind, places, if known { "-" } else { "undeclared" })
             }
-            None => writeln!(out, "{name}\tHOST\t{asked}\t-\t-"),
         };
+        let places = match places.join(",") {
+            none if none.is_empty() => "-".to_owned(),
+            places => places,
+        };
+        let asked = callers.get(name).map_or(0, BTreeSet::len);
+        let _ = writeln!(out, "{name}\t{kind}\t{asked}\t{places}\t{reason}");
     }
     out
 }

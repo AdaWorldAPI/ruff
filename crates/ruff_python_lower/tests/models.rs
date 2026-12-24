@@ -538,8 +538,13 @@ fn what_the_host_answers_instead_of_the_slice_needs_a_reason() {
 
     let config = config(
         &["shape.total"],
-        "[boundary]\ncalls = ['elsewhere', 'area']\ninstead = { area = 'measured' }",
+        "[boundary]\ncalls = ['elsewhere', 'fetchall', 'area']\ninstead = { area = 'measured' }\nintake = { sql = ['cursor.py'], orm = ['model.py'] }",
     );
+    let read = |p: &str| match p {
+        "cursor.py" => Ok("class Cursor:\n    def fetchall(self):\n        pass\n".to_owned()),
+        "model.py" => Ok("def browse():\n    pass\n".to_owned()),
+        p => read(p),
+    };
     let compiled = compile(&config, &read).unwrap();
     let ledger = &report::files(&config, &compiled)["demo.boundary.tsv"];
     let rows: Vec<Vec<&str>> = ledger
@@ -550,7 +555,8 @@ fn what_the_host_answers_instead_of_the_slice_needs_a_reason() {
     assert_eq!(rows[0][..3], ["area", "INSTEAD", "1"]);
     assert!(rows[0][3].contains("base.py:") && rows[0][3].contains(",ext.py:"));
     assert_eq!(rows[0][4], "measured");
-    assert_eq!(rows[1], ["elsewhere", "HOST", "0", "-", "-"]);
+    assert_eq!(rows[1], ["elsewhere", "NOT_FOUND", "0", "-", "-"]);
+    assert_eq!(rows[2], ["fetchall", "SQL", "0", "cursor.py:2", "-"]);
 }
 
 #[test]

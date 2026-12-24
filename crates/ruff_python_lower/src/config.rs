@@ -64,6 +64,11 @@ pub struct Boundary {
     /// written by hand although it could be compiled must not go unnoticed.
     #[serde(default)]
     pub instead: BTreeMap<String, String>,
+    /// Source files that are searched for what the slice does not define, by
+    /// the layer they belong to (the ORM, SQL, storage). A name found in none
+    /// means that a layer is missing here.
+    #[serde(default)]
+    pub intake: BTreeMap<String, Vec<String>>,
 }
 
 /// A generator function runs up front here, not interleaved with its consumer.

@@ -241,6 +241,8 @@ pub struct Slice {
     /// A model to the others it inherits from; `None` for one that the source
     /// does not name with a string.
     parents: BTreeMap<String, BTreeSet<Option<String>>>,
+    /// Files that are only searched, with the layer each belongs to.
+    intake: Vec<(String, Module)>,
 }
 
 /// A string literal assigned to `name` in a class body.
@@ -285,7 +287,14 @@ impl Slice {
             modules: Vec::new(),
             methods: BTreeMap::new(),
             parents: BTreeMap::new(),
+            intake: Vec::new(),
         };
+        for (layer, paths) in &config.boundary.intake {
+            for path in paths {
+                let module = Module::new(path, path, read(path)?)?;
+                slice.intake.push((layer.clone(), module));
+            }
+        }
         for spec in &config.slice.modules {
             if slice.modules.iter().any(|m| m.name == spec.name) {
                 bail!("module {} is listed twice", spec.name);
@@ -386,6 +395,27 @@ impl Slice {
             .collect();
         places.sort();
         places
+    }
+
+    /// The layers whose files define a function or a method of this name, and
+    /// where they do.
+    pub fn layers(&self, method: &str) -> (BTreeSet<&str>, Vec<String>) {
+        let (mut layers, mut places) = (BTreeSet::new(), Vec::new());
+        for (layer, module) in &self.intake {
+            let inner = module.ast.body.iter().flat_map(|stmt| match stmt {
+                Stmt::ClassDef(class) => class.body.as_slice(),
+                _ => std::slice::from_ref(stmt),
+            });
+            for stmt in inner {
+                if let Stmt::FunctionDef(f) = stmt
+                    && f.name.as_str() == method
+                {
+                    layers.insert(layer.as_str());
+                    places.push(module.loc(f));
+                }
+            }
+        }
+        (layers, places)
     }
 
     /// A method that the slice defines is only cut off by the boundary for a
