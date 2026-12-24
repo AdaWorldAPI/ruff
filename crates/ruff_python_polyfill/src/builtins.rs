@@ -587,7 +587,8 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
                     it.type_name()
                 )));
             };
-            let item = it.borrow_mut().next()?;
+            // Not while it is borrowed: its function may ask it for more.
+            let item = Iter::Shared(Rc::clone(it)).next()?;
             item.or(default)
                 .ok_or_else(|| Exc::new("StopIteration", ""))?
         }
