@@ -609,6 +609,9 @@ class M(Model):
         return getattr(self, name)
     def _as_long_text(self):
         return 1
+    @property
+    def _as_short_text(self):
+        return 1
     def _as_text(self):
         return 2
     def _as_long_number(self):
@@ -623,10 +626,8 @@ class M(Model):
     };
     let (code, slag) = compiled("m.show");
     let has = |name: &str| code.contains(&format!("fn m__{name}("));
-    assert!(
-        has("_as_long_text") && !has("_as_text") && !has("_as_long_number"),
-        "{code}"
-    );
+    assert!(has("_as_long_text") && has("_as_short_text_get"), "{code}");
+    assert!(!has("_as_text") && !has("_as_long_number"), "{code}");
     assert!(slag.is_empty(), "{slag:?}");
     // Of a name that says nothing, nobody knows what it gives.
     let (_, slag) = compiled("m.other");

@@ -152,7 +152,7 @@ impl DateTime {
     pub fn parse(text: &str) -> R<Self> {
         let refused = || Exc::not_lowered(format!("a time that is not like Odoo's: {text:?}"));
         let (date, time) = text.split_once([' ', 'T']).ok_or_else(refused)?;
-        let (time, fraction) = time.split_once('.').unwrap_or((time, ""));
+        let (time, fraction) = time.split_once('.').unwrap_or((time, "0"));
         let number = |digits: &str, width: usize| -> R<i64> {
             let is_number = digits.len() == width && digits.bytes().all(|b| b.is_ascii_digit());
             let number = is_number.then(|| digits.parse().ok()).flatten();
@@ -161,7 +161,7 @@ impl DateTime {
         let [hour, minute, second] = time.split(':').collect::<Vec<_>>()[..] else {
             return Err(refused());
         };
-        if fraction.len() > 6 {
+        if !(1..=6).contains(&fraction.len()) {
             return Err(refused());
         }
         let parts = [
@@ -629,7 +629,25 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
 
 #[cfg(test)]
 mod tests {
-    use super::Date;
+    use super::{Date, DateTime};
+
+    #[test]
+    fn a_time_reads_back() {
+        for text in ["2024-02-29 23:05:07", "2024-02-29 00:00:00.000120"] {
+            assert_eq!(DateTime::parse(text).unwrap().to_string(), text);
+        }
+        let short = DateTime::parse("2024-02-29T00:00:00.5").unwrap();
+        assert_eq!(short.to_string(), "2024-02-29 00:00:00.500000");
+        for text in [
+            "2024-02-29 00:00:00.",
+            "2024-02-29 00:00",
+            "2024-02-29",
+            "2024-02-29 24:00:00",
+            "2024-02-29 00:00:00.0000001",
+        ] {
+            assert!(DateTime::parse(text).is_err(), "{text}");
+        }
+    }
 
     #[test]
     fn every_day_reads_back_from_its_ordinal() {

@@ -2331,7 +2331,7 @@ impl<'l, 'a> Body<'l, 'a> {
             .methods
             .keys()
             .map(|(_, method)| method.as_str())
-            .filter(|method| fits(method, &parts))
+            .filter(|method| fits(method.trim_end_matches(GETTER), &parts))
             .collect();
         for name in names {
             self.reach(object, name, call.range());
@@ -2607,13 +2607,71 @@ fn expr_kind(expr: &Expr) -> &'static str {
     }
 }
 
-/// Whether a name consists of fixed parts with anything in place of each `None`.
+/// Whether a name consists of fixed parts with anything in place of each run of
+/// `None`.
 fn fits(name: &str, parts: &[Option<String>]) -> bool {
-    match parts {
-        [] => name.is_empty(),
-        [Some(part), rest @ ..] => name.strip_prefix(&**part).is_some_and(|n| fits(n, rest)),
-        [None, rest @ ..] => (0..=name.len())
-            .filter(|at| name.is_char_boundary(*at))
-            .any(|at| fits(&name[at..], rest)),
+    let (mut rest, mut anywhere) = (name, false);
+    let last = parts.iter().rposition(Option::is_some);
+    for (at, part) in parts.iter().enumerate() {
+        let Some(part) = part.as_deref() else {
+            anywhere = true;
+            continue;
+        };
+        rest = match (anywhere, Some(at) == last && at + 1 == parts.len()) {
+            (false, _) => match rest.strip_prefix(part) {
+                Some(rest) => rest,
+                None => return false,
+            },
+            // Nothing comes after it.
+            (true, true) => return rest.ends_with(part),
+            // The first place leaves the most for what comes after.
+            (true, false) => match rest.find(part) {
+                Some(at) => &rest[at + part.len()..],
+                None => return false,
+            },
+        };
+        anywhere = false;
+    }
+    anywhere || rest.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fits;
+
+    #[test]
+    fn a_name_fits_its_fixed_parts() {
+        let parts = |pattern: &str| -> Vec<Option<String>> {
+            let fixed = pattern
+                .split('*')
+                .map(|part| (!part.is_empty()).then(|| part.to_owned()));
+            let mut parts = Vec::new();
+            for (at, part) in fixed.enumerate() {
+                if at > 0 {
+                    parts.push(None);
+                }
+                parts.extend(part.map(Some));
+            }
+            parts
+        };
+        for (pattern, name, expected) in [
+            ("as_*_text", "as_long_text", true),
+            ("as_*_text", "as__text", true),
+            ("as_*_text", "as_text", false),
+            ("as_*_text", "as_a_text_text", true),
+            ("as_*", "as_", true),
+            ("*_a_*_a", "x_a_a", false),
+            ("*_a_*_a", "x_a_a_a", true),
+            ("*ab*b", "abb", true),
+            ("same", "same", true),
+            ("same", "same_not", false),
+            (
+                "**************_missing",
+                "a_name_of_many_letters_more",
+                false,
+            ),
+        ] {
+            assert_eq!(fits(name, &parts(pattern)), expected, "{pattern} {name}");
+        }
     }
 }
