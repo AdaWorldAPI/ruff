@@ -1663,10 +1663,13 @@ fn terms_know_their_module() {
         .insert("odoo._".into(), "odoo.translate".into());
     let compiled = compile(&config, &read).unwrap();
     let code = emit::lib_rs(&config, &compiled);
-    let calls: Vec<&str> = code.matches("rt::translate::here(ctx, \"base\"").collect();
+    let calls: Vec<&str> = code.matches("rt::translate::told(ctx, \"base\"").collect();
     assert_eq!(calls.len(), 2, "{code}");
     let own = "[rt::Value::Unbound, l_kwargs.clone(), l_self.clone()]";
     assert_eq!(code.matches(own).count(), 1, "{code}");
+    // The arguments come first, which may give the locals another value.
+    let (args, locals) = (code.find("One").unwrap(), code.find(own).unwrap());
+    assert!(args < locals, "{code}");
     assert!(
         code.contains("rt::translate::by(ctx, \"base\", &"),
         "{code}"
@@ -1675,4 +1678,27 @@ fn terms_know_their_module() {
     let terms: Vec<&str> = files["demo.terms.tsv"].lines().skip(2).collect();
     let expected = [r#"base "One\t%s""#, r#"base "Three""#, r#"base "Two""#];
     assert_eq!(terms, expected.map(|row| row.replacen(' ', "\t", 1)));
+    // Whoever translates in an object reads its `env`, so its class keeps that.
+    let helper = "from odoo import _\nclass Helper:\n    @property\n    def env(self):\n        \
+                  return 1\n    def text(self):\n        return _('Four')\n\
+                  class M(Model):\n    _name = 'm'\n    def f(self):\n        \
+                  return Helper().text()\n";
+    let read = |p: &str| Ok(if p == "base.py" { helper } else { "" }.to_owned());
+    let mut plain = self::config(&["m.f"], "classes = ['base']");
+    plain.aliases.clone_from(&config.aliases);
+    let compiled = compile(&plain, &read).unwrap();
+    let code = emit::lib_rs(&plain, &compiled);
+    assert!(code.contains("name: \"env\""), "{code}");
+    // Without a text the table is there and empty, in place of an old one.
+    let config = self::config(&["m.f"], "");
+    let read = |p: &str| {
+        Ok(if p == "base.py" {
+            "class M(Model):\n    _name = 'm'\n    def f(self):\n        return 1\n"
+        } else {
+            ""
+        }
+        .to_owned())
+    };
+    let files = report::files(&config, &compile(&config, &read).unwrap());
+    assert_eq!(files["demo.terms.tsv"].lines().count(), 2);
 }

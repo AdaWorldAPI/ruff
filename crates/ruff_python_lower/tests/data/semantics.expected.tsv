@@ -135,6 +135,7 @@ case_object_is_only_itself	[True, False, False, True, False, True, True, False, 
 case_order_of_evaluation	[['value', 'key', 'v2', 'k2'], {'key': 'value', 'k2': 'v2'}]
 case_ordering	[[(1, 'a'), (1, 'z'), (2, 'b'), (3, 'a'), (3, 'b')], [(1, 'z'), (1, 'a'), (2, 'b'), (3, 'b'), (3, 'a')], [(3, 'b'), (3, 'a'), (2, 'b'), (1, 'z'), (1, 'a')], [(3, 'a'), (3, 'b'), (2, 'b'), (1, 'a'), (1, 'z')], (3, 'b'), (3, 'a'), 1, 'none', True, True, False]
 case_percent_corners	['3    |', '    3|', '0', '-7', '005', '-005', '000007', "'a", '2', "  'a'", '   ab|']
+case_percent_unknown	["unsupported format character 'q' (0x71) at index 2", "unsupported format character 'q' (0x71) at index 5", "unsupported format character '?' (0xe9) at index 1", "unsupported format character 'y' (0x79) at index 3"]
 case_powers_and_logs	[1024, 0.5, 1.4142135623730951, -512, 1, 1.0965164776166603e-12, 2.0, 1.4142135623730951, -3.0]
 case_raise_with_a_cause	!ValueError
 case_raises	!ValueError

@@ -319,6 +319,16 @@ def case_percent_corners():
     return ['%*d|' % (-5, 3), '%*d|' % (5, 3), '%d' % -0.5, '%d' % -7.9, '%.3d' % 5, '%.3d' % -5, '%06.3d' % 7, '%.2r' % 'abc', '%.*f' % (-2, 1.5), '%05r' % 'a', '%5s|' % 'ab']
 
 
+def case_percent_unknown():
+    out = []
+    for template in ('a%q', 'é%5.2q', '%é', '%s%y'):
+        try:
+            out.append(template % (1, 2))
+        except ValueError as e:
+            out.append(str(e))
+    return out
+
+
 def case_set_text():
     return [str({1}), str(set()), str(frozenset()), str(frozenset([1])), '%s' % {('a', 1)}]
 

@@ -17,8 +17,9 @@ fn language(context: &Dict) -> Option<Rc<str>> {
 
 /// `_(source, ...)` in a function of `module`: in the language of the caller's
 /// `context`, of the one in its `kwargs`, of its `self`, or of the user. A local
-/// that the caller does not have is unbound.
-pub fn here(ctx: &Ctx, module: &str, [context, kwargs, own]: [Value; 3], args: Args) -> R {
+/// that the caller does not have is unbound. The locals are what they are after
+/// the arguments, which may change them.
+pub fn told(ctx: &Ctx, module: &str, args: Args, [context, kwargs, own]: [Value; 3]) -> R {
     let of = |context: &Value| match context {
         Value::Dict(d) => language(&d.borrow()),
         Value::FrozenDict(d) => language(d),
@@ -29,15 +30,26 @@ pub fn here(ctx: &Ctx, module: &str, [context, kwargs, own]: [Value; 3], args: A
         _ => None,
     };
     let found = of(&context).or_else(|| inner.as_ref().and_then(of));
-    let found = found.or_else(|| match &own {
-        Value::Records(r) => language(&r.env.context),
-        _ => None,
-    });
+    let found = match (found, &own) {
+        (None, Value::Records(r)) => language(&r.env.context),
+        (None, Value::Instance(_)) => match crate::class::attr(ctx, &own, "env") {
+            Ok(Some(Value::Env(env))) => language(&env.context),
+            // `getattr(self, 'env', None)`.
+            Err(e) if &*e.kind != "AttributeError" => return Err(e),
+            _ => None,
+        },
+        (found, _) => found,
+    };
     let found = match found {
         None => ctx.host.language()?,
         found => found,
     };
     text(ctx, module, found.as_deref().unwrap_or(ENGLISH), args)
+}
+
+/// For code compiled before there was [`told`].
+pub fn here(ctx: &Ctx, module: &str, locals: [Value; 3], args: Args) -> R {
+    told(ctx, module, args, locals)
 }
 
 /// `of._(source, ...)` in a function of `module`, where `of` is an environment
@@ -101,9 +113,42 @@ pub(crate) fn text(ctx: &Ctx, module: &str, language: &str, args: Args) -> R {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::class::{Bind, Class, Member, Root};
     use crate::format::{repr, str};
     use crate::host::{FieldType, Host};
     use crate::value::Records;
+
+    const fn class(name: &'static [&'static str; 1], members: &'static [Member]) -> Class {
+        Class {
+            name: name[0],
+            mro: name,
+            root: Root::Object,
+            members,
+            missing: &[],
+            items: &[],
+        }
+    }
+
+    /// The `env` of the last two is an error of this kind.
+    static HELPERS: &[Class] = &[
+        class(&["m.Helper"], &[]),
+        class(
+            &["m.Without"],
+            &[Member {
+                name: "env",
+                bind: Bind::Property,
+                f: |_, _| Err(Exc::new("AttributeError", "env")),
+            }],
+        ),
+        class(
+            &["m.Wrong"],
+            &[Member {
+                name: "env",
+                bind: Bind::Property,
+                f: |_, _| Err(Exc::new("ValueError", "env")),
+            }],
+        ),
+    ];
 
     /// It has one Dutch text, and its user reads what it says.
     struct Texts(Option<&'static str>);
@@ -125,6 +170,7 @@ mod tests {
             Ok(match (module, language, term) {
                 ("m", "nl", "%s of %s") => Some("%s van %s".into()),
                 ("m", "nl", "for %(who)s") => Some("voor %(wie)s".into()),
+                ("m", "nl", "%s") => Some("%q".into()),
                 ("m", "nl", "All") => Some("Alles".into()),
                 _ => None,
             })
@@ -176,6 +222,9 @@ mod tests {
             .pos(Value::str("for %(who)s"))
             .kw("who", Value::str("you"));
         assert_eq!(term("m", "nl", args), "for you");
+        // Nor does one with a conversion that there is not.
+        let args = Args::new().pos(Value::str("%s")).pos(Value::Int(3));
+        assert_eq!(term("m", "nl", args), "3");
         // Without arguments nothing is formatted.
         let args = Args::new().pos(Value::str("100 % sure"));
         assert_eq!(term("m", "nl", args), "100 % sure");
@@ -187,8 +236,8 @@ mod tests {
     #[test]
     fn a_function_finds_the_language_among_its_locals() {
         let term = |user, locals| {
-            let ctx = Ctx::new(Rc::new(Texts(user)), &[], 12);
-            str(&here(&ctx, "m", locals, Args::new().pos(Value::str("All"))).unwrap())
+            let ctx = Ctx::new(Rc::new(Texts(user)), &[], 12).with_classes(HELPERS);
+            str(&told(&ctx, "m", Args::new().pos(Value::str("All")), locals).unwrap())
         };
         let none = || Value::Unbound;
         let own = |lang| {
@@ -203,6 +252,26 @@ mod tests {
         assert_eq!(term(None, [none(), none(), own("nl")]), "Alles");
         assert_eq!(term(Some("nl"), [none(), none(), own("en_US")]), "All");
         assert_eq!(term(None, [context("nl"), none(), own("en_US")]), "Alles");
+        // Any object may have an environment.
+        let ctx = Ctx::new(Rc::new(Texts(None)), &[], 12).with_classes(HELPERS);
+        let helper = |env: Option<Value>| {
+            let object = crate::call::call(&ctx, &Value::Class(&HELPERS[0]), Args::new()).unwrap();
+            if let (Value::Instance(i), Some(env)) = (&object, env) {
+                i.attrs.borrow_mut().insert("env".into(), env);
+            }
+            object
+        };
+        assert_eq!(term(None, [none(), none(), helper(None)]), "All");
+        let known = helper(Some(Value::Env(env("nl"))));
+        assert_eq!(term(None, [none(), none(), known]), "Alles");
+        // One that says that it has none is asked no further, unlike one that fails.
+        let without = [1, 2].map(|at| {
+            let object = crate::call::call(&ctx, &Value::Class(&HELPERS[at]), Args::new()).unwrap();
+            let args = Args::new().pos(Value::str("All"));
+            told(&ctx, "m", args, [none(), none(), object]).map(|text| str(&text))
+        });
+        assert_eq!(without[0].as_deref().ok(), Some("All"));
+        assert_eq!(without[1].as_ref().map_err(|e| &*e.kind), Err("ValueError"));
         let mut kwargs = Dict::default();
         kwargs.insert(Value::str("context"), context("nl")).unwrap();
         assert_eq!(
