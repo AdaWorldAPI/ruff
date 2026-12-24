@@ -93,7 +93,13 @@ impl Boundary {
         self.calls.iter().any(|call| is_method(call, model, method))
     }
 
-    /// Whether the host answers `method` of some model.
+    /// Whether a call of `method` that leaves the slice is declared.
+    pub fn declares(&self, method: &str) -> bool {
+        let cut = |call: &String| call.rsplit_once('.').is_some_and(|(_, m)| m == method);
+        self.answers(method) || self.calls.iter().any(cut)
+    }
+
+    /// Whether the host answers `method` of any model.
     pub fn answers(&self, method: &str) -> bool {
         self.calls.iter().chain(&self.base).any(|m| m == method)
     }

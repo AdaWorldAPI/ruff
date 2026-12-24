@@ -690,15 +690,10 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 Value::Str(source)
             }
         }
-        "contextlib.ExitStack" => crate::context::exit_stack(),
+        "contextlib.ExitStack" => Value::ExitStack(crate::context::Stack::default()),
         "contextlib.nullcontext" => {
             let value = p.optional("enter_result")?.unwrap_or(Value::None);
-            crate::context::manager(|_| {
-                Ok(crate::context::Entered {
-                    value,
-                    exit: Box::new(|_, _| Ok(false)),
-                })
-            })
+            Value::Manager(Rc::new(crate::context::Manager::Null(value)))
         }
         "object" => Value::Object(Rc::new(())),
         "range" => {

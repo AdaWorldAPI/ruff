@@ -988,3 +988,69 @@ def case_finally_always_runs():
     except ValueError:
         out.append('raised')
     return [out, log]
+
+
+@contextmanager
+def recovering(log, how):
+    """What fails before its yield is handled, and the next one is taken."""
+    try:
+        if how == 'raise':
+            raise ValueError
+        if how == 'skip':
+            log.append('skipped')
+        else:
+            yield 'first'
+            log.append('after first')
+            return
+    except ValueError:
+        log.append('handled')
+    finally:
+        log.append('finally')
+    with guarded(log, 'ends') as inner:
+        if how == 'skip':
+            raise ValueError
+        yield inner
+    if how == 'skip':
+        yield 'last'
+    log.append('end')
+
+
+@contextmanager
+def returning(log):
+    try:
+        with noted(log, 'left'):
+            if log:
+                return
+            yield
+    except RuntimeError:
+        log.append('never')
+    finally:
+        log.append('finally')
+
+
+def case_with_goes_on_after_a_handled_failure():
+    out = []
+    for how in ('raise', 'skip', 'plain'):
+        log = []
+        with recovering(log, how) as value:
+            log.append(value)
+        out.append(log)
+    log = []
+    try:
+        with returning(log):
+            log.append('never')
+    except RuntimeError:
+        log.append('no yield')
+    return out + [log]
+
+
+def case_with_enters_some_managers_again():
+    log = []
+    same = nullcontext('null')
+    stack = ExitStack()
+    stack.enter_context(noted(log, 'before'))
+    for i in range(2):
+        with same as value, stack as own:
+            log.append((value, own is stack))
+            own.enter_context(noted(log, i))
+    return log

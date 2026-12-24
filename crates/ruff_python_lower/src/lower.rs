@@ -1181,7 +1181,7 @@ impl<'l, 'a> Body<'l, 'a> {
         if self.blocks.iter().any(|b| matches!(b, Block::Try)) {
             format!("return Ok(rt::Flow::Return({value}));\n")
         } else if own && self.part == Part::Entry {
-            format!("let _ = {value};\nreturn Err(rt::context::no_yield());\n")
+            format!("return Ok(rt::context::Entry::Left(rt::Flow::Return({value})));\n")
         } else if own && self.part == Part::Exit {
             format!("return Ok(rt::Flow::Return({value}));\n")
         } else if self.generator.last() == Some(&true) {
@@ -1339,7 +1339,7 @@ impl<'l, 'a> Body<'l, 'a> {
             let code = self.block(stmts)?;
             return Ok(match after.split_first() {
                 Some((next, after)) => code + &self.suspend(next, after)?,
-                None => code + "return Err(rt::context::no_yield());\n",
+                None => code + "return Ok(rt::context::Entry::Left(rt::Flow::Next));\n",
             });
         };
         let mut code = self.block(&stmts[..at])?;
@@ -1382,16 +1382,14 @@ impl<'l, 'a> Body<'l, 'a> {
             Stmt::Try(t) if !t.is_star && t.orelse.is_empty() => {
                 let inner = self.suspend(&t.body, &[])?;
                 let at = self.temp("at");
-                let before = self.finish_try(t, "Err(e)")?;
+                // It may also end without a `yield`, and then goes on as usual.
+                let before = self.finish_try(t, "done")? + &self.suspend(&[], &later)?;
                 self.part = Part::Exit;
                 let done = self.finish_try(t, &format!("{at}.resume(ctx, thrown)"));
                 self.part = Part::Entry;
                 let resume = done? + &self.resume(&later)?;
                 let suspended = self.suspended(&format!("{at}.value.clone()"), &resume);
-                let _ = write!(
-                    code,
-                    "let {at}: rt::R<rt::Suspended> = (|| {{\n{inner}}})();\nlet {at} = match {at} {{\nOk(at) => at,\nErr(e) => {{\n{before}return Err(rt::context::no_yield());\n}}\n}};\n{suspended}"
-                );
+                let _ = write!(code, "{}{before}}}\n}};\n{suspended}", entered(&at, &inner));
             }
             stmt => return self.syntax(stmt, "this yield of a context manager"),
         }
@@ -1407,13 +1405,15 @@ impl<'l, 'a> Body<'l, 'a> {
         let bind = self.bind_item(item, &value)?;
         let inner = self.suspend_with(others, body, &[])?;
         let (at, flow) = (self.temp("at"), self.temp("flow"));
+        let before = self.suspend(&[], later)?;
         let resume = format!(
             "let {flow} = {at}.resume(ctx, thrown);\nif let rt::Flow::Return(v) = rt::context::leave(ctx, {exit}, {flow})? {{ return Ok(rt::Flow::Return(v)); }}\n{}",
             self.resume(later)?
         );
         let suspended = self.suspended(&format!("{at}.value.clone()"), &resume);
         Ok(format!(
-            "{enter}let {at}: rt::R<rt::Suspended> = (|| {{\n{bind}{inner}}})();\nlet {at} = match {at} {{\nOk(at) => at,\nErr(e) => {{\nrt::context::leave(ctx, {exit}, Err(e))?;\nreturn Err(rt::context::no_yield());\n}}\n}};\n{suspended}"
+            "{enter}{}if let rt::Flow::Return(v) = rt::context::leave(ctx, {exit}, done)? {{ return Ok(rt::context::Entry::Left(rt::Flow::Return(v))); }}\n{before}}}\n}};\n{suspended}",
+            entered(&at, &(bind + &inner))
         ))
     }
 
@@ -1459,7 +1459,7 @@ impl<'l, 'a> Body<'l, 'a> {
             let _ = writeln!(cells, "let l_{n} = l_{n}.clone();");
         }
         format!(
-            "return Ok({{\nlet value = {value};\n{cells}rt::Suspended::new(value, move |ctx, thrown| {{\n{resume}}})\n}});\n"
+            "return Ok(rt::context::Entry::At({{\nlet value = {value};\n{cells}rt::Suspended::new(value, move |ctx, thrown| {{\n{resume}}})\n}}));\n"
         )
     }
 
@@ -2090,7 +2090,7 @@ impl<'l, 'a> Body<'l, 'a> {
                     format!("{}::host::{name}", self.l.config.namespace),
                     c.range(),
                 );
-                if !self.l.config.boundary.answers(name) {
+                if !self.l.config.boundary.declares(name) {
                     let open = Residual {
                         reason: Reason::UnknownMethod,
                         what: name.to_owned(),
@@ -2340,6 +2340,14 @@ fn known_method(name: &str) -> bool {
     polyfill::methods::NAMES.contains(&name) || polyfill::recordset::NAMES.contains(&name)
         // `env._()`, the translation function of an environment.
         || name == "_"
+}
+
+/// Run a part of a context manager that has a `yield`, up to the code for the
+/// case that it ended before one, as `done`. That code must close two blocks.
+fn entered(at: &str, inner: &str) -> String {
+    format!(
+        "let {at}: rt::R<rt::context::Entry> = (|| {{\n{inner}}})();\nlet {at} = match {at} {{\nOk(rt::context::Entry::At(at)) => at,\ndone => {{\nlet done = done.map(rt::context::Entry::left);\n"
+    )
 }
 
 /// Whether a statement of this function yields.

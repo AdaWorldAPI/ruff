@@ -4,7 +4,7 @@
 //! parts of an application, each with its own methods on it, and a program that
 //! runs beside them must know which ones it does not have.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use anyhow::Result;
@@ -75,15 +75,21 @@ pub fn find(
     paths: &[String],
     read: &dyn Fn(&str) -> Result<String>,
 ) -> Result<Vec<Override>> {
-    let known: BTreeSet<(&str, &str)> = compiled
-        .program
-        .units
-        .iter()
-        .filter_map(|unit| match &unit.unit {
-            Unit::Method { model, name, .. } => Some((model.as_str(), name.as_str())),
-            _ => None,
-        })
+    // Also of the models that inherit it.
+    let heirs: BTreeMap<&str, BTreeSet<String>> = compiled
+        .slice
+        .parents
+        .keys()
+        .map(|model| (model.as_str(), compiled.slice.heirs(model)))
         .collect();
+    let mut known: BTreeSet<(&str, &str)> = BTreeSet::new();
+    for unit in &compiled.program.units {
+        if let Unit::Method { model, name, .. } = &unit.unit {
+            known.insert((model, name));
+            let heirs = heirs.get(model.as_str()).into_iter().flatten();
+            known.extend(heirs.map(|heir| (heir.as_str(), name.as_str())));
+        }
+    }
     // What the framework calls matters on the models that code was compiled for.
     let models: BTreeSet<&str> = known.iter().map(|(model, _)| *model).collect();
     let own = compiled.slice.modules.iter().flat_map(Module::members);

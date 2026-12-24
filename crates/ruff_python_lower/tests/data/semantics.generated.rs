@@ -2554,6 +2554,157 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.case_with_branches"))
 }
 
+/// `semantics.case_with_enters_some_managers_again`, semantics.py:1047-1056
+pub fn semantics__case_with_enters_some_managers_again(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_with_enters_some_managers_again", args);
+p.finish()?;
+let mut l_i = rt::Value::Unbound;
+let mut l_log = rt::Value::Unbound;
+let mut l_own = rt::Value::Unbound;
+let mut l_same = rt::Value::Unbound;
+let mut l_stack = rt::Value::Unbound;
+let mut l_value = rt::Value::Unbound;
+l_log = rt::Value::list(vec![]);
+l_same = rt::builtins::call(ctx, "contextlib.nullcontext", rt::Args::new().pos(rt::Value::str("null")))?;
+l_stack = rt::builtins::call(ctx, "contextlib.ExitStack", rt::Args::new())?;
+rt::ops::call_method(ctx, &rt::call::load(&l_stack, "stack")?, "enter_context", rt::Args::new().pos(self::semantics__noted(ctx, rt::Args::new().pos(rt::call::load(&l_log, "log")?).pos(rt::Value::str("before")))?))?;
+{
+let mut it1 = rt::iter(&rt::builtins::call(ctx, "range", rt::Args::new().pos(rt::Value::Int(2)))?)?;
+while let Some(v2) = it1.next()? {
+l_i = v2;
+{
+let rt::context::Entered { value: v4, exit: exit3 } = rt::context::enter(ctx, &rt::call::load(&l_same, "same")?)?;
+let flow12: rt::R<rt::Flow> = (|| {
+l_value = v4.clone();
+{
+let rt::context::Entered { value: v6, exit: exit5 } = rt::context::enter(ctx, &rt::call::load(&l_stack, "stack")?)?;
+let flow9: rt::R<rt::Flow> = (|| {
+l_own = v6.clone();
+rt::ops::call_method(ctx, &rt::call::load(&l_log, "log")?, "append", rt::Args::new().pos(rt::Value::tuple(vec![rt::call::load(&l_value, "value")?, rt::Value::Bool({ let c7 = rt::call::load(&l_own, "own")?; let c8 = rt::call::load(&l_stack, "stack")?; rt::ops::is(&c7, &c8) })])))?;
+rt::ops::call_method(ctx, &rt::call::load(&l_own, "own")?, "enter_context", rt::Args::new().pos(self::semantics__noted(ctx, rt::Args::new().pos(rt::call::load(&l_log, "log")?).pos(rt::call::load(&l_i, "i")?))?))?;
+Ok(rt::Flow::Next)
+})();
+match rt::context::leave(ctx, exit5, flow9) {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v10)) => {
+return Ok(rt::Flow::Return(v10));
+}
+Ok(rt::Flow::Break) => {
+return Ok(rt::Flow::Break);
+}
+Ok(rt::Flow::Continue) => {
+return Ok(rt::Flow::Continue);
+}
+Err(e11) => return Err(e11),
+}
+}
+Ok(rt::Flow::Next)
+})();
+match rt::context::leave(ctx, exit3, flow12) {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v13)) => {
+return Ok(v13);
+}
+Ok(rt::Flow::Break) => {
+break;
+}
+Ok(rt::Flow::Continue) => {
+continue;
+}
+Err(e14) => return Err(e14),
+}
+}
+}
+}
+return Ok(rt::call::load(&l_log, "log")?);
+Ok(rt::Value::None)
+    };
+    run(ctx, args).map_err(|e| e.at("semantics.case_with_enters_some_managers_again"))
+}
+
+/// `semantics.case_with_goes_on_after_a_handled_failure`, semantics.py:1031-1044
+pub fn semantics__case_with_goes_on_after_a_handled_failure(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_with_goes_on_after_a_handled_failure", args);
+p.finish()?;
+let mut l_how = rt::Value::Unbound;
+let mut l_log = rt::Value::Unbound;
+let mut l_out = rt::Value::Unbound;
+let mut l_value = rt::Value::Unbound;
+l_out = rt::Value::list(vec![]);
+{
+let mut it1 = rt::iter(&rt::Value::tuple(vec![rt::Value::str("raise"), rt::Value::str("skip"), rt::Value::str("plain")]))?;
+while let Some(v2) = it1.next()? {
+l_how = v2;
+l_log = rt::Value::list(vec![]);
+{
+let rt::context::Entered { value: v4, exit: exit3 } = rt::context::enter(ctx, &self::semantics__recovering(ctx, rt::Args::new().pos(rt::call::load(&l_log, "log")?).pos(rt::call::load(&l_how, "how")?))?)?;
+let flow5: rt::R<rt::Flow> = (|| {
+l_value = v4.clone();
+rt::ops::call_method(ctx, &rt::call::load(&l_log, "log")?, "append", rt::Args::new().pos(rt::call::load(&l_value, "value")?))?;
+Ok(rt::Flow::Next)
+})();
+match rt::context::leave(ctx, exit3, flow5) {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v6)) => {
+return Ok(v6);
+}
+Ok(rt::Flow::Break) => {
+break;
+}
+Ok(rt::Flow::Continue) => {
+continue;
+}
+Err(e7) => return Err(e7),
+}
+}
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::call::load(&l_log, "log")?))?;
+}
+}
+l_log = rt::Value::list(vec![]);
+{
+let flow13: rt::R<rt::Flow> = (|| {
+{
+let rt::context::Entered { value: v9, exit: exit8 } = rt::context::enter(ctx, &self::semantics__returning(ctx, rt::Args::new().pos(rt::call::load(&l_log, "log")?))?)?;
+let flow10: rt::R<rt::Flow> = (|| {
+rt::ops::call_method(ctx, &rt::call::load(&l_log, "log")?, "append", rt::Args::new().pos(rt::Value::str("never")))?;
+Ok(rt::Flow::Next)
+})();
+match rt::context::leave(ctx, exit8, flow10) {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v11)) => {
+return Ok(rt::Flow::Return(v11));
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e12) => return Err(e12),
+}
+}
+Ok(rt::Flow::Next)
+})();
+match flow13 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v14)) => {
+return Ok(v14);
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e15) if matches!(&*e15.kind, "NotImplementedError" | "RuntimeError") => {
+rt::ops::call_method(ctx, &rt::call::load(&l_log, "log")?, "append", rt::Args::new().pos(rt::Value::str("no yield")))?;
+}
+Err(e15) => return Err(e15),
+}
+}
+return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_out, "out")?, &rt::Value::list(vec![rt::call::load(&l_log, "log")?]))?);
+Ok(rt::Value::None)
+    };
+    run(ctx, args).map_err(|e| e.at("semantics.case_with_goes_on_after_a_handled_failure"))
+}
+
 /// `semantics.case_with_leaves_as_the_body_does`, semantics.py:842-858
 pub fn semantics__case_with_leaves_as_the_body_does(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -3028,16 +3179,15 @@ let l_seven = rt::unbound();
 Ok(rt::context::generator(move |ctx| {
 if { let c1 = l_inner.get("inner")?; let c2 = rt::Value::str("none"); c1.py_eq(&c2) } {
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("no yield")))?;
-let _ = rt::Value::None;
-return Err(rt::context::no_yield());
+return Ok(rt::context::Entry::Left(rt::Flow::Return(rt::Value::None)));
 }
 if (l_inner.get("inner")?).truthy() {
 let rt::context::Entered { value: v4, exit: exit3 } = rt::context::enter(ctx, &self::semantics__noted(ctx, rt::Args::new().pos(l_log.get("log")?).pos(rt::Value::str("inner")).pos(rt::Value::Int(7)))?)?;
-let at9: rt::R<rt::Suspended> = (|| {
+let at9: rt::R<rt::context::Entry> = (|| {
 l_seven.set(v4.clone());
 let rt::context::Entered { value: v6, exit: exit5 } = rt::context::enter(ctx, &self::semantics__noted(ctx, rt::Args::new().pos(l_log.get("log")?).pos(rt::Value::str("second")))?)?;
-let at7: rt::R<rt::Suspended> = (|| {
-return Ok({
+let at7: rt::R<rt::context::Entry> = (|| {
+return Ok(rt::context::Entry::At({
 let value = l_seven.get("seven")?;
 let l_inner = l_inner.clone();
 let l_log = l_log.clone();
@@ -3047,16 +3197,17 @@ if let Some(thrown) = thrown { return Err(thrown); }
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("still inside")))?;
 Ok(rt::Flow::Next)
 })
-});
+}));
 })();
 let at7 = match at7 {
-Ok(at) => at,
-Err(e) => {
-rt::context::leave(ctx, exit5, Err(e))?;
-return Err(rt::context::no_yield());
+Ok(rt::context::Entry::At(at)) => at,
+done => {
+let done = done.map(rt::context::Entry::left);
+if let rt::Flow::Return(v) = rt::context::leave(ctx, exit5, done)? { return Ok(rt::context::Entry::Left(rt::Flow::Return(v))); }
+return Ok(rt::context::Entry::Left(rt::Flow::Next));
 }
 };
-return Ok({
+return Ok(rt::context::Entry::At({
 let value = at7.value.clone();
 let l_inner = l_inner.clone();
 let l_log = l_log.clone();
@@ -3066,16 +3217,18 @@ let flow8 = at7.resume(ctx, thrown);
 if let rt::Flow::Return(v) = rt::context::leave(ctx, exit5, flow8)? { return Ok(rt::Flow::Return(v)); }
 Ok(rt::Flow::Next)
 })
-});
+}));
 })();
 let at9 = match at9 {
-Ok(at) => at,
-Err(e) => {
-rt::context::leave(ctx, exit3, Err(e))?;
-return Err(rt::context::no_yield());
+Ok(rt::context::Entry::At(at)) => at,
+done => {
+let done = done.map(rt::context::Entry::left);
+if let rt::Flow::Return(v) = rt::context::leave(ctx, exit3, done)? { return Ok(rt::context::Entry::Left(rt::Flow::Return(v))); }
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("chosen")))?;
+return Ok(rt::context::Entry::Left(rt::Flow::Next));
 }
 };
-return Ok({
+return Ok(rt::context::Entry::At({
 let value = at9.value.clone();
 let l_inner = l_inner.clone();
 let l_log = l_log.clone();
@@ -3086,9 +3239,9 @@ if let rt::Flow::Return(v) = rt::context::leave(ctx, exit3, flow10)? { return Ok
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("chosen")))?;
 Ok(rt::Flow::Next)
 })
-});
+}));
 } else {
-return Ok({
+return Ok(rt::context::Entry::At({
 let value = rt::Value::Int(0);
 let l_inner = l_inner.clone();
 let l_log = l_log.clone();
@@ -3102,7 +3255,7 @@ rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("chosen")))?;
 Ok(rt::Flow::Next)
 })
-});
+}));
 }
 }))
     };
@@ -3162,9 +3315,9 @@ p.finish()?;
 let l_log = rt::Cell::new(l_log);
 let l_kind = rt::Cell::new(l_kind);
 Ok(rt::context::generator(move |ctx| {
-let at1: rt::R<rt::Suspended> = (|| {
+let at1: rt::R<rt::context::Entry> = (|| {
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("open")))?;
-return Ok({
+return Ok(rt::context::Entry::At({
 let value = rt::Value::str("guarded");
 let l_kind = l_kind.clone();
 let l_log = l_log.clone();
@@ -3173,12 +3326,13 @@ if let Some(thrown) = thrown { return Err(thrown); }
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("went well")))?;
 Ok(rt::Flow::Next)
 })
-});
+}));
 })();
 let at1 = match at1 {
-Ok(at) => at,
-Err(e) => {
-let flow2: rt::R<rt::Flow> = Err(e);
+Ok(rt::context::Entry::At(at)) => at,
+done => {
+let done = done.map(rt::context::Entry::left);
+let flow2: rt::R<rt::Flow> = done;
 let flow2 = match flow2 {
 Err(e3) if matches!(&*e3.kind, "ValueError") => (|| {
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::tuple(vec![rt::Value::str("caught"), l_kind.get("kind")?])))?;
@@ -3197,16 +3351,16 @@ match flow2 {
 Ok(rt::Flow::Next) => {
 }
 Ok(rt::Flow::Return(v8)) => {
-let _ = v8;
-return Err(rt::context::no_yield());
+return Ok(rt::context::Entry::Left(rt::Flow::Return(v8)));
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
 Err(e3) => return Err(e3),
 }
-return Err(rt::context::no_yield());
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("after")))?;
+return Ok(rt::context::Entry::Left(rt::Flow::Next));
 }
 };
-return Ok({
+return Ok(rt::context::Entry::At({
 let value = at1.value.clone();
 let l_kind = l_kind.clone();
 let l_log = l_log.clone();
@@ -3238,7 +3392,7 @@ Err(e10) => return Err(e10),
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("after")))?;
 Ok(rt::Flow::Next)
 })
-});
+}));
 }))
     };
     run(ctx, args).map_err(|e| e.at("semantics.guarded"))
@@ -3271,7 +3425,7 @@ let l_count = rt::unbound();
 Ok(rt::context::generator(move |ctx| {
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::tuple(vec![rt::Value::str("enter"), l_name.get("name")?])))?;
 l_count.set(rt::builtins::call(ctx, "len", rt::Args::new().pos(l_log.get("log")?))?);
-return Ok({
+return Ok(rt::context::Entry::At({
 let value = l_value.get("value")?;
 let l_count = l_count.clone();
 let l_log = l_log.clone();
@@ -3283,7 +3437,7 @@ l_count.set(rt::ops::inplace(rt::ops::Op::Add, &l_count.get("count")?, &rt::Valu
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::tuple(vec![rt::Value::str("exit"), l_name.get("name")?, l_count.get("count")?])))?;
 Ok(rt::Flow::Next)
 })
-});
+}));
 }))
     };
     run(ctx, args).map_err(|e| e.at("semantics.noted"))
@@ -3317,6 +3471,173 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.numbers"))
 }
 
+/// `semantics.recovering`, semantics.py:993-1015
+pub fn semantics__recovering(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("recovering", args);
+let mut l_log = p.required("log")?;
+let mut l_how = p.required("how")?;
+p.finish()?;
+let l_log = rt::Cell::new(l_log);
+let l_how = rt::Cell::new(l_how);
+let l_inner = rt::unbound();
+Ok(rt::context::generator(move |ctx| {
+let at5: rt::R<rt::context::Entry> = (|| {
+if { let c1 = l_how.get("how")?; let c2 = rt::Value::str("raise"); c1.py_eq(&c2) } {
+return Err(rt::call::exception("ValueError", &rt::Args::new()));
+}
+if { let c3 = l_how.get("how")?; let c4 = rt::Value::str("skip"); c3.py_eq(&c4) } {
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("skipped")))?;
+return Ok(rt::context::Entry::Left(rt::Flow::Next));
+} else {
+return Ok(rt::context::Entry::At({
+let value = rt::Value::str("first");
+let l_how = l_how.clone();
+let l_inner = l_inner.clone();
+let l_log = l_log.clone();
+rt::Suspended::new(value, move |ctx, thrown| {
+if let Some(thrown) = thrown { return Err(thrown); }
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("after first")))?;
+return Ok(rt::Flow::Return(rt::Value::None));
+Ok(rt::Flow::Next)
+})
+}));
+}
+})();
+let at5 = match at5 {
+Ok(rt::context::Entry::At(at)) => at,
+done => {
+let done = done.map(rt::context::Entry::left);
+let flow6: rt::R<rt::Flow> = done;
+let flow6 = match flow6 {
+Err(e7) if matches!(&*e7.kind, "ValueError") => (|| {
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("handled")))?;
+Ok(rt::Flow::Next)
+})(),
+flow6 => flow6,
+};
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("finally")))?;
+match flow6 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v8)) => {
+return Ok(rt::context::Entry::Left(rt::Flow::Return(v8)));
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e7) => return Err(e7),
+}
+let rt::context::Entered { value: v10, exit: exit9 } = rt::context::enter(ctx, &self::semantics__guarded(ctx, rt::Args::new().pos(l_log.get("log")?).pos(rt::Value::str("ends")))?)?;
+let at13: rt::R<rt::context::Entry> = (|| {
+l_inner.set(v10.clone());
+if { let c11 = l_how.get("how")?; let c12 = rt::Value::str("skip"); c11.py_eq(&c12) } {
+return Err(rt::call::exception("ValueError", &rt::Args::new()));
+}
+return Ok(rt::context::Entry::At({
+let value = l_inner.get("inner")?;
+let l_how = l_how.clone();
+let l_inner = l_inner.clone();
+let l_log = l_log.clone();
+rt::Suspended::new(value, move |ctx, thrown| {
+if let Some(thrown) = thrown { return Err(thrown); }
+Ok(rt::Flow::Next)
+})
+}));
+})();
+let at13 = match at13 {
+Ok(rt::context::Entry::At(at)) => at,
+done => {
+let done = done.map(rt::context::Entry::left);
+if let rt::Flow::Return(v) = rt::context::leave(ctx, exit9, done)? { return Ok(rt::context::Entry::Left(rt::Flow::Return(v))); }
+if { let c15 = l_how.get("how")?; let c16 = rt::Value::str("skip"); c15.py_eq(&c16) } {
+return Ok(rt::context::Entry::At({
+let value = rt::Value::str("last");
+let l_how = l_how.clone();
+let l_inner = l_inner.clone();
+let l_log = l_log.clone();
+rt::Suspended::new(value, move |ctx, thrown| {
+if let Some(thrown) = thrown { return Err(thrown); }
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("end")))?;
+Ok(rt::Flow::Next)
+})
+}));
+}
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("end")))?;
+return Ok(rt::context::Entry::Left(rt::Flow::Next));
+}
+};
+return Ok(rt::context::Entry::At({
+let value = at13.value.clone();
+let l_how = l_how.clone();
+let l_inner = l_inner.clone();
+let l_log = l_log.clone();
+rt::Suspended::new(value, move |ctx, thrown| {
+let flow14 = at13.resume(ctx, thrown);
+if let rt::Flow::Return(v) = rt::context::leave(ctx, exit9, flow14)? { return Ok(rt::Flow::Return(v)); }
+if { let c17 = l_how.get("how")?; let c18 = rt::Value::str("skip"); c17.py_eq(&c18) } {
+return Err(rt::context::second_yield());
+}
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("end")))?;
+Ok(rt::Flow::Next)
+})
+}));
+}
+};
+return Ok(rt::context::Entry::At({
+let value = at5.value.clone();
+let l_how = l_how.clone();
+let l_inner = l_inner.clone();
+let l_log = l_log.clone();
+rt::Suspended::new(value, move |ctx, thrown| {
+let flow19: rt::R<rt::Flow> = at5.resume(ctx, thrown);
+let flow19 = match flow19 {
+Err(e20) if matches!(&*e20.kind, "ValueError") => (|| {
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("handled")))?;
+Ok(rt::Flow::Next)
+})(),
+flow19 => flow19,
+};
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("finally")))?;
+match flow19 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v21)) => {
+return Ok(rt::Flow::Return(v21));
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e20) => return Err(e20),
+}
+{
+let rt::context::Entered { value: v23, exit: exit22 } = rt::context::enter(ctx, &self::semantics__guarded(ctx, rt::Args::new().pos(l_log.get("log")?).pos(rt::Value::str("ends")))?)?;
+let flow26: rt::R<rt::Flow> = (|| {
+l_inner.set(v23.clone());
+if { let c24 = l_how.get("how")?; let c25 = rt::Value::str("skip"); c24.py_eq(&c25) } {
+return Err(rt::call::exception("ValueError", &rt::Args::new()));
+}
+return Err(rt::context::second_yield());
+Ok(rt::Flow::Next)
+})();
+match rt::context::leave(ctx, exit22, flow26) {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v27)) => {
+return Ok(rt::Flow::Return(v27));
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e28) => return Err(e28),
+}
+}
+if { let c29 = l_how.get("how")?; let c30 = rt::Value::str("skip"); c29.py_eq(&c30) } {
+return Err(rt::context::second_yield());
+}
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("end")))?;
+Ok(rt::Flow::Next)
+})
+}));
+}))
+    };
+    run(ctx, args).map_err(|e| e.at("semantics.recovering"))
+}
+
 /// `semantics.refusing`, semantics.py:822-828
 pub fn semantics__refusing(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -3325,21 +3646,22 @@ let mut l_log = p.required("log")?;
 p.finish()?;
 let l_log = rt::Cell::new(l_log);
 Ok(rt::context::generator(move |ctx| {
-let at1: rt::R<rt::Suspended> = (|| {
+let at1: rt::R<rt::context::Entry> = (|| {
 return Err(rt::call::exception("ValueError", &rt::Args::new().pos(rt::Value::str("at the entry"))));
-return Ok({
+return Ok(rt::context::Entry::At({
 let value = rt::Value::None;
 let l_log = l_log.clone();
 rt::Suspended::new(value, move |ctx, thrown| {
 if let Some(thrown) = thrown { return Err(thrown); }
 Ok(rt::Flow::Next)
 })
-});
+}));
 })();
 let at1 = match at1 {
-Ok(at) => at,
-Err(e) => {
-let flow2: rt::R<rt::Flow> = Err(e);
+Ok(rt::context::Entry::At(at)) => at,
+done => {
+let done = done.map(rt::context::Entry::left);
+let flow2: rt::R<rt::Flow> = done;
 let flow2 = match flow2 {
 flow2 => flow2,
 };
@@ -3348,16 +3670,15 @@ match flow2 {
 Ok(rt::Flow::Next) => {
 }
 Ok(rt::Flow::Return(v4)) => {
-let _ = v4;
-return Err(rt::context::no_yield());
+return Ok(rt::context::Entry::Left(rt::Flow::Return(v4)));
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
 Err(e3) => return Err(e3),
 }
-return Err(rt::context::no_yield());
+return Ok(rt::context::Entry::Left(rt::Flow::Next));
 }
 };
-return Ok({
+return Ok(rt::context::Entry::At({
 let value = at1.value.clone();
 let l_log = l_log.clone();
 rt::Suspended::new(value, move |ctx, thrown| {
@@ -3377,7 +3698,7 @@ Err(e6) => return Err(e6),
 }
 Ok(rt::Flow::Next)
 })
-});
+}));
 }))
     };
     run(ctx, args).map_err(|e| e.at("semantics.refusing"))
@@ -3396,20 +3717,116 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.remember"))
 }
 
+/// `semantics.returning`, semantics.py:1018-1028
+pub fn semantics__returning(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("returning", args);
+let mut l_log = p.required("log")?;
+p.finish()?;
+let l_log = rt::Cell::new(l_log);
+Ok(rt::context::generator(move |ctx| {
+let at5: rt::R<rt::context::Entry> = (|| {
+let rt::context::Entered { value: v2, exit: exit1 } = rt::context::enter(ctx, &self::semantics__noted(ctx, rt::Args::new().pos(l_log.get("log")?).pos(rt::Value::str("left")))?)?;
+let at3: rt::R<rt::context::Entry> = (|| {
+if (l_log.get("log")?).truthy() {
+return Ok(rt::context::Entry::Left(rt::Flow::Return(rt::Value::None)));
+}
+return Ok(rt::context::Entry::At({
+let value = rt::Value::None;
+let l_log = l_log.clone();
+rt::Suspended::new(value, move |ctx, thrown| {
+if let Some(thrown) = thrown { return Err(thrown); }
+Ok(rt::Flow::Next)
+})
+}));
+})();
+let at3 = match at3 {
+Ok(rt::context::Entry::At(at)) => at,
+done => {
+let done = done.map(rt::context::Entry::left);
+if let rt::Flow::Return(v) = rt::context::leave(ctx, exit1, done)? { return Ok(rt::context::Entry::Left(rt::Flow::Return(v))); }
+return Ok(rt::context::Entry::Left(rt::Flow::Next));
+}
+};
+return Ok(rt::context::Entry::At({
+let value = at3.value.clone();
+let l_log = l_log.clone();
+rt::Suspended::new(value, move |ctx, thrown| {
+let flow4 = at3.resume(ctx, thrown);
+if let rt::Flow::Return(v) = rt::context::leave(ctx, exit1, flow4)? { return Ok(rt::Flow::Return(v)); }
+Ok(rt::Flow::Next)
+})
+}));
+})();
+let at5 = match at5 {
+Ok(rt::context::Entry::At(at)) => at,
+done => {
+let done = done.map(rt::context::Entry::left);
+let flow6: rt::R<rt::Flow> = done;
+let flow6 = match flow6 {
+Err(e7) if matches!(&*e7.kind, "NotImplementedError" | "RuntimeError") => (|| {
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("never")))?;
+Ok(rt::Flow::Next)
+})(),
+flow6 => flow6,
+};
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("finally")))?;
+match flow6 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v8)) => {
+return Ok(rt::context::Entry::Left(rt::Flow::Return(v8)));
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e7) => return Err(e7),
+}
+return Ok(rt::context::Entry::Left(rt::Flow::Next));
+}
+};
+return Ok(rt::context::Entry::At({
+let value = at5.value.clone();
+let l_log = l_log.clone();
+rt::Suspended::new(value, move |ctx, thrown| {
+let flow9: rt::R<rt::Flow> = at5.resume(ctx, thrown);
+let flow9 = match flow9 {
+Err(e10) if matches!(&*e10.kind, "NotImplementedError" | "RuntimeError") => (|| {
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("never")))?;
+Ok(rt::Flow::Next)
+})(),
+flow9 => flow9,
+};
+rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("finally")))?;
+match flow9 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v11)) => {
+return Ok(rt::Flow::Return(v11));
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e10) => return Err(e10),
+}
+Ok(rt::Flow::Next)
+})
+}));
+}))
+    };
+    run(ctx, args).map_err(|e| e.at("semantics.returning"))
+}
+
 /// `semantics.twice`, semantics.py:816-819
 pub fn semantics__twice(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("twice", args);
 p.finish()?;
 Ok(rt::context::generator(move |ctx| {
-return Ok({
+return Ok(rt::context::Entry::At({
 let value = rt::Value::Int(1);
 rt::Suspended::new(value, move |ctx, thrown| {
 if let Some(thrown) = thrown { return Err(thrown); }
 return Err(rt::context::second_yield());
 Ok(rt::Flow::Next)
 })
-});
+}));
 }))
     };
     run(ctx, args).map_err(|e| e.at("semantics.twice"))
@@ -3522,6 +3939,8 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_views_and_sets_compare", semantics__case_views_and_sets_compare),
     ("semantics.case_with_an_exit_stack", semantics__case_with_an_exit_stack),
     ("semantics.case_with_branches", semantics__case_with_branches),
+    ("semantics.case_with_enters_some_managers_again", semantics__case_with_enters_some_managers_again),
+    ("semantics.case_with_goes_on_after_a_handled_failure", semantics__case_with_goes_on_after_a_handled_failure),
     ("semantics.case_with_leaves_as_the_body_does", semantics__case_with_leaves_as_the_body_does),
     ("semantics.case_with_needs_a_manager", semantics__case_with_needs_a_manager),
     ("semantics.case_with_passes_exceptions", semantics__case_with_passes_exceptions),
@@ -3538,7 +3957,9 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.is_unset", semantics__is_unset),
     ("semantics.noted", semantics__noted),
     ("semantics.numbers", semantics__numbers),
+    ("semantics.recovering", semantics__recovering),
     ("semantics.refusing", semantics__refusing),
     ("semantics.remember", semantics__remember),
+    ("semantics.returning", semantics__returning),
     ("semantics.twice", semantics__twice),
 ];

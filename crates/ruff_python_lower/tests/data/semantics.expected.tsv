@@ -84,6 +84,8 @@ case_unhashable	!TypeError
 case_views_and_sets_compare	[True, True, True, False, True, False, False, False]
 case_with_an_exit_stack	[('enter', 'first'), 'v', ('enter', 0), ('enter', 1), 'body', ('exit', 1, 104), ('exit', 0, 103), ('exit', 'first', 101), 'open', 'open', ('caught', 'again'), 'closed', ('caught', 'ends'), 'closed', 'after', 'ended', (3, None)]
 case_with_branches	[[('enter', 'inner'), ('enter', 'second'), 7, 'still inside', ('exit', 'second', 102), ('exit', 'inner', 101), 'chosen'], [0], ['no yield', 'did not yield', ('enter', 'inner'), ('enter', 'second'), 'through both']]
+case_with_enters_some_managers_again	[('enter', 'before'), ('null', True), ('enter', 0), ('exit', 0, 103), ('exit', 'before', 101), ('null', True), ('enter', 1), ('exit', 1, 107)]
+case_with_goes_on_after_a_handled_failure	[['handled', 'finally', 'open', 'guarded', 'went well', 'closed', 'after', 'end'], ['skipped', 'finally', 'open', ('caught', 'ends'), 'closed', 'after', 'last', 'end'], ['first', 'after first', 'finally'], [('enter', 'left'), ('exit', 'left', 101), 'finally', 'no yield']]
 case_with_leaves_as_the_body_does	[['returned', 0, 2], [('enter', 'early'), ('exit', 'early', 101), ('enter', 0), ('exit', 0, 103), ('enter', 1), ('exit', 1, 105), ('enter', 2), ('exit', 2, 107), ('enter', 3), ('exit', 3, 109)]]
 case_with_needs_a_manager	!TypeError
 case_with_passes_exceptions	[['open', 'guarded', ('caught', 'ends'), 'closed', 'after', 'goes on'], ['open', 'guarded', ('caught', 'other'), 'closed', 'key error'], ['open', 'guarded', ('caught', 'again'), 'closed', 'value error'], ['open', 'went well', 'closed', 'after', ('enter', 'not told'), 'type error']]

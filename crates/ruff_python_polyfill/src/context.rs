@@ -17,12 +17,18 @@ pub struct Entered {
 
 type Enter = Box<dyn FnOnce(&Ctx) -> R<Entered>>;
 
-/// A context manager that can be entered once.
-pub struct Manager(RefCell<Option<Enter>>);
+/// A context manager.
+pub enum Manager {
+    /// One that can be entered once.
+    Once(RefCell<Option<Enter>>),
+    /// `contextlib.nullcontext(value)`.
+    Null(Value),
+}
 
-/// A context manager from its `__enter__`.
+/// A context manager from its `__enter__`, which can be entered once.
 pub fn manager(enter: impl FnOnce(&Ctx) -> R<Entered> + 'static) -> Value {
-    Value::Manager(Rc::new(Manager(RefCell::new(Some(Box::new(enter))))))
+    let enter = RefCell::new(Some(Box::new(enter) as Enter));
+    Value::Manager(Rc::new(Manager::Once(enter)))
 }
 
 /// A context manager that does nothing on entry and `exit` at the end, whatever
@@ -48,6 +54,24 @@ pub struct Suspended {
     resume: Resume,
 }
 
+/// How far a part of such a function came.
+pub enum Entry {
+    /// To its `yield`.
+    At(Suspended),
+    /// To its end, without one.
+    Left(Flow),
+}
+
+impl Entry {
+    /// How a part ended that did not come to a `yield`.
+    pub fn left(self) -> Flow {
+        match self {
+            Self::At(_) => Flow::Next,
+            Self::Left(flow) => flow,
+        }
+    }
+}
+
 impl Suspended {
     pub fn new(value: Value, resume: impl FnOnce(&Ctx, Option<Exc>) -> R<Flow> + 'static) -> Self {
         Self {
@@ -64,9 +88,11 @@ impl Suspended {
 
 /// What a function with `contextlib.contextmanager` returns: nothing of it runs
 /// before the `with` does.
-pub fn generator(run: impl FnOnce(&Ctx) -> R<Suspended> + 'static) -> Value {
+pub fn generator(run: impl FnOnce(&Ctx) -> R<Entry> + 'static) -> Value {
     manager(|ctx| {
-        let at = run(ctx)?;
+        let Entry::At(at) = run(ctx)? else {
+            return Err(no_yield());
+        };
         Ok(Entered {
             value: at.value,
             exit: Box::new(|ctx, thrown| {
@@ -78,7 +104,7 @@ pub fn generator(run: impl FnOnce(&Ctx) -> R<Suspended> + 'static) -> Value {
     })
 }
 
-pub fn no_yield() -> Exc {
+fn no_yield() -> Exc {
     Exc::new("RuntimeError", "generator didn't yield")
 }
 
@@ -88,14 +114,29 @@ pub fn second_yield() -> Exc {
 
 /// Enter a context manager.
 pub fn enter(ctx: &Ctx, value: &Value) -> R<Entered> {
-    let Value::Manager(manager) = value else {
-        return Err(Exc::type_error(format!(
+    match value {
+        Value::Manager(manager) => match &**manager {
+            Manager::Once(enter) => {
+                let enter = enter.borrow_mut().take();
+                enter.ok_or_else(no_yield)?(ctx)
+            }
+            Manager::Null(value) => Ok(Entered {
+                value: value.clone(),
+                exit: Box::new(|_, _| Ok(false)),
+            }),
+        },
+        Value::ExitStack(stack) => {
+            let stack = Rc::clone(stack);
+            Ok(Entered {
+                value: value.clone(),
+                exit: Box::new(move |ctx, thrown| unwind(ctx, &stack, thrown)),
+            })
+        }
+        other => Err(Exc::type_error(format!(
             "'{}' object does not support the context manager protocol",
-            value.type_name()
-        )));
-    };
-    let enter = manager.0.borrow_mut().take().ok_or_else(no_yield)?;
-    enter(ctx)
+            other.type_name()
+        ))),
+    }
 }
 
 /// Leave a context manager after its body, which ended as `done`.
@@ -117,28 +158,17 @@ pub fn leave(ctx: &Ctx, exit: Exit, done: R<Flow>) -> R<Flow> {
 /// The managers that `contextlib.ExitStack` has entered.
 pub type Stack = Rc<RefCell<Vec<Exit>>>;
 
-/// `contextlib.ExitStack()`.
-pub fn exit_stack() -> Value {
-    manager(|_| {
-        let stack = Stack::default();
-        Ok(Entered {
-            value: Value::ExitStack(Rc::clone(&stack)),
-            exit: Box::new(move |ctx, mut thrown| {
-                let given = thrown.is_some();
-                loop {
-                    let Some(exit) = stack.borrow_mut().pop() else {
-                        break;
-                    };
-                    let done = thrown.take().map_or(Ok(Flow::Next), Err);
-                    thrown = leave(ctx, exit, done).err();
-                }
-                match thrown {
-                    Some(e) => Err(e),
-                    None => Ok(given),
-                }
-            }),
-        })
-    })
+/// Leave the managers of a stack, the last one first.
+fn unwind(ctx: &Ctx, stack: &Stack, mut thrown: Option<Exc>) -> R<bool> {
+    let given = thrown.is_some();
+    loop {
+        let Some(exit) = stack.borrow_mut().pop() else {
+            break;
+        };
+        let done = thrown.take().map_or(Ok(Flow::Next), Err);
+        thrown = leave(ctx, exit, done).err();
+    }
+    thrown.map_or(Ok(given), Err)
 }
 
 /// `stack.enter_context(manager)`.

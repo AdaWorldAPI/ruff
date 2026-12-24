@@ -420,6 +420,12 @@ fn the_boundary_cuts_one_model() {
         assert!(rows.contains(row), "{row}: {rows:?}");
     }
     assert!(!rows.contains("IMPLEMENTS demo::circle::area demo::any::area"));
+    // Nothing is left to compile, and the call is declared all the same.
+    let cut = "[boundary]\ncalls = ['circle.area', 'shape.area']\n\
+               instead = { 'circle.area' = 'measured', 'shape.area' = 'measured' }";
+    let (_, rows, slag) = run(&config(&["shape.total"], cut));
+    assert!(slag.is_empty(), "{slag:?}");
+    assert!(rows.contains("UNRESOLVED_CALL demo::shape::total dynamic"));
 
     let read = |p: &str| Ok(if p == "base.py" { BASE } else { EXTENSION }.to_owned());
     for (boundary, why) in [
@@ -678,6 +684,27 @@ fn what_the_host_answers_instead_of_the_slice_needs_a_reason() {
             "demo:any.fetchall answered_by layer:sql",
         ]
     );
+}
+
+#[test]
+fn a_method_may_be_redefined_where_it_is_inherited() {
+    let text = MIXED.replace("INHERIT", "'between'");
+    let read = |p: &str| {
+        Ok(match p {
+            "base.py" => text.as_str(),
+            "parts/a/b.py" => {
+                "class A:\n    _inherit = 'shape'\n    def _own(self):\n        pass\n"
+            }
+            _ => "",
+        }
+        .to_owned())
+    };
+    let mut config = config(&["shape.ask"], "");
+    config.slice.others = vec!["parts/*/*.py".into()];
+    let compiled = compile(&config, &read).unwrap();
+    let found = overrides::find(&config, &compiled, &["parts/a/b.py".into()], &read).unwrap();
+    let found: Vec<_> = found.iter().map(|o| (&*o.model, &*o.name)).collect();
+    assert_eq!(found, [("shape", "_own")]);
 }
 
 /// A stub asks the host for nothing.
