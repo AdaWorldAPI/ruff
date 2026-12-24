@@ -1705,7 +1705,7 @@ def case_split_by_a_pattern():
 def case_split_at_most():
     spaced = '  a b\x1cc  '
     return [
-        'a.b.c'.split('.', 1), 'a.b.c'.split('.', maxsplit=0), 'a.b.c'.split('.', -1), 'a.b.c'.rsplit('.', 1), 'abc'.rsplit('.', 1), ''.rsplit('.'),
+        'a.b.c'.split('.', True), 'a.b.c'.rsplit('.', False), 'a.b.c'.split('.', 1), 'a.b.c'.split('.', maxsplit=0), 'a.b.c'.split('.', -1), 'a.b.c'.rsplit('.', 1), 'abc'.rsplit('.', 1), ''.rsplit('.'),
         [spaced.split(None, n) for n in (-1, 0, 1, 2, 5)], [spaced.rsplit(None, n) for n in (-1, 0, 1, 2, 5)], spaced.rsplit(), '  '.split(None, 0),
     ]
 

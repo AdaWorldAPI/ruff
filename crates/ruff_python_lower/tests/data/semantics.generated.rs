@@ -3603,7 +3603,7 @@ let mut p = rt::Params::new("case_split_at_most", args);
 p.finish()?;
 let mut l_spaced = rt::Value::Unbound;
 l_spaced = rt::Value::str("  a b\u{1c}c  ");
-return Ok(rt::Value::list(vec![rt::ops::call_method(ctx, &rt::Value::str("a.b.c"), "split", rt::Args::new().pos(rt::Value::str(".")).pos(rt::Value::Int(1)))?, rt::ops::call_method(ctx, &rt::Value::str("a.b.c"), "split", rt::Args::new().pos(rt::Value::str(".")).kw("maxsplit", rt::Value::Int(0)))?, rt::ops::call_method(ctx, &rt::Value::str("a.b.c"), "split", rt::Args::new().pos(rt::Value::str(".")).pos(rt::ops::neg(&rt::Value::Int(1))?))?, rt::ops::call_method(ctx, &rt::Value::str("a.b.c"), "rsplit", rt::Args::new().pos(rt::Value::str(".")).pos(rt::Value::Int(1)))?, rt::ops::call_method(ctx, &rt::Value::str("abc"), "rsplit", rt::Args::new().pos(rt::Value::str(".")).pos(rt::Value::Int(1)))?, rt::ops::call_method(ctx, &rt::Value::str(""), "rsplit", rt::Args::new().pos(rt::Value::str(".")))?, { let mut x1: Vec<rt::Value> = Vec::new(); let mut it2 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::ops::neg(&rt::Value::Int(1))?, rt::Value::Int(0), rt::Value::Int(1), rt::Value::Int(2), rt::Value::Int(5)]))?; let mut l_n = rt::Value::Unbound;
+return Ok(rt::Value::list(vec![rt::ops::call_method(ctx, &rt::Value::str("a.b.c"), "split", rt::Args::new().pos(rt::Value::str(".")).pos(rt::Value::Bool(true)))?, rt::ops::call_method(ctx, &rt::Value::str("a.b.c"), "rsplit", rt::Args::new().pos(rt::Value::str(".")).pos(rt::Value::Bool(false)))?, rt::ops::call_method(ctx, &rt::Value::str("a.b.c"), "split", rt::Args::new().pos(rt::Value::str(".")).pos(rt::Value::Int(1)))?, rt::ops::call_method(ctx, &rt::Value::str("a.b.c"), "split", rt::Args::new().pos(rt::Value::str(".")).kw("maxsplit", rt::Value::Int(0)))?, rt::ops::call_method(ctx, &rt::Value::str("a.b.c"), "split", rt::Args::new().pos(rt::Value::str(".")).pos(rt::ops::neg(&rt::Value::Int(1))?))?, rt::ops::call_method(ctx, &rt::Value::str("a.b.c"), "rsplit", rt::Args::new().pos(rt::Value::str(".")).pos(rt::Value::Int(1)))?, rt::ops::call_method(ctx, &rt::Value::str("abc"), "rsplit", rt::Args::new().pos(rt::Value::str(".")).pos(rt::Value::Int(1)))?, rt::ops::call_method(ctx, &rt::Value::str(""), "rsplit", rt::Args::new().pos(rt::Value::str(".")))?, { let mut x1: Vec<rt::Value> = Vec::new(); let mut it2 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::ops::neg(&rt::Value::Int(1))?, rt::Value::Int(0), rt::Value::Int(1), rt::Value::Int(2), rt::Value::Int(5)]))?; let mut l_n = rt::Value::Unbound;
 while let Some(v3) = it2.next()? { l_n = v3;
 x1.push(rt::ops::call_method(ctx, &rt::call::load(&l_spaced, "spaced")?, "split", rt::Args::new().pos(rt::Value::None).pos(rt::call::load(&l_n, "n")?))?); } rt::Value::list(x1) }, { let mut x4: Vec<rt::Value> = Vec::new(); let mut it5 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::ops::neg(&rt::Value::Int(1))?, rt::Value::Int(0), rt::Value::Int(1), rt::Value::Int(2), rt::Value::Int(5)]))?; let mut l_n = rt::Value::Unbound;
 while let Some(v6) = it5.next()? { l_n = v6;
@@ -5167,7 +5167,7 @@ Ok(rt::Value::None)
 pub fn semantics__default_itself(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("default_itself", args);
-let mut l_value = p.optional("value")?.unwrap_or(ctx.global("semantics#53772", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), ctx.global("semantics#53776", |ctx| Ok(rt::Value::tuple(vec![rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
+let mut l_value = p.optional("value")?.unwrap_or(ctx.global("semantics#53826", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), ctx.global("semantics#53830", |ctx| Ok(rt::Value::tuple(vec![rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
 p.finish()?;
 return Ok(rt::call::load(&l_value, "value")?);
 Ok(rt::Value::None)
@@ -5988,8 +5988,8 @@ pub fn semantics__with_tuple_defaults(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("with_tuple_defaults", args);
 let mut l_given = p.required("given")?;
-let mut l_among = p.optional("among")?.unwrap_or(ctx.global("semantics#53661", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::str("a"), ctx.global("semantics#53670", |ctx| Ok(rt::Value::tuple(vec![rt::Value::None, rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
-let mut l_also = p.keyword_only("also").unwrap_or(ctx.global("semantics#53691", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Bool(true)])))?);
+let mut l_among = p.optional("among")?.unwrap_or(ctx.global("semantics#53715", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::str("a"), ctx.global("semantics#53724", |ctx| Ok(rt::Value::tuple(vec![rt::Value::None, rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
+let mut l_also = p.keyword_only("also").unwrap_or(ctx.global("semantics#53745", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Bool(true)])))?);
 p.finish()?;
 return Ok(rt::Value::list(vec![rt::Value::Bool({ let c1 = rt::call::load(&l_given, "given")?; let c2 = rt::call::load(&l_among, "among")?; rt::ops::contains(ctx, &c2, &c1)? }), rt::ops::getitem(ctx, &rt::call::load(&l_among, "among")?, &rt::Value::Int(2))?, rt::call::load(&l_also, "also")?]));
 Ok(rt::Value::None)
@@ -6552,7 +6552,7 @@ Ok(rt::Value::None)
 
 /// `semantics.NoLongerIterable.__iter__`, semantics.py:1945-1945
 pub fn semantics_NoLongerIterable____iter__(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.NoLongerIterable.__iter__#0.53304", |ctx| {
+ctx.global("semantics.NoLongerIterable.__iter__#0.53358", |ctx| {
 Ok(rt::Value::None)
 })
 }
@@ -6572,7 +6572,7 @@ Ok(rt::Value::None)
 
 /// `semantics.NoNext.__next__`, semantics.py:1949-1949
 pub fn semantics_NoNext____next__(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.NoNext.__next__#0.53340", |ctx| {
+ctx.global("semantics.NoNext.__next__#0.53394", |ctx| {
 Ok(rt::Value::None)
 })
 }
@@ -6700,7 +6700,7 @@ Ok(rt::Value::None)
 
 /// `semantics.Rebinding.LIMIT`, semantics.py:1847-1847
 pub fn semantics_Rebinding__LIMIT(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Rebinding.LIMIT#0.51253", |ctx| {
+ctx.global("semantics.Rebinding.LIMIT#0.51307", |ctx| {
 Ok(rt::Value::Int(2))
 })
 }

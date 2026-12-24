@@ -22,6 +22,13 @@ pub enum FieldType {
 pub trait Host {
     fn field_type(&self, model: &str, name: &str) -> Option<FieldType>;
 
+    /// An attribute of a model as the framework has it once the model is loaded,
+    /// which comes before what a compiled class says. `None` when the host knows
+    /// nothing of it.
+    fn model_attr(&self, _model: &str, _name: &str) -> Option<Value> {
+        None
+    }
+
     /// `Model._fields[name].attr` (`type`, `comodel_name`, ...).
     fn field_attr(&self, model: &str, name: &str, attr: &str) -> R {
         Err(Exc::not_lowered(format!("{model}.{name}'s field.{attr}")))
