@@ -360,6 +360,30 @@ def case_a_lambda_is_a_default():
     return [chosen() is chosen(), list(grouped([1, 2, 1])), list(grouped([1, 2, 3], lambda n: n % 2)), list(grouped([1, 2], key=str))]
 
 
+def case_map_is_lazy():
+    seen = []
+
+    def note(value, by=10):
+        seen.append(value)
+        return value * by
+
+    noted = map(note, [1, 2, 3], (1, 2))
+    before = list(seen)
+    first = next(noted)
+    after = list(seen)
+    return [before, first, after, list(noted), seen, list(map(int, '7,8'.split(','))), next(map(note, []), None)]
+
+
+def case_map_raises_when_it_gets_there():
+    numbers = map(int, ['1', 'x'])
+    got = [next(numbers)]
+    try:
+        next(numbers)
+    except ValueError:
+        got.append('refused')
+    return got
+
+
 def case_not_lowered_is_a_name_bound_twice():
     return TWICE
 

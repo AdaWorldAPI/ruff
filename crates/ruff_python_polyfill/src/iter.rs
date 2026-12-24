@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::call::{Args, Ctx, call};
 use crate::value::{Dict, Exc, R, Value};
 
 /// What a dictionary view shows.
@@ -32,6 +33,12 @@ pub enum Iter {
     Zip {
         parts: Vec<Iter>,
         strict: bool,
+    },
+    /// Calls `f` when an item is asked for, not before.
+    Map {
+        ctx: Ctx,
+        f: Value,
+        parts: Vec<Iter>,
     },
     Shared(Rc<RefCell<Iter>>),
 }
@@ -119,6 +126,16 @@ impl Iter {
                     }
                 }
                 (!row.is_empty()).then(|| Value::tuple(row))
+            }
+            Self::Map { ctx, f, parts } => {
+                let mut args = Args::new();
+                for part in parts {
+                    match part.next()? {
+                        Some(item) => args = args.pos(item),
+                        None => return Ok(None),
+                    }
+                }
+                Some(call(ctx, f, args)?)
             }
             Self::Shared(inner) => return inner.borrow_mut().next(),
         })

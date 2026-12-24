@@ -47,6 +47,7 @@ pub const NAMES: &[&str] = &[
     "iter",
     "len",
     "list",
+    "map",
     "math.ceil",
     "math.copysign",
     "math.floor",
@@ -643,6 +644,18 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
         "sum" => {
             let values = p.required("iterable")?;
             sum(ctx, &values, p.optional("start")?.unwrap_or(Value::Int(0)))?
+        }
+        "map" => {
+            let f = p.required("function")?;
+            let parts = items(&p.varargs())?
+                .iter()
+                .map(iter)
+                .collect::<R<Vec<_>>>()?;
+            if parts.is_empty() {
+                return Err(Exc::type_error("map() must have at least two arguments."));
+            }
+            let ctx = ctx.clone();
+            Iter::Map { ctx, f, parts }.into_value()
         }
         "zip" => {
             let strict = p.keyword_only("strict").is_some_and(|v| v.truthy());
