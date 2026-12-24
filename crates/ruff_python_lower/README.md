@@ -15,7 +15,9 @@ One TOML file, and nothing else, names the application:
 - `[slice]`: the source files in load order (a later file's method overrides an
   earlier one's) and the roots. What a root reaches is compiled too. `others`
   are patterns of files outside the slice, as `addons/*/models/*.py`, that are
-  searched for methods redefining a compiled one.
+  searched for what else has a say in a compiled model: a method or a field that
+  is defined again, and a method that the framework calls by itself
+  (`api.constrains`, `api.depends`, `api.ondelete`, `api.onchange`).
 - `[aliases]`: what a name that leaves the slice means, as a primitive of
   `ruff_python_polyfill` or as the slice module that defines it.
 - `[boundary]`: method names the host answers, also where the slice defines them.
@@ -51,9 +53,9 @@ The checkout must be at `source_revision`.
 - `<ns>.boundary.spo.ndjson`: the same as facts of `ruff_spo_triplet`, for the
   graph that holds the harvest: `crosses_to` for each function that asks, and
   `answered_by` for the layer that answers.
-- `<ns>.overrides.tsv` and `<ns>.overrides.spo.ndjson`: with `others`, the
-  methods outside the slice that redefine a compiled one, each with the part of
-  the application it belongs to (what the first `*` stands for). As a fact:
+- `<ns>.overrides.tsv` and `<ns>.overrides.spo.ndjson`: with `others`, what
+  the files outside the slice add or define again, each with the part of the
+  application it belongs to (what the first `*` stands for). As a fact:
   `odoo:hr_timesheet/account_analytic_line.write virtually_overrides
   odoo:account_analytic_line.write`.
 - `<ns>.report.json`: what was lowered, the primitives used, and the slag.

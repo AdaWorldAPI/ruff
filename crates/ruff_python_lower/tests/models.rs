@@ -583,7 +583,7 @@ fn a_method_that_another_part_redefines_is_found_with_its_part() {
             "base.py" => BASE,
             "ext.py" => EXTENSION,
             "parts/time/models/a.py" => {
-                "class A:\n    _inherit = 'shape'\n    def area(self):\n        pass\n    def own(self):\n        pass\n"
+                "class A:\n    _inherit = 'shape'\n    def area(self):\n        pass\n    def own(self):\n        pass\n    @api.constrains('radius')\n    def _check(self):\n        pass\n    radius = fields.Float()\n"
             }
             "parts/tax/models/b.py" => {
                 "class B:\n    _inherit = ['circle', 'shape']\n    def total(self):\n        pass\n"
@@ -608,17 +608,19 @@ fn a_method_that_another_part_redefines_is_found_with_its_part() {
     assert!(
         table
             .1
-            .contains("shape\tarea\ttime\tparts/time/models/a.py:3\n")
+            .contains("shape\tarea\tmethod\ttime\tparts/time/models/a.py:3\n")
     );
     let facts = ruff_spo_triplet::from_ndjson(&facts.1).unwrap();
     let facts: Vec<String> = facts
         .iter()
         .map(|t| format!("{} {} {}", t.s, t.p, t.o))
         .collect();
-    // `own` was not compiled, and `circle` has no compiled `total`.
+    // `own` was not compiled and nothing calls it, `circle` has no compiled
+    // `total`, and the slice has no field `radius`.
     assert_eq!(
         facts,
         [
+            "demo:shape has_callback constrains:demo:time/shape._check",
             "demo:time/shape.area virtually_overrides demo:shape.area",
             "demo:tax/shape.total virtually_overrides demo:shape.total",
         ]

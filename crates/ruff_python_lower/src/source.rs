@@ -7,7 +7,9 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use ruff_python_ast::visitor::{Visitor, walk_except_handler, walk_expr, walk_stmt};
-use ruff_python_ast::{ExceptHandler, Expr, ExprContext, ModModule, Stmt, StmtFunctionDef};
+use ruff_python_ast::{
+    Decorator, ExceptHandler, Expr, ExprContext, ModModule, Stmt, StmtFunctionDef,
+};
 use ruff_python_parser::parse_module;
 use ruff_source_file::LineIndex;
 use ruff_text_size::{Ranged, TextSize};
@@ -90,9 +92,8 @@ impl Module {
         parts.join(".")
     }
 
-    /// The methods of the models this module defines or extends: model, name and
-    /// `path:line`.
-    pub fn model_methods(&self) -> Vec<(String, String, String)> {
+    /// What the classes of this module put on the models they define or extend.
+    pub fn members(&self) -> Vec<Member> {
         let mut out = Vec::new();
         for stmt in &self.ast.body {
             let Stmt::ClassDef(class) = stmt else {
@@ -103,10 +104,26 @@ impl Module {
                 None => inherited(&class.body).into_iter().flatten().collect(),
             };
             for stmt in &class.body {
-                if let Stmt::FunctionDef(f) = stmt {
-                    let one = |model: &String| (model.clone(), f.name.to_string(), self.loc(f));
-                    out.extend(models.iter().map(one));
-                }
+                let (name, is_field, hooks) = match stmt {
+                    Stmt::FunctionDef(f) => {
+                        let hooks = f.decorator_list.iter().filter_map(hook).collect();
+                        (f.name.to_string(), false, hooks)
+                    }
+                    Stmt::Assign(a) => match (a.targets.as_slice(), &*a.value) {
+                        ([Expr::Name(n)], Expr::Call(c)) if is_field(&c.func) => {
+                            (n.id.to_string(), true, Vec::new())
+                        }
+                        _ => continue,
+                    },
+                    _ => continue,
+                };
+                out.extend(models.iter().map(|model| Member {
+                    model: model.clone(),
+                    name: name.clone(),
+                    is_field,
+                    hooks: hooks.clone(),
+                    place: self.loc(stmt),
+                }));
             }
         }
         out
@@ -265,6 +282,40 @@ pub struct Slice {
     parents: BTreeMap<String, BTreeSet<Option<String>>>,
     /// Files that are only searched, with the layer each belongs to.
     intake: Vec<(String, Module)>,
+}
+
+/// A method or a field that a class puts on a model.
+#[derive(Debug, Clone)]
+pub struct Member {
+    pub model: String,
+    pub name: String,
+    pub is_field: bool,
+    /// When the framework calls the method by itself: the names of its `api`
+    /// decorators that say so.
+    pub hooks: Vec<&'static str>,
+    /// `path:line`.
+    pub place: String,
+}
+
+/// `@api.constrains(...)` and the like: the framework calls such a method
+/// without anybody naming it.
+fn hook(decorator: &Decorator) -> Option<&'static str> {
+    let Expr::Call(call) = &decorator.expression else {
+        return None;
+    };
+    let Expr::Attribute(a) = &*call.func else {
+        return None;
+    };
+    let is_api = matches!(&*a.value, Expr::Name(n) if n.id.as_str() == "api");
+    ["constrains", "depends", "ondelete", "onchange"]
+        .into_iter()
+        .find(|hook| is_api && a.attr.as_str() == *hook)
+}
+
+/// `fields.Something`.
+fn is_field(func: &Expr) -> bool {
+    matches!(func, Expr::Attribute(a)
+        if matches!(&*a.value, Expr::Name(n) if n.id.as_str() == "fields"))
 }
 
 /// A string literal assigned to `name` in a class body.
