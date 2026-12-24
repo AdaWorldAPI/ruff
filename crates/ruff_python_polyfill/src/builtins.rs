@@ -122,6 +122,8 @@ pub const NAMES: &[&str] = &[
 
 /// Names that are a value, not a callable.
 pub const CONSTANTS: &[&str] = &[
+    // For a name of the application that has nothing here.
+    "None",
     "NotImplemented",
     "datetime.date.max",
     "datetime.date.min",
@@ -161,6 +163,7 @@ pub fn constant(name: &str) -> R {
         return Ok(domain);
     }
     match name {
+        "None" => return Ok(Value::None),
         "re.I" | "re.IGNORECASE" => return Ok(Value::Int(crate::regex::IGNORECASE)),
         "logging.DEBUG" => return Ok(Value::Int(10)),
         "re.S" | "re.DOTALL" => return Ok(Value::Int(crate::regex::DOTALL)),

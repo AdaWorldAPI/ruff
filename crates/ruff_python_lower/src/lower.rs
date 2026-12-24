@@ -938,7 +938,13 @@ impl<'l, 'a> Body<'l, 'a> {
                 Expr::Call(c) => self.dotted(&c.func),
                 e => self.dotted(e),
             };
-            if known.as_deref() == Some("odoo.api.model_create_multi") {
+            let config = self.l.config;
+            let is = |wanted| {
+                known
+                    .as_deref()
+                    .is_some_and(|d| config.names(d).any(|d| d == wanted))
+            };
+            if is("odoo.api.model_create_multi") {
                 args = "rt::call::create_multi(args)";
                 continue;
             }
@@ -947,12 +953,11 @@ impl<'l, 'a> Body<'l, 'a> {
                 continue;
             }
             let getter = known.as_deref() == Some("property") && self.owner.is_some();
-            let config = self.l.config;
             let transparent = known.as_deref().is_some_and(|d| {
-                TRANSPARENT.contains(&d)
-                    || config
-                        .names(d)
-                        .any(|d| config.decorators.get(&d) == Some(&Decorator::Transparent))
+                config.names(d).any(|d| {
+                    TRANSPARENT.contains(&&*d)
+                        || config.decorators.get(&d) == Some(&Decorator::Transparent)
+                })
             });
             if !getter && !transparent {
                 return self.fail(
@@ -1282,8 +1287,11 @@ impl<'l, 'a> Body<'l, 'a> {
                 }
                 base => {
                     let base = self.dotted(base)?;
-                    // So is one of a class.
-                    if self.l.class_named(&base).is_some() {
+                    // So is one of a class, and of a primitive that is a value.
+                    let mut names = self.l.config.names(&base);
+                    if names.any(|name| polyfill::builtins::CONSTANTS.contains(&&*name))
+                        || self.l.class_named(&base).is_some()
+                    {
                         return None;
                     }
                     Some(format!("{base}.{}", a.attr))
@@ -2977,12 +2985,23 @@ impl<'l, 'a> Body<'l, 'a> {
         let (Some((model, own, nth)), 1) = (self.owner.clone(), function_frames) else {
             return self.fail(at, Reason::Super, format!("super().{name}"));
         };
-        if own != name {
-            return self.fail(at, Reason::Super, format!("super().{name}"));
-        }
+        let slice = self.l.slice;
+        // Of another method, what the classes before this one define. It must not
+        // be a property anywhere, which is read and not called.
+        let nth = if own == name {
+            nth
+        } else {
+            let getter = format!("{}{GETTER}", name.trim_end_matches(GETTER));
+            if slice.models_with(&getter).next().is_some() {
+                return self.fail(at, Reason::Super, format!("super().{name}"));
+            }
+            let at = |id: &MethodId| (id.module, id.class);
+            let here = at(&self.l.definitions(&model, &own)[nth]);
+            let theirs = self.l.definitions(&model, name);
+            theirs.iter().filter(|id| at(id) < here).count()
+        };
         // Before the earliest definition of a model come those that it inherits,
         // which must be the same for whatever inherits from the model.
-        let slice = self.l.slice;
         let own_model = model.clone();
         let next = if nth > 0 {
             Definer::Model(model)
@@ -3031,7 +3050,7 @@ impl<'l, 'a> Body<'l, 'a> {
         };
         let unit = Unit::Method {
             model: next,
-            name: own,
+            name: name.to_owned(),
             nth,
         };
         let (ident, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));

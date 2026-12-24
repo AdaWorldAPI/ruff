@@ -510,7 +510,7 @@ impl<'a> Visitor<'a> for Bindings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MethodId {
     pub module: usize,
-    class: usize,
+    pub class: usize,
     stmt: usize,
 }
 
@@ -931,8 +931,10 @@ impl Slice {
             let own = f.name.as_str();
             let special = own.starts_with("__") && own.ends_with("__");
             if special || recordset::NAMES.contains(&own) || recordset::ATTRIBUTES.contains(&own) {
-                self.by_runtime
-                    .push((format!("{}.{own}", base.class), module.loc(f)));
+                let name = format!("{}.{own}", base.class);
+                // Its overloads come before it.
+                self.by_runtime.retain(|(known, _)| *known != name);
+                self.by_runtime.push((name, module.loc(f)));
                 continue;
             }
             if config.boundary.answers(own) {

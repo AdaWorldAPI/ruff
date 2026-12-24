@@ -508,6 +508,49 @@ class C(Model):
     assert!(!code.contains("Ok(rt::Value::Int(0))"), "{code}");
 }
 
+/// `super()` of another method begins at the same place.
+#[test]
+fn super_reaches_another_method() {
+    const THREE: &str = "
+class A(Model):
+    _name = 'm'
+    def f(self):
+        return 1
+    @property
+    def p(self):
+        return 1
+class B(Model):
+    _inherit = 'm'
+    def f(self):
+        return 2
+    def g(self):
+        return super().f()
+    def h(self):
+        return super().write()
+    def q(self):
+        return super().p()
+class C(Model):
+    _inherit = 'm'
+    def f(self):
+        return 3
+";
+    let read = |p: &str| Ok(if p == "base.py" { THREE } else { "" }.to_owned());
+    let run = |root: &str| {
+        let config = config(&[root], "[boundary]\nbase = ['write']");
+        let compiled = compile(&config, &read).unwrap();
+        let rows = report::files(&config, &compiled)["demo.rows.tsv"].clone();
+        (rows, report::report(&config, &compiled).not_lowered)
+    };
+    let (rows, slag) = run("m.g");
+    assert_eq!(slag, 0);
+    let edge = "CALLS_RESOLVED\tdemo::m::g\tdemo::base::m::f::0\t";
+    assert!(rows.contains(edge), "{rows}");
+    let (rows, slag) = run("m.h");
+    assert_eq!(slag, 0);
+    assert!(rows.contains("demo::m::h\t"), "{rows}");
+    assert_eq!(run("m.q").1, 1);
+}
+
 #[test]
 fn two_units_of_one_name_are_an_error() {
     let config = config(&["base.compute", "base.other"], "");
@@ -1215,6 +1258,8 @@ fn every_model_derives_from_the_base() {
     _order = 'id'
     def write(self, vals):
         return False
+    @typing.overload
+    def mapped(self, func): ...
     def mapped(self, func):
         return []
     def __len__(self):
@@ -1282,8 +1327,8 @@ class Shape(Model):
     assert_eq!(
         rows,
         [
-            "orm.BaseModel.mapped\tBY_HAND\t-\torm.py:5\trecords",
-            "orm.BaseModel.__len__\tBY_HAND\t-\torm.py:7\trecords",
+            "orm.BaseModel.mapped\tBY_HAND\t-\torm.py:7\trecords",
+            "orm.BaseModel.__len__\tBY_HAND\t-\torm.py:9\trecords",
         ]
     );
 }
