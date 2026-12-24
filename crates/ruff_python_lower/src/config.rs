@@ -29,10 +29,26 @@ pub struct Config {
     pub boundary: Boundary,
     #[serde(default)]
     pub generators: Generators,
+    /// The application's decorators of methods, by qualified name: which of
+    /// Python's own each works as.
+    #[serde(default)]
+    pub decorators: BTreeMap<String, Decorator>,
     /// The application's exceptions: qualified name to the name of the class it
     /// derives from, one of these or a builtin.
     #[serde(default)]
     pub exceptions: BTreeMap<String, String>,
+}
+
+/// What a decorator makes of a function in a class.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decorator {
+    Property,
+    CachedProperty,
+    /// A property of the class.
+    ClassProperty,
+    /// Nothing that shows in a call.
+    Transparent,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -43,6 +59,10 @@ pub struct Slice {
     pub modules: Vec<Module>,
     /// `model.method` or `module.function`. What they reach is compiled too.
     pub roots: Vec<String>,
+    /// The classes that are no models: each by its qualified name, or all of a
+    /// module by the name of that.
+    #[serde(default)]
+    pub classes: Vec<String>,
     /// Patterns of files outside the slice that may redefine a compiled method,
     /// as `addons/*/models/*.py`. The first `*` is the part of the application
     /// that a file belongs to.
@@ -57,6 +77,19 @@ pub struct Module {
     pub name: String,
     /// Its path in the checkout.
     pub path: String,
+    /// Whether the path is relative to the config file instead: a module of
+    /// Python's own library, say.
+    #[serde(default)]
+    pub beside: bool,
+}
+
+impl Module {
+    /// Its path as it is read: with [`BESIDE`] where it is not one of the
+    /// checkout.
+    pub(crate) fn place(&self) -> String {
+        let beside = if self.beside { BESIDE } else { "" };
+        format!("{beside}{}", self.path)
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -85,6 +118,32 @@ pub struct Boundary {
     /// means that a layer is missing here.
     #[serde(default)]
     pub intake: BTreeMap<String, Vec<String>>,
+}
+
+/// Begins the path of a module that lies beside the config file.
+pub const BESIDE: &str = "./";
+
+impl Config {
+    /// One step along the aliases: of the name, or of the longest prefix that
+    /// has one. `builtins` is Python's own module for the unqualified names.
+    pub(crate) fn alias(&self, name: &str) -> Option<String> {
+        let mut head = name;
+        loop {
+            if let Some(to) = self.aliases.get(head) {
+                return Some(format!("{to}{}", &name[head.len()..]));
+            }
+            match head.rsplit_once('.') {
+                Some((shorter, _)) => head = shorter,
+                None => return name.strip_prefix("builtins.").map(ToOwned::to_owned),
+            }
+        }
+    }
+
+    /// A name and what its aliases lead to. They may chain (a re-export of a
+    /// re-export), but not in a circle.
+    pub(crate) fn names(&self, name: &str) -> impl Iterator<Item = String> {
+        std::iter::successors(Some(name.to_owned()), |name| self.alias(name)).take(8)
+    }
 }
 
 impl Boundary {

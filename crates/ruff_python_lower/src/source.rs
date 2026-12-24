@@ -8,14 +8,16 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 use ruff_python_ast::visitor::{Visitor, walk_except_handler, walk_expr, walk_stmt};
 use ruff_python_ast::{
-    Comprehension, Decorator, ExceptHandler, Expr, ExprContext, ModModule, Stmt, StmtFunctionDef,
+    Comprehension, Decorator, ExceptHandler, Expr, ExprContext, Keyword, ModModule, Stmt,
+    StmtClassDef, StmtFunctionDef,
 };
 use ruff_python_parser::parse_module;
 use ruff_python_polyfill::call::GETTER;
+use ruff_python_polyfill::{Bind, Root};
 use ruff_source_file::LineIndex;
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
-use crate::config::{Boundary, Config, is_method};
+use crate::config::{Boundary, Config, Decorator as DecoratorKind, is_method};
 use crate::names::Scope;
 
 pub struct Module {
@@ -111,7 +113,7 @@ impl Module {
         Ok(module)
     }
 
-    fn import_base(&self, level: u32, module: Option<&str>) -> String {
+    pub(crate) fn import_base(&self, level: u32, module: Option<&str>) -> String {
         if level == 0 {
             return module.unwrap_or_default().to_owned();
         }
@@ -178,6 +180,162 @@ impl Module {
         names.extend(qualified.rsplit('.'));
         let is_class = names[0].starts_with(char::is_uppercase);
         is_class && names.get(1) == Some(&"fields")
+    }
+
+    /// The qualified name that a dotted expression spells at module level.
+    pub fn qualified(&self, e: &Expr) -> Option<String> {
+        match e {
+            Expr::Name(n) => {
+                let name = n.id.as_str();
+                Some(match self.imports.get(name) {
+                    Some(imported) => imported.clone(),
+                    None if self.binds(name) => format!("{}.{name}", self.name),
+                    None => name.to_owned(),
+                })
+            }
+            Expr::Attribute(a) => Some(format!("{}.{}", self.qualified(&a.value)?, a.attr)),
+            // `Generic[T]`
+            Expr::Subscript(s) => self.qualified(&s.value),
+            _ => None,
+        }
+    }
+
+    /// What a class that is no model has.
+    fn plain(&self, config: &Config, module: usize, at: usize, class: &StmtClassDef) -> Plain {
+        let short = class.name.as_str();
+        let bases = class.bases().iter();
+        let mut out = Plain {
+            module,
+            class: at,
+            bases: bases
+                .map(|base| self.qualified(base).unwrap_or_else(|| "?".into()))
+                .collect(),
+            members: BTreeMap::new(),
+            items: Vec::new(),
+            open: Vec::new(),
+        };
+        // Which class is abstract shows only where nobody can use it.
+        let known = |k: &Keyword| self.qualified(&k.value).as_deref() == Some("abc.ABCMeta");
+        if !class.keywords().iter().all(known) {
+            out.bases.push("?".into());
+        }
+        let is_enum = out.bases.iter().any(|base| {
+            let mut names = config.names(base).filter_map(|n| root(&n));
+            names.any(|root| root != Root::Object)
+        });
+        for (stmt_at, stmt) in class.body.iter().enumerate() {
+            let id = MethodId {
+                module,
+                class: at,
+                stmt: stmt_at,
+            };
+            match stmt {
+                Stmt::FunctionDef(f) => {
+                    let name = mangled(short, &f.name);
+                    match self.bind(config, f) {
+                        Bound::Hidden => {}
+                        Bound::As(bind) => {
+                            let name = match bind {
+                                Bind::Setter => format!("{name}{SETTER}"),
+                                _ => name,
+                            };
+                            out.members.insert(name, PlainMember { id, bind });
+                        }
+                        Bound::Unknown => {
+                            out.members.remove(&name);
+                            out.open.push(name);
+                        }
+                    }
+                }
+                Stmt::Pass(_) => {}
+                Stmt::Expr(e) if e.value.is_string_literal_expr() => {}
+                Stmt::AnnAssign(a) if a.value.is_none() => {}
+                stmt => match assigned(stmt) {
+                    // Nothing asks for these.
+                    Some(("__slots__" | "__class_getitem__" | "__abc_tpflags__", _)) => {}
+                    // Another name of a function.
+                    Some((name, Expr::Name(n)))
+                        if let Some(own) = out.members.get(&mangled(short, &n.id))
+                            && own.bind != Bind::Value =>
+                    {
+                        let (id, bind) = (own.id, own.bind);
+                        let name = mangled(short, name);
+                        out.members.insert(name, PlainMember { id, bind });
+                    }
+                    Some((name, value)) => {
+                        let bind = Bind::Value;
+                        if is_enum && !name.starts_with('_') {
+                            let last = out.items.last().map_or(Some(0), |(_, n)| *n);
+                            out.items
+                                .push((name.to_owned(), self.enum_number(value, last)));
+                        }
+                        let name = mangled(short, name);
+                        out.members.insert(name, PlainMember { id, bind });
+                    }
+                    None => {
+                        let names = Scope::statement(stmt).bound;
+                        out.open.extend(names.iter().map(|n| mangled(short, n)));
+                    }
+                },
+            }
+        }
+        out
+    }
+
+    /// The number of a member of an enumeration after one with `last`.
+    fn enum_number(&self, value: &Expr, last: Option<i64>) -> Option<i64> {
+        match value {
+            Expr::NumberLiteral(n) => n.value.as_int()?.as_i64(),
+            Expr::Call(c) if self.qualified(&c.func).as_deref() == Some("enum.auto") => {
+                last?.checked_add(1)
+            }
+            _ => None,
+        }
+    }
+
+    /// How the decorators of a function in a class bind it.
+    fn bind(&self, config: &Config, f: &StmtFunctionDef) -> Bound {
+        let mut bind = if f.name.as_str() == "__new__" {
+            Bind::Static
+        } else {
+            Bind::Method
+        };
+        for decorator in &f.decorator_list {
+            if let Expr::Attribute(a) = &decorator.expression
+                && matches!(&*a.value, Expr::Name(n) if n.id == f.name.id)
+                && a.attr.as_str() == "setter"
+            {
+                bind = Bind::Setter;
+                continue;
+            }
+            let Some(name) = self.qualified(&decorator.expression) else {
+                return Bound::Unknown;
+            };
+            let own = |name: String| {
+                if let Some(own) = config.decorators.get(&name) {
+                    return Some(*own);
+                }
+                Some(match name.as_str() {
+                    "property" => DecoratorKind::Property,
+                    "functools.cached_property" => DecoratorKind::CachedProperty,
+                    "typing.final" => DecoratorKind::Transparent,
+                    _ => return None,
+                })
+            };
+            bind = match config.names(&name).find_map(own) {
+                Some(DecoratorKind::Property) => Bind::Property,
+                Some(DecoratorKind::CachedProperty) => Bind::Cached,
+                Some(DecoratorKind::ClassProperty) => Bind::ClassProperty,
+                Some(DecoratorKind::Transparent) => continue,
+                None => match name.as_str() {
+                    "staticmethod" => Bind::Static,
+                    "classmethod" => Bind::Class,
+                    "typing.overload" => return Bound::Hidden,
+                    _ => return Bound::Unknown,
+                },
+            };
+        }
+        Bound::As(bind)
     }
 
     pub fn line(&self, at: TextSize) -> usize {
@@ -335,6 +493,8 @@ pub struct Slice {
     /// A model to the others it inherits from; `None` for one that the source
     /// does not name with a string.
     pub parents: BTreeMap<String, Vec<Option<String>>>,
+    /// The classes that are no models, by qualified name.
+    pub classes: BTreeMap<String, Plain>,
     /// Files that are only searched, with the layer each belongs to.
     intake: Vec<(String, Module)>,
 }
@@ -481,6 +641,10 @@ impl<'a> Visitor<'a> for ClassNames {
 /// The name and the value of a plain assignment.
 fn assigned(stmt: &Stmt) -> Option<(&str, &Expr)> {
     match stmt {
+        Stmt::AnnAssign(a) => match &*a.target {
+            Expr::Name(n) => Some((n.id.as_str(), a.value.as_deref()?)),
+            _ => None,
+        },
         Stmt::Assign(a) => match a.targets.as_slice() {
             [Expr::Name(n)] => Some((n.id.as_str(), &a.value)),
             _ => None,
@@ -506,6 +670,60 @@ fn defined(module: &Module, stmt: &Stmt) -> Option<String> {
     let (name, value) = assigned(stmt)?;
     let field = matches!(value, Expr::Call(c) if module.is_field(&c.func));
     (!field).then(|| format!("{name}{GETTER}"))
+}
+
+/// How [`Plain::members`] names what assigning to a property calls.
+pub const SETTER: &str = "@set";
+
+/// What decorators make of a function in a class.
+enum Bound {
+    As(Bind),
+    /// Only a type checker sees it.
+    Hidden,
+    /// Nothing here knows one of them.
+    Unknown,
+}
+
+/// A class that is no model.
+pub struct Plain {
+    pub module: usize,
+    /// The place of its statement in the module.
+    class: usize,
+    /// The names it derives from, each a class of the slice, a root of Python's
+    /// or one that nothing here knows.
+    pub bases: Vec<String>,
+    /// By name, that of a setter with [`SETTER`].
+    pub members: BTreeMap<String, PlainMember>,
+    /// The members of an enumeration, in the order of the source, each with its
+    /// value where that is an integer.
+    pub items: Vec<(String, Option<i64>)>,
+    /// What its body defines in a way that is not followed.
+    pub open: Vec<String>,
+}
+
+pub struct PlainMember {
+    pub id: MethodId,
+    pub bind: Bind,
+}
+
+/// The roots that a class may have, by the names Python gives them.
+pub fn root(base: &str) -> Option<Root> {
+    Some(match base {
+        "object" | "typing.Generic" | "typing.Protocol" | "abc.ABC" => Root::Object,
+        "enum.Enum" => Root::Enum,
+        "enum.IntEnum" => Root::IntEnum,
+        _ => return None,
+    })
+}
+
+/// `__name` in the body of `class`, as Python stores it.
+pub fn mangled(class: &str, name: &str) -> String {
+    let class = class.rsplit('.').next().unwrap_or(class);
+    if name.starts_with("__") && !name.ends_with("__") {
+        format!("_{}{name}", class.trim_start_matches('_'))
+    } else {
+        name.to_owned()
+    }
 }
 
 /// A string literal assigned to `name` in a class body.
@@ -552,6 +770,28 @@ pub enum Definer {
     Unknown,
 }
 
+/// Python's linear order of `own` and what it derives from: the line of each
+/// parent, and last the parents themselves.
+fn linear(own: &str, mut lines: Vec<Vec<String>>) -> Option<Vec<String>> {
+    let mut out = vec![own.to_owned()];
+    loop {
+        lines.retain(|line| !line.is_empty());
+        if lines.is_empty() {
+            return Some(out);
+        }
+        // The first that comes after no other in any line.
+        let next = lines
+            .iter()
+            .map(|line| &line[0])
+            .find(|m| !lines.iter().any(|line| line[1..].contains(m)))?
+            .clone();
+        for line in &mut lines {
+            line.retain(|m| *m != next);
+        }
+        out.push(next);
+    }
+}
+
 impl Slice {
     /// Read the configured modules with `read`.
     pub fn load(config: &Config, read: &dyn Fn(&str) -> Result<String>) -> Result<Self> {
@@ -559,6 +799,7 @@ impl Slice {
             modules: Vec::new(),
             methods: BTreeMap::new(),
             parents: BTreeMap::new(),
+            classes: BTreeMap::new(),
             intake: Vec::new(),
         };
         for (layer, paths) in &config.boundary.intake {
@@ -571,7 +812,7 @@ impl Slice {
             if slice.modules.iter().any(|m| m.name == spec.name) {
                 bail!("module {} is listed twice", spec.name);
             }
-            let module = Module::new(&spec.name, &spec.path, read(&spec.path)?)?;
+            let module = Module::new(&spec.name, &spec.path, read(&spec.place())?)?;
             let at = slice.modules.len();
             for (c, stmt) in module.ast.body.iter().enumerate() {
                 let Stmt::ClassDef(class) = stmt else {
@@ -617,11 +858,13 @@ impl Slice {
             }
             slice.modules.push(module);
         }
+        slice.load_classes(config)?;
         Ok(slice)
     }
 
     pub fn def(&self, id: MethodId) -> Option<&StmtFunctionDef> {
         match self.modules[id.module].ast.body.get(id.class)? {
+            // Of a class that is no model.
             Stmt::ClassDef(class) => match class.body.get(id.stmt)? {
                 Stmt::FunctionDef(f) => Some(f),
                 _ => None,
@@ -668,6 +911,13 @@ impl Slice {
                 return None;
             }
             let own = MethodId { stmt: at, ..id };
+            let mut classes = self.classes.iter();
+            if let Some((class, _)) =
+                classes.find(|(_, c)| (c.module, c.class) == (id.module, id.class))
+            {
+                taken.push((name, class.clone(), 0));
+                continue;
+            }
             let (model, nth) = self.methods.iter().find_map(|((model, _), defs)| {
                 let nth = defs.iter().position(|def| *def == own)?;
                 Some((model.clone(), nth))
@@ -710,23 +960,7 @@ impl Slice {
             .collect::<Option<_>>()?;
         below.pop();
         lines.push(parents);
-        let mut out = vec![model.to_owned()];
-        loop {
-            lines.retain(|line| !line.is_empty());
-            if lines.is_empty() {
-                return Some(out);
-            }
-            // The first that comes after no other in any line.
-            let next = lines
-                .iter()
-                .map(|line| &line[0])
-                .find(|m| !lines.iter().any(|line| line[1..].contains(m)))?
-                .clone();
-            for line in &mut lines {
-                line.retain(|m| *m != next);
-            }
-            out.push(next);
-        }
+        linear(model, lines)
     }
 
     /// The model whose definition of `method` a record of `model` has, after
@@ -860,6 +1094,94 @@ impl Slice {
             );
         }
         Ok(())
+    }
+
+    /// Read the declared classes of the modules.
+    fn load_classes(&mut self, config: &Config) -> Result<()> {
+        for wanted in &config.slice.classes {
+            let (module, only) = match self.module(wanted) {
+                Some(module) => (module, None),
+                None => {
+                    let parts = wanted.rsplit_once('.');
+                    let found = parts.and_then(|(m, name)| Some((self.module(m)?, Some(name))));
+                    found.with_context(|| format!("class {wanted} is in no module of the slice"))?
+                }
+            };
+            let source = &self.modules[module];
+            let mut found = Vec::new();
+            for (at, stmt) in source.ast.body.iter().enumerate() {
+                let Stmt::ClassDef(class) = stmt else {
+                    continue;
+                };
+                let name = class.name.as_str();
+                if only.is_some_and(|only| only != name) {
+                    continue;
+                }
+                let is_model = ["_name", "_inherit"]
+                    .iter()
+                    .any(|n| class_string(&class.body, n).is_some());
+                if is_model || source.bindings.get(name) != Some(&1) {
+                    if only.is_some() {
+                        bail!("{wanted} is a model or bound more than once");
+                    }
+                    continue;
+                }
+                found.push((
+                    format!("{}.{name}", source.name),
+                    source.plain(config, module, at, class),
+                ));
+            }
+            if found.is_empty() {
+                bail!("{wanted} has no class");
+            }
+            self.classes.extend(found);
+        }
+        let known: BTreeSet<String> = self.classes.keys().cloned().collect();
+        for class in self.classes.values_mut() {
+            for base in &mut class.bases {
+                let found = config
+                    .names(base)
+                    .find(|n| known.contains(n) || root(n).is_some());
+                *base = found.unwrap_or_else(|| std::mem::take(base));
+            }
+        }
+        Ok(())
+    }
+
+    /// A class and those it derives from, in the order of Python's method
+    /// resolution, and what it is made of besides them.
+    pub fn plain_lineage(&self, class: &str) -> (Vec<String>, Root) {
+        let mut root = Root::Object;
+        match self.plain_below(class, &mut root, 0) {
+            Some(line) => (line, root),
+            None => (vec![class.to_owned()], Root::Unknown),
+        }
+    }
+
+    fn plain_below(&self, class: &str, made_of: &mut Root, depth: usize) -> Option<Vec<String>> {
+        // More steps than there are classes lead in a circle.
+        let of = self
+            .classes
+            .get(class)
+            .filter(|_| depth <= self.classes.len())?;
+        let mut parents = Vec::new();
+        for base in &of.bases {
+            if self.classes.contains_key(base) {
+                parents.push(base.clone());
+                continue;
+            }
+            match root(base) {
+                Some(Root::Object) => {}
+                Some(other) => *made_of = other,
+                None => *made_of = Root::Unknown,
+            }
+        }
+        let mut lines = Vec::new();
+        for parent in &parents {
+            lines.push(self.plain_below(parent, made_of, depth + 1)?);
+        }
+        lines.push(parents);
+        linear(class, lines)
     }
 
     /// The models that define `method`.

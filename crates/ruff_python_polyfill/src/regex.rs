@@ -2,7 +2,8 @@
 //!
 //! Patterns run on `fancy-regex`, which tries alternatives in Python's order.
 //! What the two spell differently is translated first; a pattern it does not
-//! take is an error, never another meaning. Flags are not supported. After an
+//! take is an error, never another meaning. Of the flags only `re.I` and `re.S`
+//! are supported, and only when a pattern is compiled. After an
 //! empty match the search goes on at the next character, as in Python unless the
 //! pattern prefers an empty match to one of characters at the same place.
 
@@ -14,6 +15,9 @@ use fancy_regex::Regex;
 
 use crate::call::{Args, Ctx, Params, call as call_value};
 use crate::value::{Dict, Exc, R, Value};
+
+pub(crate) const IGNORECASE: i64 = 2;
+pub(crate) const DOTALL: i64 = 16;
 
 /// Where a match has to lie.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -235,6 +239,15 @@ pub(crate) fn function(ctx: &Ctx, name: &str, p: &mut Params) -> R<Option<Value>
     };
     let given = pattern(&p.required("pattern")?)?;
     if name == "compile" {
+        let given = match (p.optional("flags")?, &given) {
+            (None | Some(Value::Int(0)), given) => Rc::clone(given),
+            (Some(Value::Int(flags)), given) if flags & !(IGNORECASE | DOTALL) == 0 => {
+                let ignore = if flags & IGNORECASE == 0 { "" } else { "i" };
+                let dots = if flags & DOTALL == 0 { "" } else { "s" };
+                format!("(?{ignore}{dots}){given}").into()
+            }
+            _ => return Err(Exc::not_lowered("these flags of a pattern")),
+        };
         compiled(&given, Anchor::Anywhere)?;
         return Ok(Some(Value::Pattern(given)));
     }

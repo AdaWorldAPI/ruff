@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use anyhow::{Context as _, Result, bail};
-use ruff_python_lower::config::Config;
+use ruff_python_lower::config::{BESIDE, Config};
 use ruff_python_lower::{compile, emit, overrides, report};
 
 fn main() -> Result<ExitCode> {
@@ -48,6 +48,10 @@ fn main() -> Result<ExitCode> {
     }
     // The files as the commit has them, whatever the working tree holds.
     let read = |p: &str| {
+        if let Some(p) = p.strip_prefix(BESIDE) {
+            let path = base.join(p);
+            return std::fs::read_to_string(&path).with_context(|| path.display().to_string());
+        }
         let shown = git(&["show", &format!("{}:./{p}", config.source_revision)])?;
         String::from_utf8(shown).with_context(|| p.to_owned())
     };

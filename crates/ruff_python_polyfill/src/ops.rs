@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 
 use crate::call::{Args, Ctx, call};
+use crate::class;
 use crate::iter::Part;
 use crate::value::{Dict, Exc, Key, R, Records, Set, Value};
 
@@ -22,6 +23,23 @@ pub enum Op {
 }
 
 impl Op {
+    /// The special method of the left operand, that of the right one, and that
+    /// of the left one for `op=`.
+    fn methods(self) -> [&'static str; 3] {
+        match self {
+            Self::Add => ["__add__", "__radd__", "__iadd__"],
+            Self::Sub => ["__sub__", "__rsub__", "__isub__"],
+            Self::Mul => ["__mul__", "__rmul__", "__imul__"],
+            Self::Div => ["__truediv__", "__rtruediv__", "__itruediv__"],
+            Self::FloorDiv => ["__floordiv__", "__rfloordiv__", "__ifloordiv__"],
+            Self::Mod => ["__mod__", "__rmod__", "__imod__"],
+            Self::Pow => ["__pow__", "__rpow__", "__ipow__"],
+            Self::BitOr => ["__or__", "__ror__", "__ior__"],
+            Self::BitAnd => ["__and__", "__rand__", "__iand__"],
+            Self::BitXor => ["__xor__", "__rxor__", "__ixor__"],
+        }
+    }
+
     fn symbol(self) -> &'static str {
         match self {
             Self::Add => "+",
@@ -48,6 +66,7 @@ fn num(value: &Value) -> Option<Num> {
         Value::Bool(b) => Num::Int(i64::from(*b)),
         Value::Int(i) => Num::Int(*i),
         Value::Float(f) => Num::Float(*f),
+        Value::Instance(i) => Num::Int(i.number?),
         _ => return None,
     })
 }
@@ -250,6 +269,13 @@ fn repeat(items: &[Value], n: usize) -> Vec<Value> {
 /// `a op b`.
 #[expect(clippy::many_single_char_names, reason = "operand pairs")]
 pub fn binary(op: Op, a: &Value, b: &Value) -> R {
+    // A text formats an object, whatever the object says of `%`.
+    if !matches!((op, a), (Op::Mod, Value::Str(_))) {
+        let [name, reflected, _] = op.methods();
+        if let Some(out) = class::operate(a, b, name, reflected)? {
+            return Ok(out);
+        }
+    }
     match (num(a), num(b)) {
         (Some(Num::Int(x)), Some(Num::Int(y))) => {
             if let (Value::Bool(p), Value::Bool(q)) = (a, b) {
@@ -342,6 +368,11 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> R {
 
 /// `a op= b`: lists, dictionaries and sets change in place.
 pub fn inplace(op: Op, a: &Value, b: &Value) -> R {
+    if let Some(out) = class::special(a, op.methods()[2], &[b])?
+        && !matches!(out, Value::Builtin("NotImplemented"))
+    {
+        return Ok(out);
+    }
     match (op, a) {
         (Op::Add, Value::List(l)) => {
             let items = crate::iter(b)?.collect()?;
@@ -375,6 +406,9 @@ pub fn inplace(op: Op, a: &Value, b: &Value) -> R {
 }
 
 pub fn neg(value: &Value) -> R {
+    if let Some(out) = class::special(value, "__neg__", &[])? {
+        return Ok(out);
+    }
     match num(value) {
         Some(Num::Int(i)) => i.checked_neg().map(Value::Int).ok_or_else(overflow),
         Some(Num::Float(f)) => Ok(Value::Float(-f)),
@@ -475,10 +509,30 @@ pub fn compare(a: &Value, b: &Value) -> R<Option<Ordering>> {
 }
 
 pub fn lt(a: &Value, b: &Value) -> R<bool> {
+    if let Some(out) = class::operate(a, b, "__lt__", "__gt__")? {
+        return Ok(out.truthy());
+    }
     Ok(compare(a, b)? == Some(Ordering::Less))
 }
 
+pub fn gt(a: &Value, b: &Value) -> R<bool> {
+    match class::operate(a, b, "__gt__", "__lt__")? {
+        Some(out) => Ok(out.truthy()),
+        None => lt(b, a),
+    }
+}
+
+pub fn ge(a: &Value, b: &Value) -> R<bool> {
+    match class::operate(a, b, "__ge__", "__le__")? {
+        Some(out) => Ok(out.truthy()),
+        None => le(b, a),
+    }
+}
+
 pub fn le(a: &Value, b: &Value) -> R<bool> {
+    if let Some(out) = class::operate(a, b, "__le__", "__ge__")? {
+        return Ok(out.truthy());
+    }
     Ok(matches!(
         compare(a, b)?,
         Some(Ordering::Less | Ordering::Equal)
@@ -514,6 +568,10 @@ pub fn is(a: &Value, b: &Value) -> bool {
                 || matches!((&**x, &**y), (crate::Domain::Bool(x), crate::Domain::Bool(y)) if x == y)
         }
         (Value::Env(_), Value::Env(_)) => a.py_eq(b),
+        (Value::Class(x), Value::Class(y)) => x.name == y.name,
+        (Value::Instance(x), Value::Instance(y)) => Rc::ptr_eq(x, y),
+        (Value::Error(x), Value::Error(y)) => Rc::ptr_eq(x, y),
+        (Value::ErrorClass(x), Value::ErrorClass(y)) => x.first() == y.first(),
         (Value::Builtin(x), Value::Builtin(y)) => x == y,
         (Value::DateTime(x), Value::DateTime(y)) => Rc::ptr_eq(x, y),
         (Value::Bytes(x), Value::Bytes(y)) | (Value::Digest(x), Value::Digest(y)) => {
@@ -540,6 +598,11 @@ pub fn contains(ctx: &Ctx, container: &Value, item: &Value) -> R<bool> {
             )),
         },
         Value::Records(r) => crate::recordset::contains(ctx, r, item),
+        Value::Instance(_)
+            if let Some(has) = class::special(container, "__contains__", &[item])? =>
+        {
+            Ok(has.truthy())
+        }
         Value::Fields(model) => match item {
             Value::Str(name) => Ok(&**name == "id" || ctx.host.field_type(model, name).is_some()),
             _ => Ok(false),
@@ -577,6 +640,9 @@ fn key_error(key: &Value) -> Exc {
 
 /// `value[key]`.
 pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
+    if let Some(item) = class::special(value, "__getitem__", &[key])? {
+        return Ok(item);
+    }
     match value {
         Value::Dict(d) => {
             let hashed = Key::new(key.clone())?;
@@ -687,6 +753,9 @@ pub fn slice(value: &Value, lower: &Value, upper: &Value) -> R {
 
 /// `target[key] = value`.
 pub fn setitem(ctx: &Ctx, target: &Value, key: Value, value: Value) -> R<()> {
+    if class::special(target, "__setitem__", &[&key, &value])?.is_some() {
+        return Ok(());
+    }
     match target {
         Value::Dict(d) => {
             let key = Key::new(key)?;
@@ -711,6 +780,9 @@ pub fn setitem(ctx: &Ctx, target: &Value, key: Value, value: Value) -> R<()> {
 
 /// `del target[key]`.
 pub fn delitem(target: &Value, key: &Value) -> R<()> {
+    if class::special(target, "__delitem__", &[key])?.is_some() {
+        return Ok(());
+    }
     match target {
         Value::Dict(d) => {
             let hashed = Key::new(key.clone())?;
@@ -734,7 +806,16 @@ pub fn delitem(target: &Value, key: &Value) -> R<()> {
 
 /// `value.name`.
 pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
+    if name == "__class__" {
+        return Ok(class_of(value));
+    }
     match value {
+        Value::Class(_) | Value::Instance(_) => {
+            class::attr(ctx, value, name)?.ok_or_else(|| no_attribute(value, name))
+        }
+        Value::Builtin(of) if name == "__name__" => {
+            Ok(Value::str(of.rsplit('.').next().unwrap_or(of)))
+        }
         Value::Records(r) => crate::recordset::attr(ctx, r, name),
         Value::Field(field) => ctx.host.field_attr(&field.0, &field.1, name),
         Value::Env(env) => match name {
@@ -762,6 +843,19 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
     }
 }
 
+/// `type(value)`.
+pub(crate) fn class_of(value: &Value) -> Value {
+    match value {
+        Value::Instance(i) => Value::Class(i.class),
+        Value::View(_, part) => Value::Builtin(match part {
+            Part::Keys => "dict_keys",
+            Part::Values => "dict_values",
+            Part::Items => "dict_items",
+        }),
+        value => Value::Builtin(value.type_name()),
+    }
+}
+
 pub(crate) fn no_attribute(value: &Value, name: &str) -> Exc {
     Exc::new(
         "AttributeError",
@@ -770,13 +864,11 @@ pub(crate) fn no_attribute(value: &Value, name: &str) -> Exc {
 }
 
 /// `target.name = value`.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "generated code hands the value over"
-)]
 pub fn setattr(ctx: &Ctx, target: &Value, name: &str, value: Value) -> R<()> {
-    let Value::Records(r) = target else {
-        return Err(no_attribute(target, name));
+    let r = match target {
+        Value::Records(r) => r,
+        Value::Class(_) | Value::Instance(_) => return class::setattr(ctx, target, name, value),
+        _ => return Err(no_attribute(target, name)),
     };
     for id in r.ids.iter() {
         let one = Records {
@@ -795,12 +887,16 @@ pub fn call_method(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> 
         Value::Records(r) => crate::recordset::call(ctx, r, name, args),
         Value::Env(_) => call(ctx, &attr(ctx, value, name)?, args),
         Value::Field(field) => ctx.host.field_call(ctx, &field.0, &field.1, name, args),
+        Value::Class(_) | Value::Instance(_) => class::call_method(ctx, value, name, args),
         other => crate::methods::call(ctx, other, name, args),
     }
 }
 
 /// `~value`.
 pub fn invert(value: &Value) -> R {
+    if let Some(out) = class::special(value, "__invert__", &[])? {
+        return Ok(out);
+    }
     match value {
         Value::Int(i) => Ok(Value::Int(!i)),
         Value::Bool(b) => Ok(Value::Int(!i64::from(*b))),

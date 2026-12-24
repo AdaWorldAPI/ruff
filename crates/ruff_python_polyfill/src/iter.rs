@@ -285,6 +285,7 @@ pub fn iter(value: &Value) -> R<Iter> {
         ),
         Value::Records(r) => Iter::Fixed(crate::recordset::singles(r).into_iter()),
         Value::Iter(i) => Iter::Shared(Rc::clone(i)),
+        Value::Instance(_) if let Some(items) = crate::class::iter(value)? => items,
         other => {
             return Err(Exc::type_error(format!(
                 "'{}' object is not iterable",
@@ -297,6 +298,11 @@ pub fn iter(value: &Value) -> R<Iter> {
 /// `reversed(value)`.
 pub(crate) fn reversed(value: &Value) -> R<Iter> {
     match value {
+        Value::Instance(_)
+            if let Some(items) = crate::class::special(value, "__reversed__", &[])? =>
+        {
+            iter(&items)
+        }
         Value::List(l) => Ok(Iter::Reversed(Rc::clone(l), l.borrow().len())),
         Value::Tuple(_) | Value::Records(_) | Value::Str(_) | Value::Dict(_) | Value::View(..) => {
             let mut items = iter(value)?.collect()?;

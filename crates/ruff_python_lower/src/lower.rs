@@ -15,12 +15,13 @@ use ruff_python_ast::{
     Parameters, Pattern, Singleton, Stmt, StmtFunctionDef, StmtMatch, StmtTry, UnaryOp, WithItem,
 };
 use ruff_python_polyfill as polyfill;
+use ruff_python_polyfill::Bind;
 use ruff_python_polyfill::call::GETTER;
 use ruff_text_size::{Ranged, TextRange};
 
 use crate::config::Config;
 use crate::names::Scope;
-use crate::source::{Definer, MethodId, Slice};
+use crate::source::{Definer, MethodId, PlainMember, SETTER, Slice, mangled};
 
 /// Why a function was not lowered, or a call not resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -108,6 +109,11 @@ pub enum Unit {
         module: usize,
         name: String,
     },
+    /// Of a class that is no model.
+    Member {
+        class: String,
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -134,6 +140,8 @@ pub struct Program {
     pub eager: BTreeSet<String>,
     /// `(method, what a call on a receiver of any model names)`.
     pub implements: BTreeSet<(String, String)>,
+    /// The classes that the program reaches.
+    pub classes: BTreeSet<String>,
 }
 
 type R<T = String> = Result<T, Residual>;
@@ -169,17 +177,21 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("ArithmeticError", "Exception"),
     ("AssertionError", "Exception"),
     ("AttributeError", "Exception"),
+    ("DeprecationWarning", "Warning"),
     ("IndexError", "LookupError"),
     ("KeyError", "LookupError"),
     ("LookupError", "Exception"),
     ("NameError", "Exception"),
     ("NotImplementedError", "RuntimeError"),
     ("OverflowError", "ArithmeticError"),
+    ("RecursionError", "RuntimeError"),
     ("RuntimeError", "Exception"),
     ("StopIteration", "Exception"),
     ("TypeError", "Exception"),
     ("UnboundLocalError", "NameError"),
+    ("UserWarning", "Warning"),
     ("ValueError", "Exception"),
+    ("Warning", "Exception"),
     ("ZeroDivisionError", "ArithmeticError"),
 ];
 
@@ -238,6 +250,14 @@ pub struct Lowerer<'a> {
     out: Program,
     queue: VecDeque<Unit>,
     seen: BTreeSet<Unit>,
+    /// What the program reads or calls by name: a class that it reaches is
+    /// compiled as far as that.
+    names: BTreeSet<String>,
+}
+
+/// A special method, which nobody has to name.
+fn is_special(name: &str) -> bool {
+    name.starts_with("__") && name.trim_end_matches(SETTER).ends_with("__")
 }
 
 fn ident(name: &str) -> String {
@@ -254,12 +274,89 @@ impl<'a> Lowerer<'a> {
             out: Program::default(),
             queue: VecDeque::new(),
             seen: BTreeSet::new(),
+            names: BTreeSet::new(),
         }
+    }
+
+    /// Reach a class: its special methods, and what the program names of it and
+    /// of those it derives from.
+    fn class(&mut self, name: &str) {
+        let slice = self.slice;
+        for of in slice.plain_lineage(name).0 {
+            if !self.out.classes.insert(of.clone()) {
+                continue;
+            }
+            let Some(class) = slice.classes.get(&of) else {
+                continue;
+            };
+            let members = class.members.keys().filter(|member| {
+                let called = member.trim_end_matches(SETTER);
+                is_special(member)
+                    || self.names.contains(called)
+                    || class.items.iter().any(|(item, _)| item == called)
+            });
+            let members: Vec<String> = members.cloned().collect();
+            for member in members {
+                self.member(&of, member);
+            }
+        }
+    }
+
+    fn member(&mut self, class: &str, name: String) {
+        let called = name.trim_end_matches(SETTER);
+        let any = format!("{}::any::{called}", self.config.namespace);
+        let unit = Unit::Member {
+            class: class.to_owned(),
+            name,
+        };
+        self.out.implements.insert((self.symbol(&unit), any));
+        self.enqueue(unit);
+    }
+
+    /// Something reads or calls `name`. Whether any class has it.
+    fn name(&mut self, name: &str) -> bool {
+        let slice = self.slice;
+        let setter = format!("{name}{SETTER}");
+        let own = [name, &setter];
+        let classes = slice.classes.iter();
+        let has: Vec<(&String, &str)> = classes
+            .flat_map(|(class, of)| own.map(|name| (class, name, of.members.contains_key(name))))
+            .filter_map(|(class, name, has)| has.then_some((class, name)))
+            .collect();
+        if self.names.insert(name.to_owned()) {
+            for (class, name) in &has {
+                if self.out.classes.contains(*class) {
+                    self.member(class, (*name).to_owned());
+                }
+            }
+        }
+        !has.is_empty()
+    }
+
+    /// The class that a qualified name means.
+    fn class_named(&self, name: &str) -> Option<String> {
+        self.config
+            .names(name)
+            .find(|name| self.slice.classes.contains_key(name))
     }
 
     /// Compile the roots and everything they reach.
     pub fn run(mut self) -> anyhow::Result<Program> {
         for root in &self.config.slice.roots {
+            // A class, or a member of one that only the host names.
+            if self.slice.classes.contains_key(root) {
+                self.class(root);
+                continue;
+            }
+            if let Some((class, name)) = root.rsplit_once('.')
+                && self.slice.classes.contains_key(class)
+            {
+                if !self.name(name) {
+                    anyhow::bail!("root {root} is no member of the class");
+                }
+                self.class(class);
+                continue;
+            }
             let Some((owner, name)) = root.rsplit_once('.') else {
                 anyhow::bail!("root {root} is not model.method or module.function");
             };
@@ -353,6 +450,7 @@ impl<'a> Lowerer<'a> {
                     ident(name)
                 )
             }
+            Unit::Member { class, name } => format!("{}__{}", ident(class), ident(name)),
         }
     }
 
@@ -391,6 +489,38 @@ impl<'a> Lowerer<'a> {
                 let code = body.def(def, &name);
                 let calls = body.calls;
                 (*module, qualified, def.range(), (code, calls))
+            }
+            Unit::Member {
+                class,
+                name: member,
+            } => {
+                let slice = self.slice;
+                let Some(of) = slice.classes.get(class) else {
+                    return;
+                };
+                let Some(PlainMember { id, bind }) = of.members.get(member) else {
+                    return;
+                };
+                let qualified = format!("{class}.{}", member.trim_end_matches(SETTER));
+                let mut body = Body::new(self, id.module, &qualified);
+                body.within = Some(class.clone());
+                let (range, code) = match slice.def(*id) {
+                    Some(def) => {
+                        body.bound = *bind != Bind::Static || member == "__new__";
+                        (def.range(), body.def(def, &name))
+                    }
+                    None => {
+                        let range = slice.range(*id);
+                        let item = of.items.iter().find(|(item, _)| item == member);
+                        let code = match item {
+                            Some((item, number)) => body.enum_item(range, &name, item, *number),
+                            None => body.class_attribute(*id, range, &name),
+                        };
+                        (range, code)
+                    }
+                };
+                let calls = body.calls;
+                (id.module, qualified, range, (code, calls))
             }
             Unit::Constant {
                 module,
@@ -455,9 +585,10 @@ impl<'a> Lowerer<'a> {
 
     /// Follow aliases and re-exports of a qualified name.
     fn resolve(&mut self, qualified: &str) -> Option<Target> {
-        let mut name = qualified.to_owned();
-        // Aliases may chain (a re-export of a re-export), but not in a circle.
-        for _ in 0..8 {
+        for name in self.config.names(qualified) {
+            if self.slice.classes.contains_key(&name) {
+                return Some(Target::Class(name));
+            }
             if let Some(primitive) = polyfill::builtins::NAMES.iter().find(|n| **n == name) {
                 self.out.primitives.insert((*primitive).to_owned());
                 return Some(Target::Primitive(primitive));
@@ -486,26 +617,8 @@ impl<'a> Lowerer<'a> {
                     }));
                 }
             }
-            name = self.alias(&name)?;
         }
         None
-    }
-}
-
-impl Lowerer<'_> {
-    /// One step along the aliases: of the name, or of the longest prefix that
-    /// has one. `builtins` is Python's own module for the unqualified names.
-    fn alias(&self, name: &str) -> Option<String> {
-        let mut head = name;
-        loop {
-            if let Some(to) = self.config.aliases.get(head) {
-                return Some(format!("{to}{}", &name[head.len()..]));
-            }
-            match head.rsplit_once('.') {
-                Some((shorter, _)) => head = shorter,
-                None => return name.strip_prefix("builtins.").map(ToOwned::to_owned),
-            }
-        }
     }
 }
 
@@ -525,6 +638,8 @@ enum Target {
     /// A primitive that is a value.
     Constant(&'static str),
     Unit(Unit),
+    /// A class that is no model.
+    Class(String),
     /// A function that the host answers.
     Host(String),
 }
@@ -537,6 +652,12 @@ struct Body<'l, 'a> {
     path: Vec<String>,
     /// The method this is: model, name and which definition.
     owner: Option<(String, String, usize)>,
+    /// The class that is no model, of a member of one.
+    within: Option<String>,
+    /// Whether that member takes the object or the class first.
+    bound: bool,
+    /// What the function imports itself: local to qualified name.
+    imports: BTreeMap<String, String>,
     /// Whether the function is a context manager.
     context_manager: bool,
     /// Which part of a context manager is lowered.
@@ -574,6 +695,9 @@ impl<'l, 'a> Body<'l, 'a> {
             module,
             path: vec![path.to_owned()],
             owner: None,
+            within: None,
+            bound: false,
+            imports: BTreeMap::new(),
             context_manager: false,
             part: Part::Whole,
             receiver: None,
@@ -621,6 +745,15 @@ impl<'l, 'a> Body<'l, 'a> {
 
     // ── functions ─────────────────────────────────────────────────────────
 
+    /// What a function imports is known by name in it and what is in it.
+    fn import(&mut self, scope: &Scope) {
+        let module = &self.l.slice.modules[self.module];
+        for (local, (level, from, name)) in &scope.imports {
+            let base = module.import_base(*level, from.as_deref());
+            self.imports.insert(local.clone(), format!("{base}.{name}"));
+        }
+    }
+
     /// A class attribute as a method that reads it. Its value is made once.
     fn class_attribute(&mut self, id: MethodId, range: TextRange, name: &str) -> R {
         let slice = self.l.slice;
@@ -634,10 +767,16 @@ impl<'l, 'a> Body<'l, 'a> {
         let mut code = String::new();
         for (name, model, nth) in taken {
             // The very value that this name has, not another one like it.
-            let unit = Unit::Method {
-                model,
-                name: format!("{name}{GETTER}"),
-                nth,
+            let unit = match &self.within {
+                Some(class) => Unit::Member {
+                    name: mangled(class, name),
+                    class: model,
+                },
+                None => Unit::Method {
+                    model,
+                    name: format!("{name}{GETTER}"),
+                    nth,
+                },
             };
             let _ = writeln!(
                 code,
@@ -660,14 +799,30 @@ impl<'l, 'a> Body<'l, 'a> {
                     Some(Target::Unit(Unit::Function { .. }) | Target::Host(_))
                 )
             });
-        if is_function {
+        if is_function && self.within.is_none() {
             return self.syntax(value, "a class attribute that is a function");
         }
         let value = self.expr(value)?;
         self.frames.pop();
         let key = format!("{}#{}.{}", self.path[0], id.module, range.start().to_u32());
+        // The table of a class says how its functions are bound.
+        let value = match self.within {
+            Some(_) => format!("Ok({value})"),
+            None => format!("rt::ops::class_value({value})"),
+        };
         Ok(format!(
-            "pub fn {name}(ctx: &rt::Ctx, _: rt::Args) -> rt::R {{\nctx.global({key:?}, |ctx| {{\n{code}rt::ops::class_value({value})\n}})\n}}\n"
+            "pub fn {name}(ctx: &rt::Ctx, _: rt::Args) -> rt::R {{\nctx.global({key:?}, |ctx| {{\n{code}{value}\n}})\n}}\n"
+        ))
+    }
+
+    /// A member of an enumeration, of which there is one.
+    fn enum_item(&mut self, range: TextRange, name: &str, item: &str, number: Option<i64>) -> R {
+        let (Some(class), Some(number)) = (self.within.clone(), number) else {
+            return self.syntax(&range, "a member of an enumeration that is no integer");
+        };
+        let key = format!("{class}.{item}");
+        Ok(format!(
+            "pub fn {name}(ctx: &rt::Ctx, _: rt::Args) -> rt::R {{\nctx.global({key:?}, |ctx| rt::class::enum_item(ctx, {class:?}, {item:?}, rt::Value::Int({number})))\n}}\n"
         ))
     }
 
@@ -676,7 +831,12 @@ impl<'l, 'a> Body<'l, 'a> {
             return self.syntax(def, "an async function");
         }
         let mut args = "args";
-        for decorator in &def.decorator_list {
+        // How those of a class bind it is in the table of the class.
+        let decorators = match self.within {
+            Some(_) => &[][..],
+            None => &def.decorator_list,
+        };
+        for decorator in decorators {
             let known = match &decorator.expression {
                 Expr::Call(c) => self.dotted(&c.func),
                 e => self.dotted(e),
@@ -699,10 +859,11 @@ impl<'l, 'a> Body<'l, 'a> {
             }
         }
         let mut scope = Scope::function(&def.parameters, &def.body);
+        self.import(&scope);
         if self.context_manager {
             scope.captured.extend(scope.bound.iter().cloned());
         }
-        if self.owner.is_some() {
+        if self.owner.is_some() || self.bound {
             let first = def.parameters.iter_non_variadic_params().next();
             self.first = first.map(|p| p.name().to_string());
             self.receiver = self
@@ -713,7 +874,7 @@ impl<'l, 'a> Body<'l, 'a> {
         let body = self.function_body(&def.parameters, &def.body, &scope, def.name.as_str())?;
         let frame = self.path[0].clone();
         Ok(format!(
-            "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\n    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {{\n{body}    }};\n    run(ctx, {args}).map_err(|e| e.at({frame:?}))\n}}\n"
+            "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\n    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {{\n{body}    }};\n    rt::call::left(run(ctx, {args}), {frame:?})\n}}\n"
         ))
     }
 
@@ -852,6 +1013,24 @@ impl<'l, 'a> Body<'l, 'a> {
     /// default of a function that is defined once.
     fn literal(&mut self, e: &Expr) -> R {
         match e {
+            // What the class has at this point, for a function in it.
+            Expr::Name(n) if self.frames.is_empty() && self.class_has(&n.id).is_some() => {
+                let unit = self
+                    .class_has(&n.id)
+                    .map(|(class, name)| Unit::Member { class, name });
+                let Some(unit) = unit else {
+                    return self.syntax(e, "a parameter default that is not a literal");
+                };
+                let ident = self.l.rust_ident(&unit);
+                self.l.enqueue(unit);
+                Ok(format!("self::{ident}(ctx, rt::Args::new())?"))
+            }
+            // A class, a function, or what a module or a class has once.
+            Expr::Name(_) | Expr::Attribute(_)
+                if self.frames.is_empty() && self.is_of_the_program(e) =>
+            {
+                self.expr(e)
+            }
             Expr::Lambda(l)
                 if self.frames.is_empty()
                     && Scope::lambda(l.parameters.as_deref(), &l.body)
@@ -901,6 +1080,38 @@ impl<'l, 'a> Body<'l, 'a> {
         })
     }
 
+    /// The attribute that a name means in the body of the class around this
+    /// function.
+    fn class_has(&self, name: &str) -> Option<(String, String)> {
+        let class = self.within.clone()?;
+        let name = mangled(&class, name);
+        let member = self.l.slice.classes.get(&class)?.members.get(&name)?;
+        (member.bind == Bind::Value).then_some((class, name))
+    }
+
+    /// Whether a name, or an attribute of a class, always means the same.
+    fn is_of_the_program(&mut self, e: &Expr) -> bool {
+        if let Some(name) = self.dotted(e) {
+            return self.l.parent(&name).is_some() || self.l.resolve(&name).is_some();
+        }
+        let Expr::Attribute(a) = e else {
+            return false;
+        };
+        let class = self
+            .dotted(&a.value)
+            .and_then(|name| self.l.class_named(&name));
+        class.is_some_and(|class| {
+            let slice = self.l.slice;
+            slice.plain_lineage(&class).0.iter().any(|of| {
+                let member = slice.classes.get(of).map(|of| &of.members);
+                member.is_some_and(|m| {
+                    m.get(a.attr.as_str())
+                        .is_some_and(|m| m.bind == Bind::Value)
+                })
+            })
+        })
+    }
+
     // ── names ─────────────────────────────────────────────────────────────
 
     fn mode(&self, name: &str) -> Option<Mode> {
@@ -918,6 +1129,9 @@ impl<'l, 'a> Body<'l, 'a> {
                 let name = n.id.as_str();
                 if self.mode(name).is_some() {
                     return None;
+                }
+                if let Some(imported) = self.imports.get(name) {
+                    return Some(imported.clone());
                 }
                 let module = &self.l.slice.modules[self.module];
                 // A name the module binds in a way this compiler does not
@@ -943,7 +1157,14 @@ impl<'l, 'a> Body<'l, 'a> {
                 {
                     None
                 }
-                base => Some(format!("{}.{}", self.dotted(base)?, a.attr)),
+                base => {
+                    let base = self.dotted(base)?;
+                    // So is one of a class.
+                    if self.l.class_named(&base).is_some() {
+                        return None;
+                    }
+                    Some(format!("{base}.{}", a.attr))
+                }
             },
             _ => None,
         }
@@ -966,7 +1187,19 @@ impl<'l, 'a> Body<'l, 'a> {
             let name = &self.l.slice.modules[self.module].name;
             return Ok(format!("rt::Value::str({name:?})"));
         }
+        if self.l.parent(&qualified).is_some() {
+            let kinds = self.kinds(std::slice::from_ref(&qualified));
+            let others = kinds.iter().filter(|kind| **kind != qualified);
+            let kinds: Vec<&String> = std::iter::once(&qualified).chain(others).collect();
+            return Ok(format!("rt::Value::ErrorClass(&{kinds:?})"));
+        }
         match self.l.resolve(&qualified) {
+            Some(Target::Class(class)) => {
+                let symbol = format!("{}::{class}", self.l.config.namespace);
+                self.call_edge(Edge::Resolved, symbol, e.range());
+                self.l.class(&class);
+                Ok(format!("rt::class::named(ctx, {class:?})?"))
+            }
             Some(Target::Primitive(p)) => Ok(format!("rt::Value::Builtin({p:?})")),
             Some(Target::Constant(c)) => Ok(format!("rt::builtins::constant({c:?})?")),
             Some(Target::Host(name)) => {
@@ -1036,11 +1269,15 @@ impl<'l, 'a> Body<'l, 'a> {
                     self.expr(&s.slice)?
                 ))
             }
-            Expr::Attribute(a) => Ok(format!(
-                "rt::ops::setattr(ctx, &{}, {}, {value})?;\n",
-                self.expr(&a.value)?,
-                string(a.attr.as_str())
-            )),
+            Expr::Attribute(a) => {
+                let name = self.stored(a.attr.as_str());
+                self.l.name(&name);
+                Ok(format!(
+                    "rt::ops::setattr(ctx, &{}, {}, {value})?;\n",
+                    self.expr(&a.value)?,
+                    string(&name)
+                ))
+            }
             _ => self.syntax(target, "this target"),
         }
     }
@@ -1065,6 +1302,15 @@ impl<'l, 'a> Body<'l, 'a> {
     fn stmt(&mut self, stmt: &Stmt) -> R {
         Ok(match stmt {
             Stmt::Pass(_) | Stmt::Nonlocal(_) => String::new(),
+            // What it binds is known by name.
+            Stmt::ImportFrom(from)
+                if from.names.iter().all(|alias| {
+                    let local = alias.asname.as_ref().unwrap_or(&alias.name);
+                    self.imports.contains_key(local.as_str())
+                }) =>
+            {
+                String::new()
+            }
             Stmt::Expr(e) => match &*e.value {
                 Expr::StringLiteral(_) => String::new(),
                 Expr::Yield(y) if self.generator.last() == Some(&false) => {
@@ -1167,7 +1413,7 @@ impl<'l, 'a> Body<'l, 'a> {
                 let target = self.store(&f.target, &item)?;
                 let (flag, body) = self.loop_body(&f.body, !f.orelse.is_empty())?;
                 let mut code = String::from("{\n");
-                let _ = writeln!(code, "let mut {it} = rt::iter(&{iter})?;");
+                let _ = writeln!(code, "let mut {it} = rt::builtins::iterate(ctx, &{iter})?;");
                 if let Some(flag) = &flag {
                     let _ = writeln!(code, "let mut {flag} = false;");
                 }
@@ -1200,6 +1446,7 @@ impl<'l, 'a> Body<'l, 'a> {
                     return self.syntax(stmt, "a decorated or async nested function");
                 }
                 let scope = Scope::function(&f.parameters, &f.body);
+                self.import(&scope);
                 self.path.push(f.name.to_string());
                 let body = self.function_body(&f.parameters, &f.body, &scope, f.name.as_str());
                 self.path.pop();
@@ -1213,12 +1460,11 @@ impl<'l, 'a> Body<'l, 'a> {
                         None => self.syntax(stmt, "a bare raise outside an except"),
                     };
                 };
-                if r.cause
-                    .as_deref()
-                    .is_some_and(|c| !c.is_none_literal_expr())
-                {
-                    return self.syntax(stmt, "raise with a cause");
-                }
+                // Nothing here reads the cause of an exception.
+                let cause = match &r.cause {
+                    Some(cause) => format!("let _ = {};\n", self.expr(cause)?),
+                    None => String::new(),
+                };
                 let (class, args) = match exc {
                     Expr::Call(c) => (&*c.func, self.args(&c.arguments, false)?),
                     class => (class, "rt::Args::new()".into()),
@@ -1226,14 +1472,14 @@ impl<'l, 'a> Body<'l, 'a> {
                 let kind = self.dotted(class);
                 match kind {
                     Some(kind) if self.l.parent(&kind).is_some() => {
-                        format!("return Err(rt::call::exception({kind:?}, &{args}));\n")
+                        format!(
+                            "let e = rt::call::exception({kind:?}, &{args});\n{cause}return Err(e);\n"
+                        )
                     }
-                    kind => {
-                        return self.fail(
-                            class,
-                            Reason::UnknownName,
-                            kind.unwrap_or_else(|| "exception".into()),
-                        );
+                    Some(kind) => return self.fail(class, Reason::UnknownName, kind),
+                    None => {
+                        let value = self.expr(exc)?;
+                        format!("let e = rt::call::raise(ctx, &{value});\n{cause}return Err(e);\n")
                     }
                 }
             }
@@ -1326,7 +1572,10 @@ impl<'l, 'a> Body<'l, 'a> {
         self.blocks.push(Block::Try);
         let body = lower(self);
         self.blocks.pop();
-        Ok(format!("(|| {{\n{}Ok(rt::Flow::Next)\n}})()", body?))
+        Ok(format!(
+            "rt::call::settled((|| {{\n{}Ok(rt::Flow::Next)\n}})())",
+            body?
+        ))
     }
 
     fn try_stmt(&mut self, t: &StmtTry) -> R {
@@ -1401,7 +1650,14 @@ impl<'l, 'a> Body<'l, 'a> {
         self.handling.push(error.to_owned());
         let body = self.block(&h.body);
         self.handling.pop();
-        Ok((kinds, body?))
+        let mut body = body?;
+        if let Some(name) = &h.name {
+            let value = format!("rt::Value::Error(std::rc::Rc::new({error}.clone()))");
+            body.insert_str(0, &self.store_name(name, &value));
+            // The name is gone after the clause.
+            body.push_str(&self.store_name(name, "rt::Value::Unbound"));
+        }
+        Ok((kinds, body))
     }
 
     // ── context managers ──────────────────────────────────────────────────
@@ -1576,9 +1832,6 @@ impl<'l, 'a> Body<'l, 'a> {
     /// known class derived from it. What Python itself would not have raised,
     /// `NotLoweredError` above all, is never among them.
     fn caught(&self, handler: &ExceptHandlerExceptHandler) -> R {
-        if let Some(name) = &handler.name {
-            return self.syntax(name, "except ... as");
-        }
         let classes = match handler.type_.as_deref() {
             None => return self.syntax(handler, "an except that names no class"),
             Some(Expr::Tuple(t)) => t.elts.iter().collect(),
@@ -1594,9 +1847,19 @@ impl<'l, 'a> Body<'l, 'a> {
                 }
             }
         }
+        let kinds = self.kinds(&wanted);
+        Ok(kinds
+            .iter()
+            .map(|kind| string(kind))
+            .collect::<Vec<_>>()
+            .join(" | "))
+    }
+
+    /// The classes of exceptions that are or derive from one of `wanted`.
+    fn kinds(&self, wanted: &[String]) -> Vec<String> {
         let builtin = EXCEPTIONS.iter().map(|(name, _)| *name);
         let own = self.l.config.exceptions.keys().map(String::as_str);
-        let kinds: Vec<String> = builtin
+        builtin
             .chain(own)
             .filter(|kind| {
                 // A class derives from another in at most as many steps as
@@ -1606,9 +1869,8 @@ impl<'l, 'a> Body<'l, 'a> {
                     .take(steps)
                     .any(|k| wanted.iter().any(|w| w == k))
             })
-            .map(string)
-            .collect();
-        Ok(kinds.join(" | "))
+            .map(ToOwned::to_owned)
+            .collect()
     }
 
     fn aug_assign(&mut self, target: &Expr, op: Operator, value: &Expr, stmt: &Stmt) -> R {
@@ -1629,7 +1891,9 @@ impl<'l, 'a> Body<'l, 'a> {
                 ))
             }
             Expr::Attribute(a) => {
-                let (object, new, attr) = (self.temp("o"), self.temp("v"), string(a.attr.as_str()));
+                let name = self.stored(a.attr.as_str());
+                self.reach(&a.value, &name, a.range());
+                let (object, new, attr) = (self.temp("o"), self.temp("v"), string(&name));
                 Ok(format!(
                     "{{\nlet {object} = {};\nlet {new} = rt::ops::inplace({op}, &rt::ops::attr(ctx, &{object}, {attr})?, &{})?;\nrt::ops::setattr(ctx, &{object}, {attr}, {new})?;\n}}\n",
                     self.expr(&a.value)?,
@@ -1751,8 +2015,8 @@ impl<'l, 'a> Body<'l, 'a> {
                 CmpOp::NotEq => format!("!{left}.py_eq(&{right})"),
                 CmpOp::Lt => format!("rt::ops::lt(&{left}, &{right})?"),
                 CmpOp::LtE => format!("rt::ops::le(&{left}, &{right})?"),
-                CmpOp::Gt => format!("rt::ops::lt(&{right}, &{left})?"),
-                CmpOp::GtE => format!("rt::ops::le(&{right}, &{left})?"),
+                CmpOp::Gt => format!("rt::ops::gt(&{left}, &{right})?"),
+                CmpOp::GtE => format!("rt::ops::ge(&{left}, &{right})?"),
                 CmpOp::Is => format!("rt::ops::is(&{left}, &{right})"),
                 CmpOp::IsNot => format!("!rt::ops::is(&{left}, &{right})"),
                 CmpOp::In => format!("rt::ops::contains(ctx, &{right}, &{left})?"),
@@ -1779,12 +2043,15 @@ impl<'l, 'a> Body<'l, 'a> {
                 if self.dotted(e).is_some() {
                     return self.global(e);
                 }
-                let name = a.attr.as_str();
+                let name = &*self.stored(a.attr.as_str());
                 let getter = format!("{name}{GETTER}");
                 if let Expr::Call(inner) = &*a.value
                     && matches!(&*inner.func, Expr::Name(n) if n.id.as_str() == "super")
                     && self.mode("super").is_none()
                 {
+                    if self.within.is_some() {
+                        return self.super_member(e, name, inner, None);
+                    }
                     return self.super_call(e, &getter, inner, None);
                 }
                 let value = self.expr(&a.value)?;
@@ -2029,7 +2296,7 @@ impl<'l, 'a> Body<'l, 'a> {
         let outer = self.expr(&first.iter)?;
         let scope = Scope::comprehension(elements, generators);
         let it = self.temp("it");
-        let mut code = format!("let mut {it} = rt::iter(&{outer})?; ");
+        let mut code = format!("let mut {it} = rt::builtins::iterate(ctx, &{outer})?; ");
         let mut locals = BTreeMap::new();
         for n in &scope.bound {
             let mode = declare(&mut code, n, &scope);
@@ -2061,7 +2328,11 @@ impl<'l, 'a> Body<'l, 'a> {
                 first.to_owned()
             } else {
                 let it = self.temp("it");
-                let _ = write!(code, "let mut {it} = rt::iter(&{})?; ", self.expr(&g.iter)?);
+                let _ = write!(
+                    code,
+                    "let mut {it} = rt::builtins::iterate(ctx, &{})?; ",
+                    self.expr(&g.iter)?
+                );
                 it
             };
             let item = self.temp("v");
@@ -2167,9 +2438,20 @@ impl<'l, 'a> Body<'l, 'a> {
             && n.id.as_str() == "super"
             && self.mode("super").is_none()
         {
+            if self.within.is_some() {
+                let name = self.stored(a.attr.as_str());
+                return self.super_member(&c.func, &name, inner, Some(&c.arguments));
+            }
             return self.super_call(&c.func, a.attr.as_str(), inner, Some(&c.arguments));
         }
         if let Some(qualified) = self.dotted(&c.func) {
+            // An exception that is made and not raised.
+            if self.l.parent(&qualified).is_some() {
+                let args = self.args(&c.arguments, false)?;
+                return Ok(format!(
+                    "rt::Value::Error(std::rc::Rc::new(rt::call::exception({qualified:?}, &{args})))"
+                ));
+            }
             let Some(target) = self.l.resolve(&qualified) else {
                 return self.fail(&*c.func, Reason::UnknownName, qualified);
             };
@@ -2198,7 +2480,7 @@ impl<'l, 'a> Body<'l, 'a> {
                     let args = self.args(&c.arguments, false)?;
                     Ok(format!("ctx.host.function(ctx, {name:?}, {args})?"))
                 }
-                Target::Unit(_) | Target::Constant(_) => {
+                Target::Unit(_) | Target::Constant(_) | Target::Class(_) => {
                     let f = self.expr(&c.func)?;
                     Ok(format!(
                         "rt::call::call(ctx, &{f}, {})?",
@@ -2208,7 +2490,7 @@ impl<'l, 'a> Body<'l, 'a> {
             };
         }
         if let Expr::Attribute(a) = &*c.func {
-            let name = a.attr.as_str();
+            let name = &*self.stored(a.attr.as_str());
             let receiver = self.expr(&a.value)?;
             let answers = self.l.config.boundary.answers(name);
             // A record has none of the methods that a list or a pattern has.
@@ -2347,12 +2629,27 @@ impl<'l, 'a> Body<'l, 'a> {
         for name in names {
             self.reach(object, name, call.range());
         }
+        let classes = self.l.slice.classes.values();
+        let members: BTreeSet<&String> = classes.flat_map(|class| class.members.keys()).collect();
+        for name in members {
+            if fits(name.trim_end_matches(SETTER), &parts) {
+                self.l.name(name.trim_end_matches(SETTER));
+            }
+        }
     }
 
     /// Compile what `receiver.name` may reach in the slice, up to where the
     /// boundary cuts it. `false` when the slice has nothing of the kind.
     fn reach(&mut self, receiver: &Expr, name: &str, range: TextRange) -> bool {
         let slice = self.l.slice;
+        // An object may be of any class that has it.
+        let of_class =
+            self.receiver_model(receiver).is_none() && self.l.name(name.trim_end_matches(GETTER));
+        if of_class {
+            let called = name.trim_end_matches(GETTER);
+            let any = format!("{}::any::{called}", self.l.config.namespace);
+            self.call_edge(Edge::MayDispatch, any, range);
+        }
         // The records of a model may be of one that inherits from it.
         let known = self.receiver_model(receiver).map(|model| {
             let mut models = BTreeSet::new();
@@ -2388,7 +2685,7 @@ impl<'l, 'a> Body<'l, 'a> {
             self.call_edge(Edge::Host, host, range);
         }
         if models.is_empty() {
-            return all > 0;
+            return all > 0 || of_class;
         }
         if let (Some(model), 1) = (models.first(), all) {
             if self.receiver_model(receiver).is_some() {
@@ -2404,6 +2701,44 @@ impl<'l, 'a> Body<'l, 'a> {
         }
         self.call_edge(Edge::MayDispatch, any, range);
         true
+    }
+
+    /// How an attribute that a class writes as `__name` is stored.
+    fn stored(&self, name: &str) -> String {
+        match &self.within {
+            Some(class) => mangled(class, name),
+            None => name.to_owned(),
+        }
+    }
+
+    /// `super().name`, or a call of it, in a class that is no model.
+    fn super_member(
+        &mut self,
+        at: &Expr,
+        name: &str,
+        inner: &ExprCall,
+        arguments: Option<&Arguments>,
+    ) -> R {
+        let functions = self.frames.iter().filter(|f| f.function).count();
+        let (Some(class), Some(first), 1, true) = (
+            self.within.clone(),
+            self.first.clone(),
+            functions,
+            inner.arguments.is_empty(),
+        ) else {
+            return self.fail(at, Reason::Super, format!("super().{name}"));
+        };
+        self.l.name(name);
+        let any = format!("{}::any::{name}", self.l.config.namespace);
+        self.call_edge(Edge::MayDispatch, any, at.range());
+        let first = self.load(at, &first)?;
+        Ok(match arguments {
+            Some(arguments) => {
+                let args = self.args(arguments, false)?;
+                format!("rt::class::super_call(ctx, {class:?}, &{first}, {name:?}, {args})?")
+            }
+            None => format!("rt::class::super_attr(ctx, {class:?}, &{first}, {name:?})?"),
+        })
     }
 
     /// Of `super()` and of `super(Class, object)` in a method of that class, the
@@ -2552,6 +2887,7 @@ pub(crate) fn symbol(slice: &Slice, ns: &str, unit: &Unit) -> String {
         Unit::Function { module, name } | Unit::Constant { module, name } => {
             format!("{ns}::{}::{name}", slice.modules[*module].name)
         }
+        Unit::Member { class, name } => format!("{ns}::{class}::{name}"),
     }
 }
 

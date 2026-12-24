@@ -8,7 +8,7 @@ use std::rc::Rc;
 use sha2::{Digest as _, Sha256};
 
 use crate::call::{Args, Ctx, Params, call as call_value};
-use crate::iter::{Iter, iter};
+use crate::iter::{Iter, Part, iter};
 use crate::ops::{self, Op};
 use crate::value::{Dict, Exc, R, Set, Value};
 
@@ -18,6 +18,7 @@ pub const NAMES: &[&str] = &[
     "abs",
     "all",
     "any",
+    "binascii.crc32",
     "bool",
     "calendar.isleap",
     "calendar.monthrange",
@@ -46,10 +47,13 @@ pub const NAMES: &[&str] = &[
     "frozenset",
     "getattr",
     "hasattr",
+    "hash",
     "hashlib.sha256",
     "int",
     "isinstance",
     "iter",
+    "itertools.repeat",
+    "itertools.starmap",
     "itertools.zip_longest",
     "json.dumps",
     "len",
@@ -68,6 +72,8 @@ pub const NAMES: &[&str] = &[
     "min",
     "next",
     "object",
+    "object.__new__",
+    "object.__setattr__",
     "odoo.Command.clear",
     "odoo.Command.create",
     "odoo.Command.delete",
@@ -104,6 +110,9 @@ pub const NAMES: &[&str] = &[
     "str",
     "sum",
     "tuple",
+    "type",
+    "types.MappingProxyType",
+    "warnings.warn",
     "zip",
     // Of a time of day only the names: `isinstance(_, datetime)` is answered,
     // and calling one is an error.
@@ -114,6 +123,7 @@ pub const CONSTANTS: &[&str] = &[
     "NotImplemented",
     "datetime.date.max",
     "datetime.date.min",
+    "logging.DEBUG",
     "odoo.Command.CLEAR",
     "odoo.Command.CREATE",
     "odoo.Command.DELETE",
@@ -124,6 +134,10 @@ pub const CONSTANTS: &[&str] = &[
     "odoo.Domain.FALSE",
     "odoo.Domain.NEGATIVE_OPERATORS",
     "odoo.Domain.TRUE",
+    "re.DOTALL",
+    "re.I",
+    "re.IGNORECASE",
+    "re.S",
 ];
 
 /// The value of one of [`CONSTANTS`].
@@ -144,12 +158,26 @@ pub fn constant(name: &str) -> R {
     if let Some(domain) = crate::domain::constant(name)? {
         return Ok(domain);
     }
+    match name {
+        "re.I" | "re.IGNORECASE" => return Ok(Value::Int(crate::regex::IGNORECASE)),
+        "logging.DEBUG" => return Ok(Value::Int(10)),
+        "re.S" | "re.DOTALL" => return Ok(Value::Int(crate::regex::DOTALL)),
+        _ => {}
+    }
     if name == "NotImplemented" {
         return Ok(Value::Builtin("NotImplemented"));
     }
     crate::date::constant(name)
         .map(Value::Date)
         .ok_or_else(|| Exc::not_lowered(name))
+}
+
+/// `iter(value)`, where the value may be an enumeration.
+pub fn iterate(ctx: &Ctx, value: &Value) -> R<Iter> {
+    match value {
+        Value::Class(class) => Ok(Iter::Fixed(crate::class::items(ctx, class)?.into_iter())),
+        value => iter(value),
+    }
 }
 
 fn items(value: &Value) -> R<Vec<Value>> {
@@ -354,6 +382,28 @@ fn round(value: &Value, digits: &Value) -> R {
 
 fn is_instance(value: &Value, class: &Value) -> R<bool> {
     match class {
+        Value::Class(class) => match (class.name, value) {
+            (_, Value::Instance(i)) => Ok(i.class.derives_from(class.name)),
+            // Those that Python registers there.
+            ("collections.abc.Set", value) => Ok(matches!(
+                value,
+                Value::Set(_) | Value::FrozenSet(_) | Value::View(_, Part::Keys | Part::Items)
+            )),
+            ("collections.abc.Mapping", value) => {
+                Ok(matches!(value, Value::Dict(_) | Value::FrozenDict(_)))
+            }
+            (name, _) if name.starts_with("collections.abc.") => {
+                Err(Exc::not_lowered(format!("isinstance(_, {name})")))
+            }
+            _ => Ok(false),
+        },
+        Value::ErrorClass(kinds) => {
+            Ok(matches!(value, Value::Error(e) if kinds.contains(&&*e.kind)))
+        }
+        // A member of an `IntEnum` is one.
+        Value::Builtin("int") if matches!(value, Value::Instance(i) if i.number.is_some()) => {
+            Ok(true)
+        }
         Value::Tuple(classes) => {
             for class in classes.iter() {
                 if is_instance(value, class)? {
@@ -595,6 +645,15 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             "{name}() takes no keyword arguments"
         )));
     }
+    let mut args = args;
+    if matches!(
+        name,
+        "list" | "tuple" | "set" | "frozenset" | "sorted" | "len" | "enumerate"
+    ) && let Some(first) = args.pos.first_mut()
+        && let Value::Class(class) = first
+    {
+        *first = Value::list(crate::class::items(ctx, class)?);
+    }
     let mut p = Params::new(name, args);
     let out = match name {
         "abs" => match p.required("x")? {
@@ -701,6 +760,7 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             Some(Value::Float(f)) => to_int(f.trunc())?,
             Some(Value::Str(s)) => parse_int(&s)?,
             Some(v @ (Value::Int(_) | Value::Bool(_))) => ops::binary(Op::Add, &v, &Value::Int(0))?,
+            Some(Value::Instance(i)) if let Some(n) = i.number => Value::Int(n),
             Some(v) => {
                 return Err(Exc::type_error(format!(
                     "int() argument must be a number, not '{}'",
@@ -712,7 +772,64 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let (value, class) = (p.required("obj")?, p.required("class")?);
             Value::Bool(is_instance(&value, &class)?)
         }
-        "iter" => iter(&p.required("iterable")?)?.into_value(),
+        "hash" => Value::Int(crate::value::hash_number(&p.required("obj")?)?),
+        "object.__new__" => crate::class::new(ctx, &p.required("cls")?)?,
+        "object.__setattr__" => {
+            let (of, name) = (p.required("self")?, p.required("name")?);
+            let Value::Str(name) = name else {
+                return Err(Exc::type_error("attribute name must be string"));
+            };
+            crate::class::set_plainly(ctx, &of, &name, p.required("value")?)?;
+            Value::None
+        }
+        "type" => ops::class_of(&p.required("object")?),
+        // As the dictionary is now: it does not follow a later change of it.
+        "types.MappingProxyType" => match p.required("mapping")? {
+            Value::Dict(d) => Value::FrozenDict(Rc::new(d.borrow().clone())),
+            other => {
+                return Err(Exc::not_lowered(format!(
+                    "a proxy of a {}",
+                    other.type_name()
+                )));
+            }
+        },
+        // Nobody listens.
+        "warnings.warn" => {
+            p.varargs();
+            p.kwargs()?;
+            Value::None
+        }
+        "itertools.starmap" => {
+            let f = p.required("function")?;
+            let items = iter(&p.required("iterable")?)?.into_shared();
+            let f = crate::func("starmap", move |ctx, mut args: Args| {
+                let given = args.pos.pop().unwrap_or(Value::None);
+                call_value(ctx, &f, Args::new().star(&given)?)
+            });
+            let (ctx, parts) = (ctx.clone(), vec![items]);
+            Iter::Map { ctx, f, parts }.into_value()
+        }
+        "binascii.crc32" => match p.required("data")? {
+            Value::Bytes(bytes) => Value::Int(i64::from(crc32fast::hash(&bytes))),
+            other => {
+                return Err(Exc::type_error(format!(
+                    "a bytes-like object is required, not '{}'",
+                    other.type_name()
+                )));
+            }
+        },
+        "itertools.repeat" => {
+            let object = p.required("object")?;
+            let Some(times) = p.optional("times")? else {
+                return Err(Exc::not_lowered("itertools.repeat() without an end"));
+            };
+            let Value::Int(times) = times else {
+                return Err(Exc::type_error("repeat() times must be an integer"));
+            };
+            let times = usize::try_from(times).unwrap_or(0);
+            crate::iter::generator(vec![object; times])
+        }
+        "iter" => iterate(ctx, &p.required("iterable")?)?.into_value(),
         "len" => Value::Int(len(&p.required("obj")?)?),
         "list" => Value::list(
             p.optional("iterable")?
@@ -936,6 +1053,9 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
     let find = |names: &[&'static str]| names.iter().copied().find(|n| *n == &**name);
     let method = || Err(Exc::not_lowered(format!("getattr of the method {name}")));
     match value {
+        Value::Class(_) | Value::Instance(_) => {
+            crate::class::attr(ctx, value, name)?.ok_or_else(|| ops::no_attribute(value, name))
+        }
         Value::Records(r) if ctx.host.field_type(&r.model, name).is_some() => {
             crate::recordset::field(ctx, r, name)
         }
@@ -973,6 +1093,11 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
 /// `len(value)`.
 pub fn len(value: &Value) -> R<i64> {
     let n = match value {
+        Value::Instance(_)
+            if let Some(Value::Int(n)) = crate::class::special(value, "__len__", &[])? =>
+        {
+            return Ok(n);
+        }
         Value::Bytes(b) => b.len(),
         Value::Str(s) => s.chars().count(),
         Value::Tuple(t) => t.len(),

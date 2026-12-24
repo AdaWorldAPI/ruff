@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use crate::Compiled;
 use crate::config::Config;
 use crate::lower::Unit;
-use crate::source::Definer;
+use crate::source::{Definer, SETTER};
 
 /// The generated crate root: the functions, sorted, and the method table.
 pub fn lib_rs(config: &Config, compiled: &Compiled) -> String {
@@ -69,5 +69,47 @@ pub fn lib_rs(config: &Config, compiled: &Compiled) -> String {
         }
     }
     out.push_str("];\n");
+    classes(&mut out, compiled);
     out
+}
+
+/// The classes that are no models, sorted by name.
+fn classes(out: &mut String, compiled: &Compiled) {
+    let (slice, program) = (&compiled.slice, &compiled.program);
+    out.push_str(
+        "\n/// Every class that is no model and that the program reaches, sorted by name.\npub static CLASSES: &[rt::Class] = &[\n",
+    );
+    for name in &program.classes {
+        let Some(class) = slice.classes.get(name) else {
+            continue;
+        };
+        let (mro, root) = slice.plain_lineage(name);
+        let units = program.units.iter().filter_map(|unit| match &unit.unit {
+            Unit::Member {
+                class,
+                name: member,
+            } if class == name => Some((member, &unit.ident)),
+            _ => None,
+        });
+        let units: Vec<(&String, &String)> = units.collect();
+        let compiled = |member: &String| units.iter().any(|(own, _)| *own == member);
+        let mut missing: Vec<&str> = class.open.iter().map(String::as_str).collect();
+        let others = class.members.keys().filter(|member| !compiled(member));
+        missing.extend(others.map(|member| member.trim_end_matches(SETTER)));
+        let items: Vec<&String> = class.items.iter().map(|(item, _)| item).collect();
+        let _ = writeln!(
+            out,
+            "    rt::Class {{ name: {name:?}, mro: &{mro:?}, root: rt::Root::{root:?}, missing: &{missing:?}, items: &{items:?}, members: &["
+        );
+        for (member, ident) in units {
+            let bind = class.members[member].bind;
+            let _ = writeln!(
+                out,
+                "        rt::Member {{ name: {:?}, bind: rt::Bind::{bind:?}, f: {ident} }},",
+                member.trim_end_matches(SETTER)
+            );
+        }
+        out.push_str("    ] },\n");
+    }
+    out.push_str("];\n");
 }

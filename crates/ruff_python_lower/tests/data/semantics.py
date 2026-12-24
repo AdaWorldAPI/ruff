@@ -3,15 +3,20 @@
 Every function named case_* takes nothing. `record.py` runs them on CPython and
 writes what they return, or the exception they raise.
 """
+import binascii
 import calendar
+import enum
 import hashlib
+import itertools
 import json
 import logging
 import math
 import re
+import types
 from collections import Counter, defaultdict
 from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import date, datetime, timedelta
+from functools import cached_property
 from itertools import zip_longest
 
 from dateutil.relativedelta import relativedelta
@@ -415,7 +420,7 @@ def case_not_lowered_is_a_name_bound_twice():
     return TWICE
 
 
-def case_not_lowered_is_a_raise_with_a_cause():
+def case_raise_with_a_cause():
     raise ValueError('x') from KeyError('y')
 
 
@@ -1294,3 +1299,341 @@ def case_not_lowered_is_not_replaced_by_an_exit():
             return date(2024, 1, 1) + relativedelta(hours=1)
     except ValueError:
         return 'replaced'
+
+
+class Level(enum.IntEnum):
+    LOW = 0
+    MIDDLE = enum.auto()
+    HIGH = enum.auto()
+
+    @cached_property
+    def after(self):
+        assert self is not Level.HIGH, 'the last'
+        return Level(int(self) + 1)
+
+    def shown(self):
+        return f"{self.name}={self.value}"
+
+
+class Shape:
+    KIND = 'shape'
+    KINDS = (KIND, 'other')
+    made = []
+
+    def __new__(cls, *args, strict: bool = False):
+        if args and args[0] is None:
+            return NO_SHAPE
+        self = super().__new__(cls)
+        object.__setattr__(self, '_sides', len(args))
+        return self
+
+    def __init__(self, *args, strict=False):
+        self.__secret = args
+        self.made.append(self.KIND)
+
+    def __setattr__(self, name, value):
+        if name == 'frozen':
+            raise TypeError(f"no {name}")
+        object.__setattr__(self, name, value)
+
+    @property
+    def sides(self):
+        return self._sides
+
+    @sides.setter
+    def sides(self, value):
+        self._sides = value + 0
+
+    @property
+    def secret(self):
+        return self.__secret
+
+    @classmethod
+    def of(cls, count, **more):
+        return cls(*range(count), **more)
+
+    @staticmethod
+    def names(first, *others):
+        return [first, *others]
+
+    def _describe(self):
+        return ['shape', self.sides]
+
+    def __eq__(self, other):
+        if not isinstance(other, Shape):
+            return NotImplemented
+        return self.KIND == other.KIND and self.sides == other.sides
+
+    def __hash__(self):
+        return hash(self.KIND) ^ hash(self.sides)
+
+    def __lt__(self, other):
+        return self.sides < other.sides
+
+    def __add__(self, other):
+        if isinstance(other, Shape):
+            return type(self).of(self.sides + other.sides)
+        return NotImplemented
+
+    def __radd__(self, other):
+        return ['r', other, self.sides]
+
+    def __invert__(self):
+        return -self.sides
+
+    def __bool__(self):
+        return self.sides > 0
+
+    def __len__(self):
+        return self.sides
+
+    def __iter__(self):
+        yield self.KIND
+        yield from range(self.sides)
+
+    def __contains__(self, item):
+        return item == self.sides
+
+    def __repr__(self):
+        return f"{self.__class__.__name__}({self.sides})"
+
+
+class Named:
+    KIND = 'named'
+
+    def _describe(self):
+        return ['named', *super()._describe()]
+
+    def __getattr__(self, name):
+        if name.startswith('no_'):
+            raise AttributeError(name)
+        return name.upper()
+
+
+class Square(Named, Shape):
+    KIND = Shape.KIND + ' of four'
+
+    def _describe(self):
+        return ['square', *super()._describe()]
+
+    def __radd__(self, other):
+        return 'first' if isinstance(other, Shape) else super().__radd__(other)
+
+    def __str__(self):
+        return 'square'
+
+
+NO_SHAPE = Shape()
+
+
+class Bag:
+    """No special construction."""
+    limit: int
+    size = 2
+
+    def __init__(self, items=(), level=Level.LOW, error=KeyError):
+        self._items = {item: None for item in items}
+        self.level = level
+        self._error = error
+
+    def __getitem__(self, key):
+        if key not in self._items:
+            raise self._error(key)
+        return self._items[key]
+
+    def __setitem__(self, key, value):
+        self._items[key] = value
+
+    def __delitem__(self, key):
+        del self._items[key]
+
+    def __len__(self):
+        return len(self._items)
+
+    def __call__(self, by, *, times=1):
+        self.size += by * times
+        return self.size
+
+    def __iadd__(self, other):
+        self._items[other] = 'added'
+        return self
+
+
+class Defaults:
+    __unset = object()
+    LIMIT = 3
+
+    def given(self, value=__unset, limit=LIMIT, level=Level.HIGH):
+        return [value is self.__unset, limit, level]
+
+    again = given
+
+
+class Comparable:
+    def __init__(self, value):
+        self.value = value
+
+    def __eq__(self, other):
+        if other is None:
+            raise ValueError('no comparison')
+        return self.value == other.value
+
+
+def case_class_construction():
+    a, b, c = Shape(1, 2), Shape.of(3), Square(1, 2, strict=True)
+    return [
+        a, b, c, str(c), str(a), f"{c} {c!r} {a}", '%s %r' % (c, c), Shape(None) is NO_SHAPE, a.secret, c.secret, Shape.names(1, 2), a.names(3), Square.of(1).KIND,
+        isinstance(c, Shape), isinstance(c, Named), isinstance(a, (Named, int)), type(c) is Square, type(a) == type(b), c.__class__.__name__, Shape.KINDS, Shape.made[-1], Bag().size,
+    ]
+
+
+def case_class_attributes():
+    a, bag = Shape(1, 2), Bag('ab')
+    a.sides = 5
+    a.note = 'x'
+    bag.extra = [1]
+    bag.extra += [2]
+    bag.size += 1
+    c = Square()
+    return [
+        a.sides, a.note, bag.extra, bag.size, Bag.size, bag(2), bag(1, times=3), bag.size, c.anything, hasattr(c, 'no_such'), hasattr(a, 'no_such'), getattr(a, 'no_such', 1), getattr(c, 'sides'),
+        c._describe(), a._describe(), Shape._describe(c), list(map(Shape._describe, [a])), bag.level, bag.level.name, Defaults().given(), Defaults().again(None, level=1),
+    ]
+
+
+def case_class_attribute_that_is_refused():
+    try:
+        Shape().frozen = 1
+    except TypeError as e:
+        return [str(e), repr(e), isinstance(e, TypeError), isinstance(e, (ValueError, Exception)), isinstance(e, ValueError)]
+
+
+def case_class_attribute_that_is_missing():
+    return Shape().missing
+
+
+def case_class_operators():
+    a, b, c = Shape(1), Shape(1, 2), Square(1)
+    bag = Bag('a')
+    same = bag
+    bag += 'b'
+    return [
+        a + b, a + c, c + a, 1 + a, [1] + c, ~b, a < b, b > a, a > b, sorted([b, a, Shape()]), bool(Shape()), bool(a), not a, len(b), list(b), 2 in b, 5 in b, a == Shape(7), a != b, a == 1, a != 1,
+        a == c, {a: 1, b: 2, Shape(9): 3}, a in [b, Shape(3)], [a, 1] == [Shape(4), 1], (a,) == (b,), {a, Shape(5)} == {a}, bag is same, bag['b'], len(bag), max([a, b]), [*b], hash(a) == hash(Shape(8)),
+    ]
+
+
+def case_class_operator_without_an_answer():
+    return Shape(1) + 1
+
+
+def case_class_items():
+    bag = Bag('abc')
+    bag['d'] = 4
+    del bag['a']
+    try:
+        bag['a']
+    except KeyError:
+        return [bag['b'], bag['d'], len(bag), bool(bag), bool(Bag())]
+
+
+def case_class_error_given():
+    return Bag(error=IndexError)['x']
+
+
+def case_class_comparison_that_raises():
+    try:
+        return [Comparable(1)] == [None]
+    except ValueError as e:
+        return str(e)
+
+
+def case_class_comparison_that_raises_and_is_not_caught():
+    return [Comparable(1)] == [None]
+
+
+def case_class_that_cannot_be_hashed():
+    return {Comparable(1)}
+
+
+def case_class_without_arguments():
+    return Named(1)
+
+
+def case_enumeration():
+    low, high = Level.LOW, Level.HIGH
+    return [
+        low, str(high), f"{high}", low < high, high > 1, high == 2, high + 1, Level(1), Level(1) is Level.MIDDLE, low.after, low.after.after is high, high.shown(), Level.MIDDLE.value, bool(low), bool(high),
+        [level.name for level in Level], list(Level), {level: level.value for level in Level if level != Level.LOW}, {2: 'x'}[high], isinstance(high, int), isinstance(high, Level), int(high), json.dumps([high]),
+        max(low, high), sorted([high, low]), [10, 20, 30].index(20) == Level.MIDDLE, high is Level.HIGH, (Level.LOW, 0, 0) == (0, 0, 0),
+    ]
+
+
+def case_enumeration_without_the_value():
+    return Level(7)
+
+
+def case_enumeration_after_the_last():
+    return Level.HIGH.after
+
+
+def case_errors_as_values():
+    def attempt(error):
+        try:
+            raise error
+        except (KeyError, ValueError) as e:
+            found = e
+        except ZeroDivisionError as e:
+            try:
+                raise ValueError('other') from e
+            except ValueError as e:
+                found = e
+        return found
+
+    kept = attempt(ValueError('one'))
+    return [str(kept), kept == kept, kept == ValueError('one'), str(attempt(ZeroDivisionError)), repr(attempt(KeyError)), isinstance(kept, ValueError), str(attempt(ValueError))]
+
+
+def case_error_name_is_gone():
+    try:
+        raise ValueError
+    except ValueError as e:
+        pass
+    return e
+
+
+def case_imports_of_its_own():
+    from datetime import date as day, timedelta
+    def inner():
+        return day(2024, 1, 1) + timedelta(days=1)
+    return [inner(), day.max]
+
+
+def case_type_of_values():
+    d = {1: 2}
+    return [
+        type([]) is type([1]), type(1) is int, type(d.keys()) is type(d.items()), [].__class__ is list, type('').__name__, d.keys().__class__.__name__, types.MappingProxyType(d)[1],
+        list(itertools.repeat('a', 3)), hash(1) == hash(1.0), hash('a') == hash('a'), hash((1, 'a')) == hash((1, 'a')),
+    ]
+
+
+class Positions:
+    def __init__(self, mapping):
+        self.mapping, self.values = mapping, []
+
+    def __getitem__(self, key):
+        self.values.append(self.mapping[key])
+        return '%s'
+
+
+def case_formats_an_object_with_items():
+    given = Positions({'a': 1, 'b': 2})
+    return ['x %(b)s y %(a)s %(b)s' % given, given.values]
+
+
+def case_identifiers():
+    ident = re.compile(r'^[a-z0-9_][a-z0-9_$\-]*$', re.I)
+    return [
+        [bool(ident.match(s)) for s in ('a-B', '-a', 'A$', 'a b', '9')], [s.isidentifier() for s in ('a', '_1', '1a', '', 'é', 'a-b', 'ª')], bool(re.compile('a.b', re.S | re.I).match('A\nb')), bool(re.compile('a.b').match('a\nb')),
+        f"{binascii.crc32('account_move__line_ids'.encode()):08x}", f"{255:x} {-255:06x} {10:4x}|", list(itertools.starmap(max, [(1, 2), (4, 3)])),
+    ]

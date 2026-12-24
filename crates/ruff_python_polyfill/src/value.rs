@@ -6,6 +6,7 @@ use std::rc::Rc;
 use indexmap::IndexMap;
 
 use crate::call::Func;
+use crate::class::{self, Class, Instance};
 use crate::context::{Manager, Stack};
 use crate::date::{Date, DateTime, RelativeDelta};
 use crate::domain::Domain;
@@ -119,6 +120,15 @@ pub enum Value {
     /// Odoo's `StackMap`: dictionaries of which the last one that has a key
     /// answers.
     StackMap(Rc<RefCell<Vec<Value>>>),
+    /// A class of the program that is no model.
+    Class(&'static Class),
+    /// An object of one.
+    Instance(Rc<Instance>),
+    /// An exception as a value.
+    Error(Rc<Exc>),
+    /// A class of exceptions: its name, and those of the classes that derive
+    /// from it.
+    ErrorClass(&'static [&'static str]),
 }
 
 /// An Odoo environment.
@@ -198,6 +208,7 @@ fn check_hashable(value: &Value) -> R<()> {
         )),
         Value::Tuple(items) => items.iter().try_for_each(check_hashable),
         Value::Sql(sql) => sql.params.iter().try_for_each(check_hashable),
+        Value::Instance(_) => class::check_hashable(value),
         Value::Domain(domain) => match &**domain {
             Domain::Bool(_) => Ok(()),
             Domain::Leaf(_, _, value) => check_hashable(value),
@@ -262,8 +273,23 @@ fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
         Value::Builtin(n) => n.hash(state),
         Value::Field(f) => f.hash(state),
         Value::Object(o) => Rc::as_ptr(o).hash(state),
+        Value::Class(c) => c.name.hash(state),
+        // One that equals a number hashes as that.
+        Value::Instance(i) => match i.number.or_else(|| class::hash(value)) {
+            Some(n) => n.hash(state),
+            None => Rc::as_ptr(i).hash(state),
+        },
         _ => 0u8.hash(state),
     }
+}
+
+/// `hash(value)`: equal for equal values, and otherwise nothing that a program
+/// may rely on, as Python's is not.
+pub(crate) fn hash_number(value: &Value) -> R<i64> {
+    let key = Key::new(value.clone())?;
+    let mut state = std::hash::DefaultHasher::new();
+    key.hash(&mut state);
+    Ok(i64::from_ne_bytes(state.finish().to_ne_bytes()))
 }
 
 impl Value {
@@ -341,6 +367,9 @@ impl Value {
             Self::Match(_) => "re.Match",
             Self::StackMap(_) => "StackMap",
             Self::Logger => "Logger",
+            Self::Class(_) | Self::ErrorClass(_) => "type",
+            Self::Instance(i) => i.class.short(),
+            Self::Error(_) => "Exception",
         }
     }
 
@@ -377,7 +406,11 @@ impl Value {
             | Self::ExitStack(_)
             | Self::Pattern(_)
             | Self::Match(_)
+            | Self::Class(_)
+            | Self::Error(_)
+            | Self::ErrorClass(_)
             | Self::Logger => true,
+            Self::Instance(_) => class::truthy(self),
             Self::StackMap(maps) => maps.borrow().iter().any(Self::truthy),
         }
     }
@@ -390,6 +423,10 @@ impl Value {
     )]
     pub fn py_eq(&self, other: &Self) -> bool {
         match (self, other) {
+            (Self::Instance(_), _) | (_, Self::Instance(_)) => class::equal(self, other),
+            (Self::Class(a), Self::Class(b)) => a.name == b.name,
+            (Self::Error(a), Self::Error(b)) => Rc::ptr_eq(a, b),
+            (Self::ErrorClass(a), Self::ErrorClass(b)) => a.first() == b.first(),
             (Self::None, Self::None) => true,
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::Int(a), Self::Int(b)) => a == b,

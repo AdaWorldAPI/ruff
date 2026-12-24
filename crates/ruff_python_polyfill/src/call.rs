@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use crate::class::{self, Class};
 use crate::host::Host;
 use crate::value::{Dict, Exc, R, Value};
 
@@ -40,8 +41,10 @@ pub struct Ctx {
     /// The minor version of the Python 3 whose results are wanted. `sum` over
     /// floats is compensated from 3.12 on.
     pub python_minor: u8,
+    /// The classes of the program that are no models, sorted by name.
+    pub classes: &'static [Class],
     /// Module-level values, made once and then shared, as a module's are.
-    globals: Rc<RefCell<BTreeMap<&'static str, Value>>>,
+    pub(crate) globals: Rc<RefCell<BTreeMap<&'static str, Value>>>,
 }
 
 impl Ctx {
@@ -50,8 +53,15 @@ impl Ctx {
             host,
             methods,
             python_minor,
+            classes: &[],
             globals: Rc::default(),
         }
+    }
+
+    #[must_use]
+    pub fn with_classes(mut self, classes: &'static [Class]) -> Self {
+        self.classes = classes;
+        self
     }
 
     /// The module-level value `name`: `make` runs the first time it is read.
@@ -310,11 +320,48 @@ pub fn call(ctx: &Ctx, f: &Value, args: Args) -> R {
     match f {
         Value::Func(f) => (f.f)(ctx, args),
         Value::Builtin(name) => crate::builtins::call(ctx, name, args),
-        other => Err(Exc::type_error(format!(
-            "'{}' object is not callable",
-            other.type_name()
-        ))),
+        Value::Class(class) => class::construct(ctx, class, args),
+        Value::Instance(_) => match class::attr(ctx, f, "__call__")? {
+            Some(f) => call(ctx, &f, args),
+            None => Err(not_callable(f)),
+        },
+        Value::ErrorClass(kinds) => {
+            let kind = kinds.first().copied().unwrap_or_default();
+            Ok(Value::Error(Rc::new(exception(kind, &args))))
+        }
+        other => Err(not_callable(other)),
     }
+}
+
+fn not_callable(value: &Value) -> Exc {
+    Exc::type_error(format!("'{}' object is not callable", value.type_name()))
+}
+
+/// `raise value`.
+pub fn raise(ctx: &Ctx, value: &Value) -> Exc {
+    match value {
+        Value::Error(e) => (**e).clone(),
+        Value::ErrorClass(_) => match call(ctx, value, Args::new()) {
+            Ok(Value::Error(e)) => (*e).clone(),
+            Ok(_) => Exc::type_error("exceptions must derive from BaseException"),
+            Err(e) => e,
+        },
+        _ => Exc::type_error("exceptions must derive from BaseException"),
+    }
+}
+
+/// How something ended, unless a special method raised before that where
+/// nothing could say so.
+pub fn settled<T>(result: R<T>) -> R<T> {
+    match class::raised() {
+        Some(e) => Err(e),
+        None => result,
+    }
+}
+
+/// The end of the function `frame`.
+pub fn left(result: R, frame: &'static str) -> R {
+    settled(result).map_err(|e| e.at(frame))
 }
 
 /// How the statements of a `try` were left.

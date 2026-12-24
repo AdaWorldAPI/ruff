@@ -37,12 +37,14 @@ pub const NAMES: &[&str] = &[
     "info",
     "insert",
     "intersection",
+    "isEnabledFor",
     "is_integer",
     "isalnum",
     "isalpha",
     "isascii",
     "isdecimal",
     "isdigit",
+    "isidentifier",
     "isnumeric",
     "isoformat",
     "isoweekday",
@@ -374,6 +376,13 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 Value::Bool(!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
             }
             "isascii" => Value::Bool(s.is_ascii()),
+            "isidentifier" => {
+                let mut chars = s.chars();
+                let start = |c| c == '_' || unicode_ident::is_xid_start(c);
+                Value::Bool(
+                    chars.next().is_some_and(start) && chars.all(unicode_ident::is_xid_continue),
+                )
+            }
             "isalnum" | "isalpha" | "isdecimal" | "isnumeric" => {
                 if !s.is_ascii() {
                     return Err(Exc::not_lowered(format!("{name}() beyond ASCII")));
@@ -473,6 +482,10 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             }
         }
         // What a program logs is no part of its result.
+        Value::Logger if name == "isEnabledFor" => {
+            p.required("level")?;
+            Value::Bool(false)
+        }
         Value::Logger if matches!(name, "debug" | "info" | "warning") => {
             p.varargs();
             p.kwargs()?;

@@ -2,8 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use ruff_python_ast::visitor::{Visitor, walk_expr, walk_pattern, walk_stmt};
-use ruff_python_ast::{Comprehension, Expr, ExprContext, Parameters, Pattern, Stmt};
+use ruff_python_ast::visitor::{Visitor, walk_except_handler, walk_expr, walk_pattern, walk_stmt};
+use ruff_python_ast::{Comprehension, ExceptHandler, Expr, ExprContext, Parameters, Pattern, Stmt};
 
 type Names = BTreeSet<String>;
 
@@ -18,6 +18,9 @@ pub(crate) struct Scope {
     /// of the function around it.
     named: Names,
     pub yields: bool,
+    /// What only the imports of a function bind, by qualified base and name:
+    /// the level, the module and the name there.
+    pub imports: std::collections::BTreeMap<String, (u32, Option<String>, String)>,
 }
 
 impl Scope {
@@ -28,6 +31,11 @@ impl Scope {
             scope.visit_stmt(stmt);
         }
         scope.settle();
+        let bound = std::mem::take(&mut scope.imports);
+        scope.imports = bound
+            .into_iter()
+            .filter(|(name, _)| !scope.bound.contains(name))
+            .collect();
         scope
     }
 
@@ -117,11 +125,32 @@ impl<'a> Visitor<'a> for Scope {
                 }
                 self.nested(&Self::function(&f.parameters, &f.body));
             }
+            Stmt::ImportFrom(from) => {
+                for alias in &from.names {
+                    let local = alias.asname.as_ref().unwrap_or(&alias.name).to_string();
+                    let module = from.module.as_ref().map(ToString::to_string);
+                    let own = (from.level, module, alias.name.to_string());
+                    // Two imports of one name leave it to the run.
+                    if self
+                        .imports
+                        .insert(local.clone(), own.clone())
+                        .is_some_and(|o| o != own)
+                    {
+                        self.bound.insert(local);
+                    }
+                }
+            }
             Stmt::Nonlocal(n) => self
                 .nonlocal
                 .extend(n.names.iter().map(ToString::to_string)),
             stmt => walk_stmt(self, stmt),
         }
+    }
+
+    fn visit_except_handler(&mut self, handler: &'a ExceptHandler) {
+        let ExceptHandler::ExceptHandler(h) = handler;
+        self.bound.extend(h.name.iter().map(ToString::to_string));
+        walk_except_handler(self, handler);
     }
 
     fn visit_pattern(&mut self, pattern: &'a Pattern) {

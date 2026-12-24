@@ -41,6 +41,8 @@ pub fn str(value: &Value) -> String {
         Value::Date(d) => d.to_string(),
         Value::DateTime(d) => d.to_string(),
         Value::Days(n) => crate::date::span_str(*n),
+        Value::Instance(_) => crate::class::text(value, "__str__"),
+        Value::Error(e) => e.message.clone(),
         value => repr(value),
     }
 }
@@ -157,6 +159,19 @@ pub fn repr(value: &Value) -> String {
         },
         Value::Func(f) => format!("<function {}>", f.name),
         Value::Builtin("NotImplemented") => "NotImplemented".into(),
+        Value::Class(c) => format!("<class '{}'>", c.name),
+        Value::Instance(_) => crate::class::text(value, "__repr__"),
+        Value::ErrorClass(kinds) => {
+            format!("<class '{}'>", kinds.first().copied().unwrap_or_default())
+        }
+        Value::Error(e) => {
+            let kind = e.kind.rsplit('.').next().unwrap_or_default();
+            let shown = match &*e.message {
+                "" => String::new(),
+                message => repr(&Value::str(message)),
+            };
+            format!("{kind}({shown})")
+        }
         Value::Builtin(n) => format!("<built-in {n}>"),
         other => format!("<{}>", other.type_name()),
     }
@@ -228,6 +243,7 @@ fn json_text(value: &Value, outer: &mut Vec<usize>, how: &Json) -> R<String> {
         Value::None => "null".into(),
         Value::Bool(b) => b.to_string(),
         Value::Int(i) => i.to_string(),
+        Value::Instance(i) if let Some(n) = i.number => n.to_string(),
         Value::Float(f) => number(*f),
         Value::Str(s) => json_quoted(s, how.ascii),
         Value::Tuple(t) => list(t)?,
@@ -370,6 +386,10 @@ pub fn format(value: &Value, spec: &str) -> R<String> {
             true,
         ),
         ("d" | "", Value::Int(i)) if precision.is_none() => (i.to_string(), true),
+        ("x", Value::Int(i)) if precision.is_none() => {
+            let sign = if *i < 0 { "-" } else { "" };
+            (format!("{sign}{:x}", i.unsigned_abs()), true)
+        }
         ("s" | "", Value::Str(s)) => (
             s.chars().take(precision.unwrap_or(usize::MAX)).collect(),
             false,
@@ -534,9 +554,12 @@ pub fn percent(template: &str, args: &Value) -> R {
             continue;
         }
         let value = match named {
-            Some(name) => args
-                .with_dict(|d| d.get(&Value::str(name)).cloned())
-                .ok_or_else(|| Exc::new("KeyError", quoted(name)))?,
+            Some(name) => match crate::class::special(args, "__getitem__", &[&Value::str(name)])? {
+                Some(value) => value,
+                None => args
+                    .with_dict(|d| d.get(&Value::str(name)).cloned())
+                    .ok_or_else(|| Exc::new("KeyError", quoted(name)))?,
+            },
             None => next(&mut positional)?,
         };
         let body = match kind {
@@ -582,7 +605,9 @@ pub fn percent(template: &str, args: &Value) -> R {
         }
     }
     out.push_str(rest);
-    if !matches!(args, Value::Dict(_) | Value::FrozenDict(_)) && positional.next().is_some() {
+    let has_items = matches!(args, Value::Dict(_) | Value::FrozenDict(_))
+        || crate::class::has(args, "__getitem__")?;
+    if !has_items && positional.next().is_some() {
         return Err(Exc::type_error(
             "not all arguments converted during string formatting",
         ));
