@@ -501,7 +501,18 @@ def case_contains_is_a_function():
     return [
         list(filter(has, [0, 1, 3, 4])), [1, 2].__contains__(2), (1,).__contains__(2), {'a': 1}.__contains__('a'),
         'abc'.__contains__('bc'), frozenset([1]).__contains__(0),
+        {'a': 1}.keys().__contains__('a'), {'a': 1}.items().__contains__(('a', 2)),
     ]
+
+
+def case_contains_of_a_number():
+    one = 1
+    return [one.__contains__]
+
+
+def case_contains_of_the_values_of_a_dict():
+    values = {'a': 1}.values()
+    return [values.__contains__]
 
 
 def case_contains_takes_one_argument():

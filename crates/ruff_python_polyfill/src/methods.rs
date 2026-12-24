@@ -60,8 +60,9 @@ fn text(value: &Value) -> R<Rc<str>> {
     }
 }
 
-/// Whether a value is a container.
-fn holds(value: &Value) -> bool {
+/// Whether a value has `__contains__`. `d.values()` has none, though `in` looks
+/// through it.
+pub(crate) fn holds(value: &Value) -> bool {
     matches!(
         value,
         Value::Str(_)
@@ -71,6 +72,8 @@ fn holds(value: &Value) -> bool {
             | Value::FrozenDict(_)
             | Value::Set(_)
             | Value::FrozenSet(_)
+            | Value::View(_, Part::Keys | Part::Items)
+            | Value::Fields(_)
     )
 }
 

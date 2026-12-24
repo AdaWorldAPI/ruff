@@ -722,7 +722,10 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
             Ok(part)
         }
         Value::Sql(sql) if name != "join" => sql.attr(name),
-        other if crate::methods::NAMES.contains(&name) => {
+        other
+            if crate::methods::NAMES.contains(&name)
+                && (name != "__contains__" || crate::methods::holds(other)) =>
+        {
             let bound = other.clone();
             Ok(crate::call::func(name, move |ctx, args| {
                 crate::methods::call(ctx, &bound, name, args)
