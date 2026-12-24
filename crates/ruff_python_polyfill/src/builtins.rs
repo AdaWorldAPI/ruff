@@ -1108,6 +1108,8 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
         Value::Class(_) | Value::Instance(_) => {
             crate::class::attr(ctx, value, name)?.ok_or_else(|| ops::no_attribute(value, name))
         }
+        // In the order of `recordset::attr`.
+        Value::Records(r) if let Some(value) = ctx.host.model_attr(&r.model, name) => Ok(value),
         Value::Records(r) if ctx.host.field_type(&r.model, name).is_some() => {
             crate::recordset::field(ctx, r, name)
         }
@@ -1117,7 +1119,6 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
                 ops::call_method(ctx, &of, name, args)
             }))
         }
-        Value::Records(r) if let Some(value) = ctx.host.model_attr(&r.model, name) => Ok(value),
         Value::Records(r) if let Some(getter) = ctx.getter(&r.model, name) => {
             (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))))
         }
