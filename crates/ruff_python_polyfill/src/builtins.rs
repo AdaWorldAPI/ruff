@@ -152,6 +152,9 @@ pub(crate) fn sort(ctx: &Ctx, items: Vec<Value>, key: &Value, reverse: bool) -> 
         };
         keyed.push((k, item));
     }
+    if keyed.len() < 64 && ctx.python_minor <= 12 {
+        return short_sort(keyed, reverse);
+    }
     // Equal keys keep their order, also in reverse.
     let before = |a: &Value, b: &Value| -> R<bool> {
         let (a, b) = if reverse { (b, a) } else { (a, b) };
@@ -165,6 +168,42 @@ pub(crate) fn sort(ctx: &Ctx, items: Vec<Value>, key: &Value, reverse: bool) -> 
         .into_iter()
         .map(|(_, item)| item)
         .collect())
+}
+
+/// `CPython`'s sort of fewer than 64 items, up to 3.12, comparison by comparison:
+/// the run at the start, then a binary insertion of each item after it. Where
+/// some keys have no order, such as sets or NaN, that decides the result.
+fn short_sort(mut items: Vec<(Value, Value)>, reverse: bool) -> R<Vec<Value>> {
+    let less = |a: &(Value, Value), b: &(Value, Value)| ops::lt(&a.0, &b.0);
+    if reverse {
+        items.reverse();
+    }
+    if items.len() > 1 {
+        let descending = less(&items[1], &items[0])?;
+        let mut run = 2;
+        while run < items.len() && less(&items[run], &items[run - 1])? == descending {
+            run += 1;
+        }
+        if descending {
+            items[..run].reverse();
+        }
+        for at in run..items.len() {
+            let (mut low, mut high) = (0, at);
+            while low < high {
+                let middle = low.midpoint(high);
+                if less(&items[at], &items[middle])? {
+                    high = middle;
+                } else {
+                    low = middle + 1;
+                }
+            }
+            items[low..=at].rotate_right(1);
+        }
+    }
+    if reverse {
+        items.reverse();
+    }
+    Ok(items.into_iter().map(|(_, item)| item).collect())
 }
 
 /// A stable sort whose comparison may fail, which ends it.

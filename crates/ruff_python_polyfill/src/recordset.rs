@@ -311,6 +311,9 @@ pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -
                 Value::None => {
                     return Err(Exc::not_lowered("sorted() by the model's _order"));
                 }
+                Value::Str(name) if &*name == "id" => {
+                    func("sorted key", |ctx, args| ops::attr(ctx, &args.pos[0], "id"))
+                }
                 Value::Str(name) if ctx.host.field_type(&r.model, &name).is_some() => {
                     func("sorted key", move |ctx, args| {
                         ops::getitem(ctx, &args.pos[0], &Value::Str(Rc::clone(&name)))

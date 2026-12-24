@@ -411,8 +411,13 @@ def case_not_lowered_is_a_raise_with_a_cause():
     raise ValueError('x') from KeyError('y')
 
 
-def case_not_lowered_is_sorting_nan():
-    return sorted([1.0, float('nan'), 0.5])
+def case_not_lowered_is_a_nan_in_a_sequence():
+    nan = float('nan')
+    return sorted([1, 0], key=lambda at: (nan, at))
+
+
+def case_not_lowered_is_sorting_many_nan():
+    return sorted([1.0, float('nan'), 0.5] * 22)
 
 
 def is_unset(value):
@@ -473,6 +478,20 @@ def case_iter_of_an_iterator_is_the_iterator():
 
 def case_filter_takes_no_names():
     return filter(function=None, iterable=[0, 1])
+
+
+def case_sorting_without_an_order():
+    found = [sorted([1.0, float('nan'), 0.5])]
+    for size in (2, 3, 5, 8, 13, 21, 40, 63):
+        sets = [{at * (n + 2) % 5 for n in range(1 + at * 7 % 4)} for at in range(size)]
+        found.append([sum(a < b for b in sets) for a in sets])
+        keys = [(at % 4, value, at % 5) for at, value in enumerate(sets)]
+        for reverse in (False, True):
+            order = sorted(range(size), key=lambda at: sets[at], reverse=reverse)
+            found.append(order)
+            found.append(sorted(range(size), key=lambda at: keys[at], reverse=reverse))
+            found.append(sorted([at * 7 % 10 for at in range(size)], reverse=reverse))
+    return found
 
 
 def case_truth():
