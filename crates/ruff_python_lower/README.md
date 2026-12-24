@@ -21,9 +21,14 @@ One TOML file, and nothing else, names the application:
   `classes` are the classes that are no models, by qualified name or by module.
   A module with `beside = true` is read next to the config file, as one of
   Python's own library.
+- `[slice.base]`: the `class` that every model derives from, by qualified name,
+  and the `model` that stands for it. Its methods are compiled for every model of
+  the slice, and for the others in `METHODS` under the name `""`, except for those
+  that the boundary answers or that records have from the runtime. Its class
+  attributes are only those of models whose own class is in the slice.
 - `[decorators]`: which of Python's own decorators one of the application works
   as in a class: `property`, `cached_property`, `class_property` or
-  `transparent`.
+  `transparent`. A method of a model may have one that is `transparent`.
 - `[aliases]`: what a name that leaves the slice means, as a primitive of
   `ruff_python_polyfill` or as the slice module that defines it.
 - `[boundary]`: `calls` are the methods the host answers, also where the slice
@@ -62,7 +67,8 @@ The checkout must be at `source_revision`.
   intake that defines it, which says what shape the answer must have, or
   `NOT_FOUND`, which says that the intake must grow. `BY_HAND` is what the
   source defines and an alias gives to the runtime, which has a copy written by
-  hand: that is left to melt too.
+  hand, and what `[slice.base]` defines and records have from there: that is left
+  to melt too.
 - `<ns>.boundary.spo.ndjson`: the same as facts of `ruff_spo_triplet`, for the
   graph that holds the harvest: `crosses_to` for each function that asks, and
   `answered_by` for the layer that answers.
@@ -86,7 +92,8 @@ source order before one of its constants is read.
 ## Inheritance
 
 A model has the methods of the models it inherits from, and `super()` goes to
-the next definition, in Python's method resolution order. Where that order is
+the next definition, in Python's method resolution order, also of another method
+than the one it is in. Where that order is
 not in the source, or where the next one differs between the models that share a
 method, `super()` is refused. A model outside the slice that is inherited too is
 the host's: it is asked last, so what such a model does before a mixin of the

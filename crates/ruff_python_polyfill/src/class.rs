@@ -493,6 +493,19 @@ pub(crate) fn has(value: &Value, name: &str) -> R<bool> {
     }
 }
 
+/// Whether it does so for an abstract class that asks for it, which `name = None`
+/// takes back.
+pub(crate) fn offers(value: &Value, name: &str) -> R<bool> {
+    let Value::Instance(i) = value else {
+        return Ok(false);
+    };
+    let ctx = i.ctx()?;
+    Ok(match find(&ctx, i.class, name, None, false)? {
+        Some(m) if m.bind == Bind::Value => !matches!((m.f)(&ctx, Args::new())?, Value::None),
+        found => found.is_some(),
+    })
+}
+
 /// As [`special`], with `NotImplemented` as no answer.
 fn answer(value: &Value, name: &str, other: &Value) -> R<Option<Value>> {
     let given = special(value, name, &[other])?;

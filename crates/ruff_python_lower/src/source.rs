@@ -13,11 +13,11 @@ use ruff_python_ast::{
 };
 use ruff_python_parser::parse_module;
 use ruff_python_polyfill::call::GETTER;
-use ruff_python_polyfill::{Bind, Root};
+use ruff_python_polyfill::{Bind, Root, recordset};
 use ruff_source_file::LineIndex;
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
-use crate::config::{Boundary, Config, Decorator as DecoratorKind, is_method};
+use crate::config::{Base, Boundary, Config, Decorator as DecoratorKind, is_method};
 use crate::names::Scope;
 
 pub struct Module {
@@ -166,7 +166,8 @@ impl Module {
         out
     }
 
-    /// `fields.Something`, by whatever name the module has it.
+    /// `fields.Something`, by whatever name the module has it, or something of a
+    /// part of that, as `fields_textual`.
     fn is_field(&self, func: &Expr) -> bool {
         let mut names = Vec::new();
         let mut at = func;
@@ -179,7 +180,8 @@ impl Module {
         let qualified = self.imports.get(local).map_or(local, String::as_str);
         names.extend(qualified.rsplit('.'));
         let is_class = names[0].starts_with(char::is_uppercase);
-        is_class && names.get(1) == Some(&"fields")
+        let fields = |module: &&str| *module == "fields" || module.starts_with("fields_");
+        is_class && names.get(1).is_some_and(fields)
     }
 
     /// The qualified name that a dotted expression spells at module level.
@@ -510,7 +512,7 @@ impl<'a> Visitor<'a> for Bindings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MethodId {
     pub module: usize,
-    class: usize,
+    pub class: usize,
     stmt: usize,
 }
 
@@ -527,6 +529,13 @@ pub struct Slice {
     pub parents: BTreeMap<String, Vec<Option<String>>>,
     /// The classes that are no models, by qualified name.
     pub classes: BTreeMap<String, Plain>,
+    /// The model that every other has below what it names.
+    pub base: Option<String>,
+    /// The models that a class of the slice makes, and not only extends.
+    made: BTreeSet<String>,
+    /// What the class of that defines and records have from the runtime: the
+    /// name and `path:line`.
+    pub by_runtime: Vec<(String, String)>,
     /// Files that are only searched, with the layer each belongs to.
     intake: Vec<(String, Module)>,
 }
@@ -834,8 +843,12 @@ impl Slice {
             methods: BTreeMap::new(),
             parents: BTreeMap::new(),
             classes: BTreeMap::new(),
+            base: config.slice.base.as_ref().map(|base| base.model.clone()),
+            made: BTreeSet::new(),
+            by_runtime: Vec::new(),
             intake: Vec::new(),
         };
+        let mut base = config.slice.base.as_ref();
         for (layer, paths) in &config.boundary.intake {
             for path in paths {
                 let module = Module::new(path, path, read(path)?)?;
@@ -852,12 +865,21 @@ impl Slice {
                 let Stmt::ClassDef(class) = stmt else {
                     continue;
                 };
+                if let Some(of) =
+                    base.take_if(|base| base.class == format!("{}.{}", spec.name, class.name))
+                {
+                    slice.load_base(config, of, &module, (at, c), class);
+                    continue;
+                }
                 // `_name` names a model; `_inherit` alone extends one in place.
                 let Some(model) = class_string(&class.body, "_name")
                     .or_else(|| class_string(&class.body, "_inherit"))
                 else {
                     continue;
                 };
+                if !inherited(&class.body).contains(&Some(model.clone())) {
+                    slice.made.insert(model.clone());
+                }
                 let known = slice.parents.entry(model.clone()).or_default();
                 for (at, other) in inherited(&class.body).into_iter().enumerate() {
                     // What is named before the model itself would come between
@@ -892,8 +914,63 @@ impl Slice {
             }
             slice.modules.push(module);
         }
+        if let Some(base) = base {
+            bail!("no module has the class {} of [slice.base]", base.class);
+        }
         slice.load_classes(config)?;
         Ok(slice)
+    }
+
+    /// The methods of the class that every model derives from, without those
+    /// that a record has from the boundary or from the runtime.
+    fn load_base(
+        &mut self,
+        config: &Config,
+        base: &Base,
+        module: &Module,
+        (at, c): (usize, usize),
+        class: &StmtClassDef,
+    ) {
+        self.parents.entry(base.model.clone()).or_default();
+        self.made.insert(base.model.clone());
+        // What a class made from this one has another value of, as the module's
+        // own for stored and for abstract models, is not known of any model.
+        let others = module.ast.body.iter().filter_map(|stmt| match stmt {
+            Stmt::ClassDef(other) if other.name != class.name => Some(&other.body),
+            _ => None,
+        });
+        let others: BTreeSet<&str> = others
+            .flatten()
+            .filter_map(|stmt| Some(assigned(stmt)?.0))
+            .collect();
+        for (s, stmt) in class.body.iter().enumerate() {
+            let own = match (stmt, assigned(stmt)) {
+                (Stmt::FunctionDef(f), _) => f.name.as_str(),
+                (_, Some((own, _))) if !others.contains(own) => own,
+                _ => continue,
+            };
+            let special = own.starts_with("__") && own.ends_with("__");
+            if special || recordset::NAMES.contains(&own) || recordset::ATTRIBUTES.contains(&own) {
+                let name = format!("{}.{own}", base.class);
+                // Its overloads come before it.
+                self.by_runtime.retain(|(known, _)| *known != name);
+                self.by_runtime.push((name, module.loc(stmt)));
+                continue;
+            }
+            // What the host has below the slice. What `calls` cuts off stays, for
+            // the reason that it needs.
+            if config.boundary.base.iter().any(|name| name == own) {
+                continue;
+            }
+            if let Some(name) = defined(module, stmt) {
+                let id = MethodId {
+                    module: at,
+                    class: c,
+                    stmt: s,
+                };
+                self.methods.insert((base.model.clone(), name), vec![id]);
+            }
+        }
     }
 
     pub fn def(&self, id: MethodId) -> Option<&StmtFunctionDef> {
@@ -987,10 +1064,16 @@ impl Slice {
         if below.iter().any(|m| m == model) {
             return None;
         }
-        let parents: Vec<String> = match self.parents.get(model) {
+        let mut parents: Vec<String> = match self.parents.get(model) {
             Some(parents) => parents.iter().cloned().collect::<Option<_>>()?,
             None => Vec::new(),
         };
+        if let Some(base) = &self.base
+            && base != model
+            && !parents.contains(base)
+        {
+            parents.push(base.clone());
+        }
         below.push(model.to_owned());
         let mut lines: Vec<Vec<String>> = parents
             .iter()
@@ -1039,6 +1122,18 @@ impl Slice {
             })
         };
         place(&other) > place(name)
+    }
+
+    /// Whether the class attribute `name` of the base says nothing of a model: its
+    /// own class, which may have another value, is not in the slice.
+    pub fn is_guess(&self, heir: &str, model: &str, name: &str) -> bool {
+        self.base.as_deref() == Some(model)
+            && !self.made.contains(heir)
+            && self
+                .methods
+                .get(&(model.to_owned(), name.to_owned()))
+                .and_then(|defs| self.def(*defs.last()?))
+                .is_none()
     }
 
     /// The models of the slice that are `model` or inherit from it. One that

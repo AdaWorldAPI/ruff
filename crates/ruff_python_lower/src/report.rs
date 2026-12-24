@@ -228,16 +228,19 @@ fn boundary(config: &Config, compiled: &Compiled, callers: &Crossings<'_>) -> St
 fn by_hand<'a>(
     config: &'a Config,
     compiled: &'a Compiled,
-) -> impl Iterator<Item = (&'a String, &'a String, Vec<String>)> {
+) -> impl Iterator<Item = (&'a String, &'a str, Vec<String>)> {
     let used = &compiled.program.primitives;
-    config.aliases.iter().filter_map(move |(name, primitive)| {
+    let of_records = compiled.slice.by_runtime.iter();
+    let of_records = of_records.map(|(name, place)| (name, "records", vec![place.clone()]));
+    let aliased = config.aliases.iter().filter_map(move |(name, primitive)| {
         let within = |used: &String| {
             let rest = used.strip_prefix(primitive.as_str());
             rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
         };
         let places = compiled.slice.defined(name.rsplit('.').next()?);
-        (used.iter().any(within) && !places.is_empty()).then_some((name, primitive, places))
-    })
+        (used.iter().any(within) && !places.is_empty()).then_some((name, &**primitive, places))
+    });
+    aliased.chain(of_records)
 }
 
 #[derive(Debug, Serialize)]

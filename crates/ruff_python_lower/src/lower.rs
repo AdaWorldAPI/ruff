@@ -19,7 +19,7 @@ use ruff_python_polyfill::Bind;
 use ruff_python_polyfill::call::GETTER;
 use ruff_text_size::{Ranged, TextRange};
 
-use crate::config::Config;
+use crate::config::{Config, Decorator};
 use crate::names::Scope;
 use crate::source::{Definer, MethodId, PlainMember, SETTER, Slice, mangled};
 
@@ -839,28 +839,17 @@ impl<'l, 'a> Body<'l, 'a> {
                 frame.locals.insert(name.to_owned(), Mode::Plain);
             }
         }
-        // Read from a record, a function would be bound to it.
-        let is_function = value.is_lambda_expr()
-            || self.dotted(value).is_some_and(|name| {
-                let target = self.l.resolve(&name);
-                matches!(
-                    target,
-                    Some(Target::Unit(Unit::Function { .. }) | Target::Host(_))
-                )
-            });
-        if is_function && self.within.is_none() {
-            return self.syntax(value, "a class attribute that is a function");
-        }
         let value = self.expr(value)?;
         self.frames.pop();
         let key = format!("{}#{}.{}", self.path[0], id.module, range.start().to_u32());
+        let value = format!("ctx.global({key:?}, |ctx| {{\n{code}Ok({value})\n}})");
         // The table of a class says how its functions are bound.
-        let value = match self.within {
-            Some(_) => format!("Ok({value})"),
-            None => format!("rt::ops::class_value({value})"),
+        let (args, value) = match self.within {
+            Some(_) => ("_", value),
+            None => ("args", format!("rt::ops::class_value({value}?, args)")),
         };
         Ok(format!(
-            "pub fn {name}(ctx: &rt::Ctx, _: rt::Args) -> rt::R {{\nctx.global({key:?}, |ctx| {{\n{code}{value}\n}})\n}}\n"
+            "pub fn {name}(ctx: &rt::Ctx, {args}: rt::Args) -> rt::R {{\n{value}\n}}\n"
         ))
     }
 
@@ -938,7 +927,13 @@ impl<'l, 'a> Body<'l, 'a> {
                 Expr::Call(c) => self.dotted(&c.func),
                 e => self.dotted(e),
             };
-            if known.as_deref() == Some("odoo.api.model_create_multi") {
+            let config = self.l.config;
+            let is = |wanted| {
+                known
+                    .as_deref()
+                    .is_some_and(|d| config.names(d).any(|d| d == wanted))
+            };
+            if is("odoo.api.model_create_multi") {
                 args = "rt::call::create_multi(args)";
                 continue;
             }
@@ -947,7 +942,13 @@ impl<'l, 'a> Body<'l, 'a> {
                 continue;
             }
             let getter = known.as_deref() == Some("property") && self.owner.is_some();
-            if !getter && !known.as_deref().is_some_and(|d| TRANSPARENT.contains(&d)) {
+            let transparent = known.as_deref().is_some_and(|d| {
+                config.names(d).any(|d| {
+                    TRANSPARENT.contains(&&*d)
+                        || config.decorators.get(&d) == Some(&Decorator::Transparent)
+                })
+            });
+            if !getter && !transparent {
                 return self.fail(
                     decorator,
                     Reason::Decorator,
@@ -1155,7 +1156,20 @@ impl<'l, 'a> Body<'l, 'a> {
             {
                 Ok(format!("rt::ops::neg(&{})?", self.constant(&u.operand)?))
             }
-            Expr::Tuple(t) if t.elts.is_empty() => Ok("rt::Value::tuple(Vec::new())".into()),
+            Expr::Tuple(t) => {
+                let parts: Vec<_> = t
+                    .elts
+                    .iter()
+                    .map(|e| self.literal(e))
+                    .collect::<Result<_, _>>()?;
+                // Every call gets the same one.
+                let module = &self.l.slice.modules[self.module].name;
+                let key = format!("{module}#{}", t.range().start().to_u32());
+                Ok(format!(
+                    "ctx.global({key:?}, |ctx| Ok(rt::Value::tuple(vec![{}])))?",
+                    parts.join(", ")
+                ))
+            }
             _ => self.syntax(e, "a parameter default that is not a literal"),
         }
     }
@@ -1268,8 +1282,11 @@ impl<'l, 'a> Body<'l, 'a> {
                 }
                 base => {
                     let base = self.dotted(base)?;
-                    // So is one of a class.
-                    if self.l.class_named(&base).is_some() {
+                    // So is one of a class, and of a primitive that is a value.
+                    let mut names = self.l.config.names(&base);
+                    if names.any(|name| polyfill::builtins::CONSTANTS.contains(&&*name))
+                        || self.l.class_named(&base).is_some()
+                    {
                         return None;
                     }
                     Some(format!("{base}.{}", a.attr))
@@ -2963,12 +2980,23 @@ impl<'l, 'a> Body<'l, 'a> {
         let (Some((model, own, nth)), 1) = (self.owner.clone(), function_frames) else {
             return self.fail(at, Reason::Super, format!("super().{name}"));
         };
-        if own != name {
-            return self.fail(at, Reason::Super, format!("super().{name}"));
-        }
+        let slice = self.l.slice;
+        // Of another method, what the classes before this one define. It must not
+        // be a property anywhere, which is read and not called.
+        let nth = if own == name {
+            nth
+        } else {
+            let getter = format!("{}{GETTER}", name.trim_end_matches(GETTER));
+            if slice.models_with(&getter).next().is_some() {
+                return self.fail(at, Reason::Super, format!("super().{name}"));
+            }
+            let at = |id: &MethodId| (id.module, id.class);
+            let here = at(&self.l.definitions(&model, &own)[nth]);
+            let theirs = self.l.definitions(&model, name);
+            theirs.iter().filter(|id| at(id) < here).count()
+        };
         // Before the earliest definition of a model come those that it inherits,
         // which must be the same for whatever inherits from the model.
-        let slice = self.l.slice;
         let own_model = model.clone();
         let next = if nth > 0 {
             Definer::Model(model)
@@ -3017,7 +3045,7 @@ impl<'l, 'a> Body<'l, 'a> {
         };
         let unit = Unit::Method {
             model: next,
-            name: own,
+            name: name.to_owned(),
             nth,
         };
         let (ident, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));

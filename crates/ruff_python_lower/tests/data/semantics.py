@@ -15,6 +15,7 @@ import math
 import re
 import types
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import date, datetime, timedelta
 from functools import cached_property
@@ -1701,6 +1702,18 @@ def case_split_by_a_pattern():
     return [re.split('[,;]', '60,61;;7'), re.split('(,)|;', 'a,b;c'), re.split(',', 'a,b,c', maxsplit=1), re.split(',', ''), re.split('x*', 'axb'), re.compile(r'\\s').split('a b')]
 
 
+def case_split_at_most():
+    spaced = '  a b\x1cc  '
+    return [
+        'a.b.c'.split('.', 1), 'a.b.c'.split('.', maxsplit=0), 'a.b.c'.split('.', -1), 'a.b.c'.rsplit('.', 1), 'abc'.rsplit('.', 1), ''.rsplit('.'),
+        [spaced.split(None, n) for n in (-1, 0, 1, 2, 5)], [spaced.rsplit(None, n) for n in (-1, 0, 1, 2, 5)], spaced.rsplit(), '  '.split(None, 0),
+    ]
+
+
+def case_an_empty_match_before_characters():
+    return [re.split('|a', 'a'), re.findall('|a', 'aba'), re.sub('|a', '-', 'ab'), re.split('(|a+)', 'aab'), re.findall('x*|b', 'abxb'), re.sub('', '-', 'éa'), re.findall('|(?<=a)b', 'ab'), len(re.sub('^', '', 'a' * 2000000))]
+
+
 class Reflecting:
     def __init__(self, *args):
         self.args = args
@@ -1912,6 +1925,49 @@ def outer_and_own():
 
 def case_import_before_what_is_around():
     return outer_and_own()
+
+
+def import_for_what_is_around():
+    leap = lambda year: 'outer'
+
+    def inner():
+        nonlocal leap
+        from calendar import isleap as leap
+    inner()
+    return leap(2024)
+
+
+def case_not_lowered_is_an_import_for_what_is_around():
+    return import_for_what_is_around()
+
+
+class NoLongerIterable(Countdown):
+    __iter__ = None
+
+
+class NoNext:
+    __next__ = None
+
+    def __iter__(self):
+        return self
+
+
+def case_iteration_taken_back():
+    endless = NoNext()
+    taken = NoLongerIterable(1)
+    return [NoLongerIterable.__iter__, isinstance(taken, Iterable), isinstance(Countdown(1), Iterable), iter(endless) is not None]
+
+
+def with_tuple_defaults(given, among=(1, 'a', (None, -2)), *, also=(True,)):
+    return [given in among, among[2], also]
+
+
+def default_itself(value=(1, (-2,))):
+    return value
+
+
+def case_tuple_defaults():
+    return [default_itself() is default_itself(), default_itself((3,)), with_tuple_defaults('a'), with_tuple_defaults(5, (5, 0, 0), also=())]
 
 
 def case_not_lowered_is_an_import_that_may_not_happen():

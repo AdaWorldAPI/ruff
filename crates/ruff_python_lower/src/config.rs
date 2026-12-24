@@ -68,6 +68,20 @@ pub struct Slice {
     /// that a file belongs to.
     #[serde(default)]
     pub others: Vec<String>,
+    /// The class of a module here that every model has below what it names.
+    #[serde(default)]
+    pub base: Option<Base>,
+}
+
+/// The class that every model derives from. Its methods are compiled as those of
+/// a model, but for the ones that the boundary or the runtime answers.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Base {
+    /// Its qualified name.
+    pub class: String,
+    /// The model that stands for it, which others may extend.
+    pub model: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

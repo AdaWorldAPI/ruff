@@ -5,10 +5,14 @@ output = "."
 harvest = "."
 
 [slice]
-modules = [{ name = "semantics", path = "semantics.py" }]
+modules = [
+    { name = "semantics", path = "semantics.py" },
+    # Python's own, as far as the cases ask for it.
+    { name = "collections.abc", path = "iterable.py" },
+]
 # The test adds a root for every case.
 roots = []
-classes = ["semantics"]
+classes = ["semantics", "collections.abc"]
 
 [generators.eager]
 "semantics.flattened" = "reads only its argument, which list() does not change"

@@ -17,6 +17,10 @@ const BASE: &str = r"
 from odoo import api, models
 from contextlib import contextmanager
 from app.errors import AccessError
+from app.tools import remembered
+
+def widened(self, by=1):
+    return self.width + by
 
 class Shape(models.Model):
     _name = 'shape'
@@ -24,6 +28,12 @@ class Shape(models.Model):
     @api.model
     def total(self, shapes):
         return sum(shape.area() for shape in shapes)
+
+    # A function of the module, and with a record its method.
+    wide = widened
+
+    def widths(self):
+        return [shape.wide(2) for shape in self] + [shape.wide() for shape in self]
 
     def area(self):
         return self.width * self.height
@@ -57,6 +67,10 @@ class Circle(models.Model):
 
     @unheard_of
     def decorated(self):
+        return 1
+
+    @remembered('self.id')
+    def kept(self):
         return 1
 
     def unknown(self):
@@ -100,7 +114,13 @@ fn config(roots: &[&str], extra: &str) -> Config {
 
 /// What `models.generated.rs` is compiled from.
 fn running() -> Config {
-    let roots = &["shape.total", "shape.area", "shape.unlink", "shape.create"];
+    let roots = &[
+        "shape.total",
+        "shape.area",
+        "shape.unlink",
+        "shape.create",
+        "shape.widths",
+    ];
     config(
         roots,
         "[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n",
@@ -153,6 +173,9 @@ fn the_generated_methods_run() {
     // The extension adds one to each area.
     let shapes = total(records("shape", vec![1, 2])).unwrap();
     assert!(shapes.py_eq(&rt::Value::Int(9 + 1 + 25 + 1)), "{shapes:?}");
+    let two = records("shape", vec![1, 2]);
+    let widths = rt::ops::call_method(&ctx, &two, "widths", rt::Args::new()).unwrap();
+    assert_eq!(rt::format::repr(&widths), "[5, 7, 4, 6]");
     let circles = total(records("circle", vec![1])).unwrap();
     assert!(circles.py_eq(&rt::Value::Int(4)), "{circles:?}");
 }
@@ -195,6 +218,19 @@ fn records_answer_as_in_odoo() {
     assert_eq!(company(records(vec![4])), Ok(Some(4)));
     assert_eq!(company(records(Vec::new())), Ok(None));
     assert_eq!(&*company(two.clone()).unwrap_err().kind, "ValueError");
+}
+
+/// What a decorator of the application does shows in no call, says the config.
+#[test]
+fn a_decorator_is_transparent_by_the_config() {
+    let slag = |kind: &str| {
+        let own = format!("[decorators]\n'app.tools.remembered' = '{kind}'");
+        run(&config(&["circle.kept"], &own)).2
+    };
+    assert_eq!(slag("transparent"), [""; 0]);
+    // A property is none of a model that is called.
+    assert_eq!(slag("property").len(), 1);
+    assert_eq!(run(&config(&["circle.kept"], "")).2.len(), 1);
 }
 
 #[test]
@@ -488,6 +524,49 @@ class C(Model):
     // The first `f` of class A is gone, as in Python.
     let code = emit::lib_rs(&config, &compiled);
     assert!(!code.contains("Ok(rt::Value::Int(0))"), "{code}");
+}
+
+/// `super()` of another method begins at the same place.
+#[test]
+fn super_reaches_another_method() {
+    const THREE: &str = "
+class A(Model):
+    _name = 'm'
+    def f(self):
+        return 1
+    @property
+    def p(self):
+        return 1
+class B(Model):
+    _inherit = 'm'
+    def f(self):
+        return 2
+    def g(self):
+        return super().f()
+    def h(self):
+        return super().write()
+    def q(self):
+        return super().p()
+class C(Model):
+    _inherit = 'm'
+    def f(self):
+        return 3
+";
+    let read = |p: &str| Ok(if p == "base.py" { THREE } else { "" }.to_owned());
+    let run = |root: &str| {
+        let config = config(&[root], "[boundary]\nbase = ['write']");
+        let compiled = compile(&config, &read).unwrap();
+        let rows = report::files(&config, &compiled)["demo.rows.tsv"].clone();
+        (rows, report::report(&config, &compiled).not_lowered)
+    };
+    let (rows, slag) = run("m.g");
+    assert_eq!(slag, 0);
+    let edge = "CALLS_RESOLVED\tdemo::m::g\tdemo::base::m::f::0\t";
+    assert!(rows.contains(edge), "{rows}");
+    let (rows, slag) = run("m.h");
+    assert_eq!(slag, 0);
+    assert!(rows.contains("demo::m::h\t"), "{rows}");
+    assert_eq!(run("m.q").1, 1);
 }
 
 #[test]
@@ -969,8 +1048,10 @@ class M(Model):
     let own = emit::lib_rs(&own, &compile(&own, &read).unwrap());
     assert!(!own.contains("m__call_get"), "{own}");
     assert!(own.contains("None => rt::ops::call_method(ctx, "), "{own}");
-    // One that belongs to the class would have to be bound.
-    assert_eq!(compiled("m.l").1, 1);
+    // One that belongs to the class is bound.
+    let (code, failed) = compiled("m.l");
+    let bound = code.contains("fn m__bound_get(") && code.contains("rt::ops::class_value(");
+    assert_eq!((bound, failed), (true, 0), "{code}");
     let cut = config(
         &["m.k"],
         "[boundary]\ncalls = ['call']\ninstead = { call = 'x' }",
@@ -1187,6 +1268,116 @@ fn a_root_outside_the_slice_is_an_error() {
     let read = |_: &str| Ok(BASE.to_owned());
     let error = compile(&config, &read).err().unwrap().to_string();
     assert!(error.contains("shape.missing"), "{error}");
+}
+
+/// What every model derives from is compiled for each, but for what the boundary
+/// and the runtime have, which is in the ledger.
+#[test]
+fn every_model_derives_from_the_base() {
+    const ORM: &str = "from .fields_textual import Char
+class BaseModel:
+    label = Char()
+    _order = 'id'
+    _auto = False
+    def _by(self):
+        return [self._order, self._auto]
+    def write(self, vals):
+        return False
+    @typing.overload
+    def mapped(self, func): ...
+    def mapped(self, func):
+        return []
+    def __len__(self):
+        return 0
+    def _names(self):
+        return [self._label(r) for r in self]
+    def _label(self, record):
+        return record.name
+    def _own(self):
+        return 'base'
+class Model(BaseModel):
+    _auto = True
+";
+    let source = "class Extended(Model):
+    _inherit = 'elsewhere'
+    def _label(self, record):
+        return 'x'
+class Silent(Model):
+    _name = 'silent'
+    _own = None
+class Base(AbstractModel):
+    _inherit = 'base'
+    def _own(self):
+        return super()._own() + '+'
+class Shape(Model):
+    _name = 'shape'
+    def _label(self, record):
+        return 'shape ' + super()._label(record)
+    def write(self, vals):
+        return super().write(vals)
+    def total(self):
+        return [self._by(), self.label, self._names(), self._own(), self.env['other']._names(), self.mapped('name')]
+";
+    let read = |p: &str| Ok(if p == "orm.py" { ORM } else { source }.to_owned());
+    let config = |class: &str| -> Config {
+        toml::from_str(&format!(
+            "namespace = 'demo'\nsource_env = 'X'\nsource_revision = 'r'\noutput = '.'\nharvest = '.'\n\
+             [slice]\nroots = ['shape.total', 'shape.write']\n\
+             modules = [{{ name = 'orm', path = 'orm.py' }}, {{ name = 'app', path = 'app.py' }}]\n\
+             [slice.base]\nclass = '{class}'\nmodel = 'base'\n[boundary]\nbase = ['write']\n"
+        ))
+        .unwrap()
+    };
+    let missing = compile(&config("orm.Missing"), &read)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(missing.contains("orm.Missing"), "{missing}");
+
+    let config = config("orm.BaseModel");
+    let compiled = compile(&config, &read).unwrap();
+    let slag = report::report(&config, &compiled);
+    assert_eq!(slag.not_lowered, 0, "{:?}", slag.slag);
+    let code = emit::lib_rs(&config, &compiled);
+    let row = |model: &str, name: &str, ident: &str| {
+        code.contains(&format!(
+            "rt::Method {{ model: {model:?}, name: {name:?}, f: {ident} }}"
+        ))
+    };
+    // A model outside the slice has it too.
+    for model in ["", "base", "shape"] {
+        assert!(row(model, "_names", "base___names"), "{model}: {code}");
+        assert!(row(model, "_own", "base___own"), "{model}");
+    }
+    assert!(row("shape", "_label", "shape___label") && row("", "_label", "base___label"));
+    // An attribute only where the class of the model is here, and only one that
+    // the module's own classes leave as it is.
+    for (model, has) in [
+        ("base", true),
+        ("shape", true),
+        ("elsewhere", false),
+        ("", false),
+    ] {
+        assert_eq!(row(model, "_order@get", "base___order_get"), has, "{model}");
+    }
+    assert!(!code.contains("_auto@get"), "{code}");
+    // A field is the host's.
+    assert!(!code.contains("label@get"), "{code}");
+    // The host has what is below the slice.
+    assert!(code.contains("call_super(") && !code.contains("base__write"));
+    assert!(!code.contains("base__mapped") && !code.contains("base____len__"));
+    let files = report::files(&config, &compiled);
+    let rows: Vec<&str> = files["demo.boundary.tsv"]
+        .lines()
+        .filter(|l| l.contains("BY_HAND"))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "orm.BaseModel.mapped\tBY_HAND\t-\torm.py:12\trecords",
+            "orm.BaseModel.__len__\tBY_HAND\t-\torm.py:14\trecords",
+        ]
+    );
 }
 
 /// A runtime that has what the source defines hides a copy: the table and the
