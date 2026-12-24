@@ -906,6 +906,14 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+        // By a name that only the run knows, a method comes with its record.
+        let named = Args::new().pos(of("m")).pos(Value::str("both"));
+        let bound = crate::builtins::call(&ctx, "getattr", named).unwrap();
+        assert!(
+            call(&ctx, &bound, Args::new())
+                .unwrap()
+                .py_eq(&Value::Int(7))
+        );
         assert!(class_value(Value::Int(7)).is_ok());
         let function = crate::func("value", |_, _| Ok(Value::None));
         assert!(class_value(function).is_err());

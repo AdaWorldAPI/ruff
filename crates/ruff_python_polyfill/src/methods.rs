@@ -38,7 +38,12 @@ pub const NAMES: &[&str] = &[
     "insert",
     "intersection",
     "is_integer",
+    "isalnum",
+    "isalpha",
+    "isascii",
+    "isdecimal",
     "isdigit",
+    "isnumeric",
     "isoformat",
     "isoweekday",
     "issubset",
@@ -56,6 +61,8 @@ pub const NAMES: &[&str] = &[
     "remove",
     "replace",
     "reverse",
+    "removeprefix",
+    "removesuffix",
     "rjust",
     "rstrip",
     "search",
@@ -365,6 +372,27 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                     return Err(Exc::not_lowered("isdigit() beyond ASCII"));
                 }
                 Value::Bool(!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+            }
+            "isascii" => Value::Bool(s.is_ascii()),
+            "isalnum" | "isalpha" | "isdecimal" | "isnumeric" => {
+                if !s.is_ascii() {
+                    return Err(Exc::not_lowered(format!("{name}() beyond ASCII")));
+                }
+                let fits = match name {
+                    "isalnum" => |c: &u8| c.is_ascii_alphanumeric(),
+                    "isalpha" => |c: &u8| c.is_ascii_alphabetic(),
+                    _ => |c: &u8| c.is_ascii_digit(),
+                };
+                Value::Bool(!s.is_empty() && s.as_bytes().iter().all(fits))
+            }
+            "removeprefix" | "removesuffix" => {
+                let part = text(&p.required("prefix")?)?;
+                let rest = if name == "removeprefix" {
+                    s.strip_prefix(&*part)
+                } else {
+                    s.strip_suffix(&*part)
+                };
+                Value::str(rest.unwrap_or(s))
             }
             "encode" => {
                 let to = p.optional("encoding")?.map(|e| text(&e)).transpose()?;

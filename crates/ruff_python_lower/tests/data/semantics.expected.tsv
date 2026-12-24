@@ -90,7 +90,7 @@ case_str_format_missing	!KeyError
 case_str_format_mixed	!ValueError
 case_str_format_too_few	!IndexError
 case_str_format_unbalanced	!ValueError
-case_str_padding	['007', '-007', '+0', 'abc', 'a  |', '00é', 'ab', True, False, False, False]
+case_str_padding	['007', '-007', '+0', 'abc', 'a  |', '00é', 'ab', True, False, False, False, [[True, [False, False, False, False]], [True, [True, False, False, False]], [True, [True, True, False, False]], [True, [True, False, True, True]], [True, [False, False, False, False]], [False, True]], '/1', 'INV/1', 'INV', 'x']
 case_strings	['Total: 5', ['Total:', '5'], ['a', 'b', '', 'c'], 'xxx', 'ABC', 'aBBc', True, True, '1a-b2', True, False]
 case_strings_that_are_no_numbers	['no', 'no', 'no', 'no', 'no', 'no', 'no', 'no', 'no', 'no', 'no', 1.5]
 case_sum_is_compensated	[948209374.5979555, -43994.58020056962, 1.0, 0.0, 1.0, 6.5, 3]

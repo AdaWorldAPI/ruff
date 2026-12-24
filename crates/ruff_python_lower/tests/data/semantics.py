@@ -1127,6 +1127,8 @@ def case_str_padding():
     return [
         '7'.zfill(3), '-7'.zfill(4), '+'.zfill(2), 'abc'.zfill(2), 'a'.ljust(3) + '|', 'é'.rjust(3, '0'), 'ab'.ljust(-1, '.'),
         '12'.isdigit(), ''.isdigit(), '1a'.isdigit(), '-1'.isdigit(),
+        [[s.isascii(), s == 'é' or [s.isalnum(), s.isalpha(), s.isdecimal(), s.isnumeric()]] for s in ('', 'a1', 'ab', '12', 'a-', 'é')],
+        'INV/1'.removeprefix('INV'), 'INV/1'.removeprefix('X'), 'INV/1'.removesuffix('/1'), 'x'.removesuffix(''),
     ]
 
 

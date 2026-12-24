@@ -805,8 +805,7 @@ fn command(code: i64, id: Value, values: Value) -> Value {
     Value::tuple(vec![Value::Int(code), id, values])
 }
 
-/// `getattr` with a name only the run knows. A method is there, but which one
-/// it is would have to be known when the program is compiled.
+/// `getattr` with a name only the run knows. A method comes with its record.
 fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
     let Value::Str(name) = name else {
         return Err(Exc::type_error("attribute name must be string"));
@@ -817,7 +816,12 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
         Value::Records(r) if ctx.host.field_type(&r.model, name).is_some() => {
             crate::recordset::field(ctx, r, name)
         }
-        Value::Records(r) if ctx.method(&r.model, name).is_some() => method(),
+        Value::Records(r) if let Some(method) = ctx.method(&r.model, name) => {
+            let (of, name) = (value.clone(), method.name);
+            Ok(crate::func(name, move |ctx, args| {
+                ops::call_method(ctx, &of, name, args)
+            }))
+        }
         Value::Records(r) if let Some(getter) = ctx.getter(&r.model, name) => {
             (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))))
         }
