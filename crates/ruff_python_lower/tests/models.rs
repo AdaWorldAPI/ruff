@@ -84,6 +84,14 @@ class Shape(models.Model):
     def widths(self):
         return [shape.wide(2) for shape in self] + [shape.wide() for shape in self]
 
+    @staticmethod
+    def times(of, by=2):
+        return of * by
+
+    def statics(self):
+        mapped = list(map(Shape.times, [1, 2]))
+        return [Shape.times(3), Shape.times(by=4, of=1), self.times(5), self.times(5, by=3), mapped]
+
     def area(self):
         return self.width * self.height
 
@@ -153,6 +161,10 @@ class Shape(models.Model):
     def area(self):
         return super().area() + 1
 
+    @staticmethod
+    def times(of, by=2):
+        return -of * by
+
     @remembered('tuple(self.ids)', 'by')
     def measured(self, by=1):
         return [super().measured(by), by]
@@ -174,6 +186,7 @@ fn running() -> Config {
         "shape.unlink",
         "shape.create",
         "shape.widths",
+        "shape.statics",
         "shape.measured",
         "shape.tokens",
     ];
@@ -233,6 +246,9 @@ fn the_generated_methods_run() {
     let two = records("shape", vec![1, 2]);
     let widths = rt::ops::call_method(&ctx, &two, "widths", rt::Args::new()).unwrap();
     assert_eq!(rt::format::repr(&widths), "[5, 7, 4, 6]");
+    // The class has its own, a record the one that overrides it.
+    let statics = rt::ops::call_method(&ctx, &two, "statics", rt::Args::new()).unwrap();
+    assert_eq!(rt::format::repr(&statics), "[6, 4, -10, -15, [2, 4]]");
     // What is kept is the same for the same key until it is forgotten, and what
     // the overridden method gives is another thing.
     let measured = |ids: Vec<i64>, by| {

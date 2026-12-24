@@ -210,6 +210,23 @@ pub fn create_multi(mut args: Args) -> Args {
     args
 }
 
+/// The arguments of a static method of a model, without the records that it was
+/// called on.
+#[must_use]
+pub fn of_static(mut args: Args) -> Args {
+    if !args.pos.is_empty() {
+        args.pos.remove(0);
+    }
+    args
+}
+
+/// The arguments of a static method that is called on its class: of no records.
+#[must_use]
+pub fn on_class(mut args: Args) -> Args {
+    args.pos.insert(0, Value::None);
+    args
+}
+
 impl Args {
     pub fn new() -> Self {
         Self::default()

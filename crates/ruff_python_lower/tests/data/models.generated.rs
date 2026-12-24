@@ -23,7 +23,7 @@
 
 use ruff_python_polyfill as rt;
 
-/// `circle.area`, base.py:91-92
+/// `circle.area`, base.py:99-100
 pub fn circle__area(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -43,7 +43,7 @@ Ok(rt::Value::str("shape"))
 })?, args)
 }
 
-/// `shape.area`, base.py:72-73
+/// `shape.area`, base.py:80-81
 pub fn shape__area__0(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -86,7 +86,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.by_token")
 }
 
-/// `shape.create`, base.py:78-80
+/// `shape.create`, base.py:86-88
 pub fn shape__create(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("create", args);
@@ -124,14 +124,14 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.measured")
 }
 
-/// `shape.measured`, ext.py:11-13
+/// `shape.measured`, ext.py:15-17
 pub fn shape__measured(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("measured", args);
 let mut l_self = p.required("self")?;
 let mut l_by = p.optional("by")?.unwrap_or(rt::Value::Int(1));
 p.finish()?;
-let kept = ("ext#244", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "ids")?))?, rt::call::load(&l_by, "by")?]));
+let kept = ("ext#312", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "ids")?))?, rt::call::load(&l_by, "by")?]));
 ctx.remember(kept, || {
 return Ok(rt::Value::list(vec![self::shape__measured__0(ctx, rt::Args::new().pos(rt::call::load(&l_self, "self")?).pos(rt::call::load(&l_by, "by")?))?, rt::call::load(&l_by, "by")?]));
 Ok(rt::Value::None)
@@ -181,6 +181,49 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "shape.sized")
+}
+
+/// `shape.statics`, base.py:76-78
+pub fn shape__statics(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("statics", args);
+let mut l_self = p.required("self")?;
+p.finish()?;
+let mut l_mapped = rt::Value::Unbound;
+l_mapped = rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::builtins::call(ctx, "map", rt::Args::new().pos(ctx.global("base.Shape.times", |_| Ok(rt::func("base.Shape.times", |ctx, args| self::shape__times__0(ctx, rt::call::on_class(args)))))?).pos(rt::Value::list(vec![rt::Value::Int(1), rt::Value::Int(2)])))?))?;
+return Ok(rt::Value::list(vec![self::shape__times__0(ctx, rt::call::on_class(rt::Args::new().pos(rt::Value::Int(3))))?, self::shape__times__0(ctx, rt::call::on_class(rt::Args::new().kw("by", rt::Value::Int(4)).kw("of", rt::Value::Int(1))))?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "times", rt::Args::new().pos(rt::Value::Int(5)))?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "times", rt::Args::new().pos(rt::Value::Int(5)).kw("by", rt::Value::Int(3)))?, rt::call::load(&l_mapped, "mapped")?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "shape.statics")
+}
+
+/// `shape.times`, base.py:72-74
+pub fn shape__times__0(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("times", args);
+let mut l_of = p.required("of")?;
+let mut l_by = p.optional("by")?.unwrap_or(rt::Value::Int(2));
+p.finish()?;
+return Ok(rt::ops::binary(rt::ops::Op::Mul, &rt::call::load(&l_of, "of")?, &rt::call::load(&l_by, "by")?)?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, rt::call::of_static(args)), "shape.times")
+}
+
+/// `shape.times`, ext.py:11-13
+pub fn shape__times(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("times", args);
+let mut l_of = p.required("of")?;
+let mut l_by = p.optional("by")?.unwrap_or(rt::Value::Int(2));
+p.finish()?;
+return Ok(rt::ops::binary(rt::ops::Op::Mul, &rt::ops::neg(&rt::call::load(&l_of, "of")?)?, &rt::call::load(&l_by, "by")?)?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, rt::call::of_static(args)), "shape.times")
 }
 
 /// `shape.tokens`, base.py:36-46
@@ -258,7 +301,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.total")
 }
 
-/// `shape.unlink`, base.py:75-76
+/// `shape.unlink`, base.py:83-84
 pub fn shape__unlink(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("unlink", args);
@@ -377,6 +420,8 @@ pub static METHODS: &[rt::Method] = &[
     rt::Method { model: "shape", name: "measured", f: shape__measured },
     rt::Method { model: "shape", name: "nested", f: shape__nested },
     rt::Method { model: "shape", name: "sized", f: shape__sized },
+    rt::Method { model: "shape", name: "statics", f: shape__statics },
+    rt::Method { model: "shape", name: "times", f: shape__times },
     rt::Method { model: "shape", name: "tokens", f: shape__tokens },
     rt::Method { model: "shape", name: "total", f: shape__total },
     rt::Method { model: "shape", name: "unlink", f: shape__unlink },

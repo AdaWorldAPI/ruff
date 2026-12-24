@@ -989,6 +989,28 @@ impl Slice {
         }
     }
 
+    /// The static method that a class of a model has, by the module and the name
+    /// of the class: its model, and which definition it is.
+    pub fn static_method(&self, module: usize, class: &str, name: &str) -> Option<(&str, usize)> {
+        let mut named = self
+            .methods
+            .iter()
+            .filter(|((_, method), _)| method == name);
+        named.find_map(|((model, _), defs)| {
+            let is_it = |id: &MethodId| {
+                let is_static = |f: &StmtFunctionDef| {
+                    let names = f.decorator_list.iter().map(|d| &d.expression);
+                    let mut names = names.filter_map(|d| self.modules[module].qualified(d));
+                    names.any(|name| name == "staticmethod")
+                };
+                id.module == module
+                    && self.class_name(*id) == Some(class)
+                    && self.def(*id).is_some_and(is_static)
+            };
+            Some((&**model, defs.iter().rposition(is_it)?))
+        })
+    }
+
     pub fn range(&self, id: MethodId) -> TextRange {
         match self.modules[id.module].ast.body.get(id.class) {
             Some(Stmt::ClassDef(class)) => class.body[id.stmt].range(),
