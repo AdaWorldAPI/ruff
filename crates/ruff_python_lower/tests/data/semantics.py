@@ -429,6 +429,38 @@ def case_object_is_only_itself():
     ]
 
 
+def case_filter_is_lazy():
+    asked = []
+
+    def large(n):
+        asked.append(n)
+        return n > 2
+
+    kept = filter(large, [1, 2, 3, 4])
+    before = list(asked)
+    first = next(kept)
+    after = list(asked)
+    return [
+        before, first, after, list(kept), asked, ' - '.join(filter(None, ('a', '', None, 'b'))),
+        list(filter(None, [0, 1, [], [0]])), isinstance(kept, filter), isinstance(kept, map), next(filter(None, []), 'none'),
+    ]
+
+
+def case_filter_ends_where_its_function_stops():
+    held = [iter([1, 0]), 7]
+    kept = filter(lambda n: next(held[0]), [1, 2, 3, 4])
+    first = list(kept)
+    held[0] = iter([1])
+    return [first, list(kept)]
+
+
+def case_filter_may_ask_itself():
+    held = []
+    kept = filter(lambda n: n == 1 and next(held[0], None), [1, 1, 2, 3, 1])
+    held.append(kept)
+    return [list(kept)]
+
+
 def case_truth():
     one = 1
     return [bool(v) for v in (0, 0.0, -0.0, '', '0', [], [0], {}, None, (), (None,), 1e-300)] + [not [], not 'a', one == True, one is None, None is None]

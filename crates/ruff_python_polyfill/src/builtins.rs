@@ -38,6 +38,7 @@ pub const NAMES: &[&str] = &[
     "dict",
     "dict.fromkeys",
     "enumerate",
+    "filter",
     "float",
     "frozenset",
     "getattr",
@@ -478,6 +479,12 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 Some(_) => return Err(Exc::type_error("enumerate() start must be an integer")),
             };
             Iter::Enumerate(Box::new(inner), Some(start)).into_value()
+        }
+        "filter" => {
+            let f = p.required("function")?;
+            let items = Box::new(iter(&p.required("iterable")?)?);
+            let ctx = ctx.clone();
+            Iter::Filter { ctx, f, items }.into_value()
         }
         "float" => match p.optional("x")? {
             None => Value::Float(0.0),

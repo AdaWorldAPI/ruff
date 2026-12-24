@@ -294,6 +294,7 @@ impl Value {
             Self::Builtin(_) => "builtin_function_or_type",
             Self::Iter(i) => match i.try_borrow().as_deref() {
                 Ok(Iter::Map { .. }) => "map",
+                Ok(Iter::Filter { .. }) => "filter",
                 _ => "iterator",
             },
             Self::Object(_) => "object",

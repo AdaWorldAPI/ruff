@@ -40,6 +40,12 @@ pub enum Iter {
         f: Value,
         parts: Vec<Iter>,
     },
+    /// Asks `f`, or the item itself for `None`, when an item is asked for.
+    Filter {
+        ctx: Ctx,
+        f: Value,
+        items: Box<Iter>,
+    },
     Shared(Rc<RefCell<Iter>>),
 }
 
@@ -71,6 +77,16 @@ fn mapped(ctx: &Ctx, f: &Value, args: Args) -> R<Option<Value>> {
         Err(e) if &*e.kind == "StopIteration" => Ok(None),
         done => done.map(Some),
     }
+}
+
+/// Whether the function of a filter keeps an item. `StopIteration` is as for a
+/// map.
+fn keeps(ctx: &Ctx, f: &Value, item: &Value) -> R<Option<bool>> {
+    if matches!(f, Value::None) {
+        return Ok(Some(item.truthy()));
+    }
+    let answer = mapped(ctx, f, Args::new().pos(item.clone()))?;
+    Ok(answer.map(|v| v.truthy()))
 }
 
 impl Iter {
@@ -152,17 +168,41 @@ impl Iter {
                 Some(args) => mapped(ctx, f, args)?,
                 None => None,
             },
+            Self::Filter { ctx, f, items } => {
+                while let Some(item) = items.next()? {
+                    match keeps(ctx, f, &item)? {
+                        Some(true) => return Ok(Some(item)),
+                        Some(false) => {}
+                        None => return Ok(None),
+                    }
+                }
+                None
+            }
             Self::Shared(inner) => {
                 let again = |_| Exc::not_lowered("an iterator that is advanced while it advances");
-                // The function of a map may ask the same map for more.
-                let (ctx, f, args) = match &mut *inner.try_borrow_mut().map_err(again)? {
-                    Self::Map { ctx, f, parts } => match arguments(parts)? {
-                        Some(args) => (ctx.clone(), f.clone(), args),
-                        None => return Ok(None),
-                    },
-                    other => return other.next(),
-                };
-                return mapped(&ctx, &f, args);
+                // The function of a map or a filter may ask the same one for
+                // more, so it is not borrowed while the function runs.
+                loop {
+                    let (ctx, f, item) = match &mut *inner.try_borrow_mut().map_err(again)? {
+                        Self::Map { ctx, f, parts } => match arguments(parts)? {
+                            Some(args) => (ctx.clone(), f.clone(), Err(args)),
+                            None => return Ok(None),
+                        },
+                        Self::Filter { ctx, f, items } => match items.next()? {
+                            Some(item) => (ctx.clone(), f.clone(), Ok(item)),
+                            None => return Ok(None),
+                        },
+                        other => return other.next(),
+                    };
+                    match item {
+                        Err(args) => return mapped(&ctx, &f, args),
+                        Ok(item) => match keeps(&ctx, &f, &item)? {
+                            Some(true) => return Ok(Some(item)),
+                            Some(false) => {}
+                            None => return Ok(None),
+                        },
+                    }
+                }
             }
         })
     }
