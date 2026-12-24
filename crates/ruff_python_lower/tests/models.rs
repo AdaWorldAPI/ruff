@@ -13,7 +13,7 @@ use ruff_python_polyfill as rt;
 #[path = "data/models.generated.rs"]
 mod generated;
 
-const BASE: &str = r"
+const BASE: &str = r#"
 from odoo import api, models
 from contextlib import contextmanager
 from app.errors import AccessError
@@ -22,8 +22,47 @@ from app.tools import remembered
 def widened(self, by=1):
     return self.width + by
 
+class Token:
+    def __init__(self, shape, fails=False):
+        self.shape = shape
+        self.fails = fails
+
+    def __hash__(self):
+        if self.fails:
+            raise ValueError('no hash')
+        return self.shape.sized('hash')
+
+    def __eq__(self, other):
+        return self.shape.sized('eq') == other.shape.sized('eq')
+
 class Shape(models.Model):
     _name = 'shape'
+
+    @remembered("what + \"\"", 'self' '.id')
+    def sized(self, what):
+        return self.width
+
+    @remembered('token')
+    def by_token(self, token):
+        return token.shape.width
+
+    def tokens(self):
+        first = self.by_token(Token(self))
+        self.width = first + 1
+        found = [first, self.by_token(Token(self))]
+        try:
+            self.by_token(Token(self, True))
+        except ValueError as e:
+            found.append(str(e))
+        return found + [self.nested('n'), self.nested('n')]
+
+    @remembered('what')
+    def nested(self, what):
+        if self.width < 100:
+            self.width = 100
+            self.nested(what)
+            return 'last'
+        return 'first'
 
     @api.model
     def total(self, shapes):
@@ -98,7 +137,7 @@ class Circle(models.Model):
             self.width
         except AccessError:
             raise
-";
+"#;
 
 const EXTENSION: &str = r"
 from odoo import models
@@ -132,10 +171,11 @@ fn running() -> Config {
         "shape.create",
         "shape.widths",
         "shape.measured",
+        "shape.tokens",
     ];
     config(
         roots,
-        "[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n\
+        "classes = ['base']\n[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n\
          [decorators]\n'app.tools.remembered' = 'kept'\n",
     )
 }
@@ -177,7 +217,7 @@ fn the_generated_methods_run() {
     }
     host.define("circle", "radius", rt::FieldType::Int);
     host.put("circle", 1, "radius", rt::Value::Int(2));
-    let ctx = rt::Ctx::new(Rc::new(host), generated::METHODS, 12);
+    let ctx = rt::Ctx::new(Rc::new(host), generated::METHODS, 12).with_classes(generated::CLASSES);
     let records = |model, ids| rt::Value::records(model, ids, Rc::default());
     let total = |of| {
         let args = rt::Args::new().pos(of);
@@ -215,6 +255,15 @@ fn the_generated_methods_run() {
     assert_eq!(measured(vec![1], listed), Ok("[[1, 1, 1, 1], [1]]".into()));
     ctx.forget();
     assert_eq!(measured(vec![1, 2], one), Ok("[9, 1]".into()));
+    rt::ops::setitem(&ctx, &first, rt::Value::str("width"), rt::Value::Int(3)).unwrap();
+    // Hashing and comparing a key keep results themselves, and what they raise
+    // is raised.
+    ctx.forget();
+    let tokens = rt::ops::call_method(&ctx, &first, "tokens", rt::Args::new()).unwrap();
+    assert_eq!(
+        rt::format::repr(&tokens),
+        "[3, 3, 'no hash', 'last', 'last']"
+    );
     rt::ops::setitem(&ctx, &first, rt::Value::str("width"), rt::Value::Int(3)).unwrap();
     let circles = total(records("circle", vec![1])).unwrap();
     assert!(circles.py_eq(&rt::Value::Int(4)), "{circles:?}");

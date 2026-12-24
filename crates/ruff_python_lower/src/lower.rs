@@ -9,13 +9,14 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 
+use ruff_python_ast::relocate::relocate_expr;
 use ruff_python_ast::{
     ArgOrKeyword, Arguments, CmpOp, Comprehension, ConversionFlag, Decorator as AstDecorator,
     ExceptHandlerExceptHandler, Expr, ExprCall, ExprCompare, FStringPartRef,
     InterpolatedStringElement, Number, Operator, Parameters, Pattern, Singleton, Stmt,
     StmtFunctionDef, StmtMatch, StmtTry, UnaryOp, WithItem,
 };
-use ruff_python_parser::{parse_expression, parse_expression_range};
+use ruff_python_parser::{ParseError, parse_expression, parse_expression_range};
 use ruff_python_polyfill as polyfill;
 use ruff_python_polyfill::Bind;
 use ruff_python_polyfill::call::GETTER;
@@ -998,15 +999,25 @@ impl<'l, 'a> Body<'l, 'a> {
         let source = &self.l.slice.modules[self.module].text;
         let mut by = Vec::new();
         for argument in &call.arguments.args {
-            let part = argument
-                .as_string_literal_expr()
-                .and_then(ruff_python_ast::ExprStringLiteral::as_single_part_string);
-            // At its place in the file, which errors name.
-            let parsed = part.map(|part| parse_expression_range(source, part.content_range()));
+            let text = argument.as_string_literal_expr();
+            let parsed = text.map(|text| match text.as_single_part_string() {
+                // At its place in the file, which errors name.
+                Some(part) if source[part.content_range()] == *part.value => {
+                    let parsed = parse_expression_range(source, part.content_range())?;
+                    Ok(*parsed.into_syntax().body)
+                }
+                // Escaped or in parts: all of it is where the text is.
+                _ => {
+                    let parsed = parse_expression(text.value.to_str())?;
+                    let mut parsed = *parsed.into_syntax().body;
+                    relocate_expr(&mut parsed, text.range());
+                    Ok::<_, ParseError>(parsed)
+                }
+            });
             let Some(Ok(parsed)) = parsed else {
                 return self.syntax(argument, "what results are kept by");
             };
-            by.push(*parsed.into_syntax().body);
+            by.push(parsed);
         }
         Ok(by)
     }
@@ -1053,8 +1064,7 @@ impl<'l, 'a> Body<'l, 'a> {
             let _ = write!(
                 code,
                 "let kept = ({function:?}, rt::Value::tuple(vec![{key}]));\n\
-                 if let Some(made) = ctx.kept(&kept) {{ return Ok(made); }}\n\
-                 let made = (|| -> rt::R {{\n"
+                 ctx.remember(kept, || {{\n"
             );
         }
         self.generator.push(yields);
@@ -1084,7 +1094,7 @@ impl<'l, 'a> Body<'l, 'a> {
             "Ok(rt::Value::None)\n"
         });
         if kept.is_some() {
-            code.push_str("})()?;\nctx.keep(kept, &made);\nOk(made)\n");
+            code.push_str("})\n");
         }
         Ok(code)
     }
