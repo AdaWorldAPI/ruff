@@ -960,6 +960,17 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.case_division"))
 }
 
+/// `semantics.case_encoded_with_a_null`, semantics.py:1254-1255
+pub fn semantics__case_encoded_with_a_null(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_encoded_with_a_null", args);
+p.finish()?;
+return Ok(rt::ops::call_method(ctx, &rt::Value::str("a"), "encode", rt::Args::new().kw("errors", rt::Value::str("bad\0")))?);
+Ok(rt::Value::None)
+    };
+    run(ctx, args).map_err(|e| e.at("semantics.case_encoded_with_a_null"))
+}
+
 /// `semantics.case_filter_ends_where_its_function_stops`, semantics.py:462-467
 pub fn semantics__case_filter_ends_where_its_function_stops(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -1552,7 +1563,7 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.case_logging_returns_nothing"))
 }
 
-/// `semantics.case_managers_are_equal_to_themselves`, semantics.py:1254-1259
+/// `semantics.case_managers_are_equal_to_themselves`, semantics.py:1258-1263
 pub fn semantics__case_managers_are_equal_to_themselves(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_managers_are_equal_to_themselves", args);
@@ -1884,7 +1895,7 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.case_not_lowered_is_not_caught"))
 }
 
-/// `semantics.case_not_lowered_is_not_replaced_by_an_exit`, semantics.py:1270-1275
+/// `semantics.case_not_lowered_is_not_replaced_by_an_exit`, semantics.py:1274-1279
 pub fn semantics__case_not_lowered_is_not_replaced_by_an_exit(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_not_lowered_is_not_replaced_by_an_exit", args);
@@ -4374,7 +4385,7 @@ Ok(rt::Value::None)
     run(ctx, args).map_err(|e| e.at("semantics.remember"))
 }
 
-/// `semantics.replacing`, semantics.py:1262-1267
+/// `semantics.replacing`, semantics.py:1266-1271
 pub fn semantics__replacing(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("replacing", args);
@@ -4610,6 +4621,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_dates", semantics__case_dates),
     ("semantics.case_dictionary_order_and_keys", semantics__case_dictionary_order_and_keys),
     ("semantics.case_division", semantics__case_division),
+    ("semantics.case_encoded_with_a_null", semantics__case_encoded_with_a_null),
     ("semantics.case_filter_ends_where_its_function_stops", semantics__case_filter_ends_where_its_function_stops),
     ("semantics.case_filter_is_lazy", semantics__case_filter_is_lazy),
     ("semantics.case_filter_may_ask_itself", semantics__case_filter_may_ask_itself),
