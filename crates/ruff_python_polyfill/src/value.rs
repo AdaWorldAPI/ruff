@@ -229,6 +229,7 @@ fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
         Value::FrozenSet(s) => s.map.len().hash(state),
         Value::Builtin(n) => n.hash(state),
         Value::Field(f) => f.hash(state),
+        Value::Object(o) => Rc::as_ptr(o).hash(state),
         _ => 0u8.hash(state),
     }
 }
