@@ -1620,16 +1620,25 @@ fn a_static_method_is_of_the_class_that_its_name_means() {
             name.to_lowercase()
         )
     };
-    let f = "    def f(self):\n        return [Shape.times(1), list(map(Shape.times, [1]))]\n";
-    let slag = |classes: &str, calls: &str| {
+    let uses = ["Shape.times(1)", "list(map(Shape.times, [1]))"];
+    let is_known = |used: &str, classes: &str, calls: &str| {
+        let f = format!("    def f(self):\n        return {used}\n");
         let text = format!("{classes}class M(Model):\n    _name = 'm'\n{f}");
         let read = |p: &str| Ok(if p == "base.py" { &*text } else { "" }.to_owned());
         let config = self::config(&["m.f"], calls);
         let compiled = compile(&config, &read).unwrap();
-        report::report(&config, &compiled).slag.len()
+        report::report(&config, &compiled).slag.is_empty()
+    };
+    // Each way to name it on its own.
+    let slag = |classes: &str, calls: &str| {
+        let known = uses.map(|used| is_known(used, classes, calls));
+        assert_eq!(known[0], known[1], "{classes} {calls}");
+        usize::from(!known[0])
     };
     let shape = of("Shape", "");
     assert_eq!(slag(&shape, ""), 0);
+    // What the host has below the slice does not take the place of it.
+    assert_eq!(slag(&shape, "[boundary]\nbase = ['times']\n"), 0);
     // The last class of the name has no such method, or the name is no class.
     for again in ["class Shape(Model):\n    _name = 'z'\n", "Shape = 1\n"] {
         assert_ne!(slag(&format!("{shape}{again}"), ""), 0, "{again}");
@@ -1639,4 +1648,31 @@ fn a_static_method_is_of_the_class_that_its_name_means() {
         let calls = format!("[boundary]\ncalls = ['{call}']\ninstead = {{ '{call}' = 'x' }}\n");
         assert_ne!(slag(&shape, &calls), 0, "{call}");
     }
+}
+
+/// A call of `_()` says of which module it is and what the function around it
+/// has, and the texts are listed.
+#[test]
+fn terms_know_their_module() {
+    let text = "from odoo import _\nclass M(Model):\n    _name = 'm'\n    def f(self, **kwargs):\n        \
+                return [_('One\\t%s', 1), self.env._('Two'), lambda: _('Three')]\n";
+    let read = |p: &str| Ok(if p == "base.py" { text } else { "" }.to_owned());
+    let mut config = self::config(&["m.f"], "");
+    config
+        .aliases
+        .insert("odoo._".into(), "odoo.translate".into());
+    let compiled = compile(&config, &read).unwrap();
+    let code = emit::lib_rs(&config, &compiled);
+    let calls: Vec<&str> = code.matches("rt::translate::here(ctx, \"base\"").collect();
+    assert_eq!(calls.len(), 2, "{code}");
+    let own = "[rt::Value::Unbound, l_kwargs.clone(), l_self.clone()]";
+    assert_eq!(code.matches(own).count(), 1, "{code}");
+    assert!(
+        code.contains("rt::translate::by(ctx, \"base\", &"),
+        "{code}"
+    );
+    let files = report::files(&config, &compiled);
+    let terms: Vec<&str> = files["demo.terms.tsv"].lines().skip(2).collect();
+    let expected = [r#"base "One\t%s""#, r#"base "Three""#, r#"base "Two""#];
+    assert_eq!(terms, expected.map(|row| row.replacen(' ', "\t", 1)));
 }

@@ -150,6 +150,8 @@ pub struct Program {
     pub implements: BTreeSet<(String, String)>,
     /// The classes that the program reaches.
     pub classes: BTreeSet<String>,
+    /// The texts for people that a call of `_()` writes out, by module.
+    pub terms: BTreeSet<(String, String)>,
 }
 
 type R<T = String> = Result<T, Residual>;
@@ -680,7 +682,6 @@ impl<'a> Lowerer<'a> {
                 && let Some((model, nth)) = self.slice.static_method(module, class, last)
                 // The host is asked with records, of which there are none.
                 && !self.config.boundary.cuts(model, last)
-                && !self.config.boundary.answers(last)
             {
                 return Some(Target::Static(Unit::Method {
                     model: model.to_owned(),
@@ -1388,6 +1389,27 @@ impl<'l, 'a> Body<'l, 'a> {
                 }
             },
             _ => None,
+        }
+    }
+
+    /// Keep the text that `_()` is given, and answer in which module.
+    fn term(&mut self, given: &Arguments) -> String {
+        let module = self.l.slice.modules[self.module].name.clone();
+        if let Some(Expr::StringLiteral(text)) = given.args.first() {
+            let term = (module.clone(), text.value.to_str().to_owned());
+            self.l.out.terms.insert(term);
+        }
+        module
+    }
+
+    /// A local of the innermost function, which may be unbound.
+    fn peek(&self, name: &str) -> String {
+        let at = self.frames.iter().rposition(|frame| frame.function);
+        let mut own = self.frames[at.unwrap_or(0)..].iter().rev();
+        match own.find_map(|frame| frame.locals.get(name)) {
+            Some(Mode::Plain) => format!("l_{name}.clone()"),
+            Some(Mode::Cell) => format!("l_{name}.get({name:?}).unwrap_or(rt::Value::Unbound)"),
+            None => "rt::Value::Unbound".into(),
         }
     }
 
@@ -2742,6 +2764,15 @@ impl<'l, 'a> Body<'l, 'a> {
                 return self.fail(&*c.func, Reason::UnknownName, qualified);
             };
             return match target {
+                Target::Primitive("odoo.translate") => {
+                    let module = self.term(&c.arguments);
+                    let locals = ["context", "kwargs", "self"].map(|name| self.peek(name));
+                    let args = self.args(&c.arguments, false)?;
+                    let locals = locals.join(", ");
+                    Ok(format!(
+                        "rt::translate::here(ctx, {module:?}, [{locals}], {args})?"
+                    ))
+                }
                 Target::Primitive(name) => {
                     if let Some(code) = self.short_circuit(name, &c.arguments)? {
                         return Ok(code);
@@ -2848,6 +2879,12 @@ impl<'l, 'a> Body<'l, 'a> {
                 ));
             }
             let args = self.args(&c.arguments, CONSUMER_METHODS.contains(&name))?;
+            if name == "_" {
+                let module = self.term(&c.arguments);
+                return Ok(format!(
+                    "rt::translate::by(ctx, {module:?}, &{receiver}, {args})?"
+                ));
+            }
             return Ok(format!(
                 "rt::ops::call_method(ctx, &{receiver}, {}, {args})?",
                 string(name)
