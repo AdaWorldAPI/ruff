@@ -1,5 +1,6 @@
 //! Methods of strings, lists, tuples, dictionaries, sets and dates.
 
+use std::fmt::Write as _;
 use std::rc::Rc;
 
 use crate::call::{Args, Ctx, Params};
@@ -15,9 +16,11 @@ pub const NAMES: &[&str] = &[
     "clear",
     "copy",
     "count",
+    "date",
     "debug",
     "difference",
     "discard",
+    "encode",
     "end",
     "endswith",
     "enter_context",
@@ -29,6 +32,7 @@ pub const NAMES: &[&str] = &[
     "group",
     "groupdict",
     "groups",
+    "hexdigest",
     "index",
     "info",
     "insert",
@@ -362,6 +366,13 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 }
                 Value::Bool(!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
             }
+            "encode" => {
+                let to = p.optional("encoding")?.map(|e| text(&e)).transpose()?;
+                if to.is_some_and(|to| !matches!(&*to, "utf-8" | "utf8" | "UTF-8")) {
+                    return Err(Exc::not_lowered("encode() to anything but UTF-8"));
+                }
+                Value::Bytes(s.as_bytes().into())
+            }
             "ljust" | "rjust" | "zfill" => {
                 let width = p.required("width")?;
                 let Value::Int(width) = width else {
@@ -448,6 +459,14 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             _ => return Err(missing()),
         },
         Value::Date(d) => crate::date::method(*d, name, &mut p)?.ok_or_else(missing)?,
+        Value::DateTime(d) if name == "date" => Value::Date(d.date),
+        Value::Digest(digest) if name == "hexdigest" => {
+            let mut text = String::new();
+            for byte in &**digest {
+                let _ = write!(text, "{byte:02x}");
+            }
+            Value::str(text)
+        }
         Value::Float(f) if name == "is_integer" => Value::Bool(f.is_finite() && f.fract() == 0.0),
         Value::Int(_) if name == "is_integer" => Value::Bool(true),
         _ => return Err(missing()),

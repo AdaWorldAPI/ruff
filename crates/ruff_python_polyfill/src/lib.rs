@@ -33,7 +33,7 @@ mod value;
 
 pub use call::{Args, Cell, Ctx, Flow, Func, Function, Method, Params, func, unbound};
 pub use context::Suspended;
-pub use date::{Date, RelativeDelta};
+pub use date::{Date, DateTime, RelativeDelta};
 pub use host::{FieldType, Host, MemoryHost};
 pub use iter::{Iter, generator, iter};
 pub use sql::Sql;

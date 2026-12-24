@@ -5,6 +5,8 @@ use std::cmp::Ordering;
 use std::num::IntErrorKind;
 use std::rc::Rc;
 
+use sha2::{Digest as _, Sha256};
+
 use crate::call::{Args, Ctx, Params, call as call_value};
 use crate::iter::{Iter, iter};
 use crate::ops::{self, Op};
@@ -28,8 +30,6 @@ pub const NAMES: &[&str] = &[
     "datetime.date",
     "datetime.date.fromisoformat",
     "datetime.date.today",
-    // Of a time of day only the names: `isinstance(_, datetime)` is answered,
-    // and calling one is an error.
     "datetime.datetime",
     "datetime.datetime.combine",
     "datetime.datetime.now",
@@ -46,6 +46,7 @@ pub const NAMES: &[&str] = &[
     "frozenset",
     "getattr",
     "hasattr",
+    "hashlib.sha256",
     "int",
     "isinstance",
     "iter",
@@ -101,6 +102,8 @@ pub const NAMES: &[&str] = &[
     "sum",
     "tuple",
     "zip",
+    // Of a time of day only the names: `isinstance(_, datetime)` is answered,
+    // and calling one is an error.
 ];
 
 /// Names that are a value, not a callable.
@@ -779,6 +782,13 @@ pub fn call(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let first = p.optional("m")?.filter(|m| !m.is_none());
             Value::StackMap(Rc::new(RefCell::new(first.into_iter().collect())))
         }
+        "hashlib.sha256" => match p.optional("string")? {
+            None => Value::Digest(Sha256::digest([]).as_slice().into()),
+            Some(Value::Bytes(bytes)) => Value::Digest(Sha256::digest(bytes).as_slice().into()),
+            Some(_) => {
+                return Err(Exc::type_error("Strings must be encoded before hashing"));
+            }
+        },
         _ => crate::date::call(ctx, name, &mut p)?
             .map_or_else(|| crate::sql::call(name, &mut p), |out| Ok(Some(out)))?
             .map_or_else(

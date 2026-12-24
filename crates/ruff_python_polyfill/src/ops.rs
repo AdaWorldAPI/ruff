@@ -438,6 +438,7 @@ pub fn compare(a: &Value, b: &Value) -> R<Option<Ordering>> {
     match (a, b) {
         (Value::Str(x), Value::Str(y)) => Ok(Some(x.cmp(y))),
         (Value::Date(x), Value::Date(y)) => Ok(Some(x.cmp(y))),
+        (Value::DateTime(x), Value::DateTime(y)) => Ok(Some(x.cmp(y))),
         (Value::Days(x), Value::Days(y)) => Ok(Some(x.cmp(y))),
         (Value::Tuple(x), Value::Tuple(y)) => sequence(x, y),
         (Value::List(x), Value::List(y)) => sequence(&x.borrow(), &y.borrow()),

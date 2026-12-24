@@ -26,7 +26,7 @@ pub const NAMES: &[&str] = &[
 
 /// What [`attr`] answers besides fields and methods.
 pub(crate) const ATTRIBUTES: &[&str] = &[
-    "_fields", "_ids", "_name", "_origin", "env", "id", "ids", "pool",
+    "_fields", "_ids", "_name", "_origin", "_table", "env", "id", "ids", "pool",
 ];
 
 pub(crate) fn with_ids(r: &Records, ids: Vec<i64>) -> Value {
@@ -154,6 +154,9 @@ pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
         "env" => return Ok(Value::Env(Rc::clone(&r.env))),
         "_ids" => return Ok(Value::tuple(r.ids.iter().map(|i| Value::Int(*i)).collect())),
         "_name" => return Ok(Value::Str(Rc::clone(&r.model))),
+        "_table" if ctx.getter(&r.model, "_table").is_none() => {
+            return Ok(Value::str(r.model.replace('.', "_")));
+        }
         // Ids here are of stored records, so a record is its own origin.
         "_origin" => return Ok(Value::Records(Rc::clone(r))),
         "_fields" => return Ok(Value::Fields(Rc::clone(&r.model))),

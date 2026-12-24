@@ -4,6 +4,7 @@ Every function named case_* takes nothing. `record.py` runs them on CPython and
 writes what they return, or the exception they raise.
 """
 import calendar
+import hashlib
 import json
 import logging
 import math
@@ -1214,6 +1215,26 @@ def case_a_raise_in_finally_may_come_twice():
             except ValueError:
                 out.append(i)
     return out
+
+
+def case_moments():
+    early, late = datetime(2024, 2, 29), datetime(2024, 2, 29, 23, 5, 7, 120)
+    return [
+        early.date(), late.date() == date(2024, 2, 29), str(early), str(late), early < late, early == datetime(2024, 2, 29, 0, 0),
+        {early: 1}.get(datetime(2024, 2, 29)), early, late, datetime(1999, 12, 31, 1, 2, 3), bool(early), early == early.date(),
+    ]
+
+
+def case_moment_out_of_range():
+    return datetime(2024, 2, 29, 24)
+
+
+def case_hashes():
+    text = 'Grüße, {"a":1}'
+    return [
+        hashlib.sha256(text.encode('utf-8')).hexdigest(), hashlib.sha256('a'.encode()).hexdigest(), hashlib.sha256().hexdigest(),
+        'a'.encode() == 'a'.encode('utf-8'), 'a'.encode() == 'a', bool(''.encode()),
+    ]
 
 
 def case_managers_are_equal_to_themselves():

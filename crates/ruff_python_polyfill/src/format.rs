@@ -39,6 +39,7 @@ pub fn str(value: &Value) -> String {
     match value {
         Value::Str(s) => s.to_string(),
         Value::Date(d) => d.to_string(),
+        Value::DateTime(d) => d.to_string(),
         Value::Days(n) => crate::date::span_str(*n),
         value => repr(value),
     }
@@ -82,6 +83,7 @@ pub fn repr(value: &Value) -> String {
         Value::Float(f) => float_repr(*f),
         Value::Str(s) => quoted(s),
         Value::Date(d) => d.repr(),
+        Value::DateTime(d) => d.repr(),
         Value::Days(n) => crate::date::span_repr(*n),
         Value::Delta(r) => r.repr(),
         Value::Sql(s) => s.repr(),
