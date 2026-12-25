@@ -2590,3 +2590,66 @@ class Shadowing:
 
 def case_not_lowered_is_a_getter_that_the_class_renamed():
     return Shadowing().shown
+
+
+def scrambled(state):
+    """The next of a row of numbers that look random and are not."""
+    return (state * 1103515245 + 12345) % 2147483648
+
+
+def case_a_set_of_integers_is_in_the_order_of_cpython():
+    out = [list({855, 856, 860, 861}), list(set([861, 860, 856, 855])), list({1, 2, 7, 15, 23}), list({5, x} if (x := 13) else ())]
+    state = 20261225
+    sets = [set(), set()]
+    for step in range(900):
+        state = scrambled(state)
+        which = sets[state // 16 % len(sets)]
+        other = sets[state // 512 % len(sets)]
+        span = (20, 300, 5000, 1099511627776)[state // 8192 % 4]
+        value = state // 8 * 977 % span - span // 8
+        kind = state // 131072 % 24
+        if kind < 11:
+            which.add(value)
+        elif kind < 14:
+            which.discard(value)
+        elif kind == 14 and which:
+            which.remove(list(which)[state // 32 % len(which)])
+        elif kind == 15:
+            sets.append(set(which))
+        elif kind == 16:
+            sets.append(which | other)
+        elif kind == 17:
+            sets.append(which & other)
+        elif kind == 18:
+            sets.append(which - other)
+        elif kind == 19:
+            sets.append(which ^ other)
+        elif kind == 20:
+            which |= other
+        elif kind == 21:
+            which -= other
+        elif kind == 22:
+            sets.append({item for item in other if item % 3})
+        else:
+            sets.append(which.union(other, [value, value + 1]).difference([value]))
+        if step % 37 == 0:
+            out.append([list(one)[:12] for one in sets[-4:]])
+    out.append([sum(position * item for position, item in enumerate(one)) % 9973 for one in sets])
+    return out
+
+
+def case_a_set_takes_other_things_in_as_cpython_does():
+    numbers = {index * 7: index for index in range(9)}
+    one = set(numbers)
+    two = set()
+    two.update(numbers)
+    three = set([index * 7 for index in range(9)])
+    four = frozenset(three) | {100, 200}
+    five = three.intersection([35, 0, 999, 7], {0, 7, 35, 49})
+    six = three.difference({0: 1}, (7, 14))
+    seven = set(three)
+    seven ^= {7, 14, 1000}
+    eight = set(three)
+    eight &= {56, 0, 7, 21, 5}
+    nine = {True, 1.0, 0, 2.0, 3}
+    return [list(one), list(two), list(three), list(four), list(five), list(six), list(seven), list(eight), list(nine), list(three.copy()), list(three | three), list(three & three)]

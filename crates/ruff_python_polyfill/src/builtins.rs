@@ -1088,14 +1088,23 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             p.optional("iterable")?
                 .map_or_else(|| Ok(Vec::new()), |v| items(&v))?,
         ),
-        "set" => Value::set(Set::collect(
-            p.optional("iterable")?
-                .map_or_else(|| Ok(Vec::new()), |v| items(&v))?,
-        )?),
-        "frozenset" => Value::FrozenSet(Rc::new(Set::collect(
-            p.optional("iterable")?
-                .map_or_else(|| Ok(Vec::new()), |v| items(&v))?,
-        )?)),
+        "set" | "frozenset" => {
+            let mut made = Set::default();
+            match p.optional("iterable")? {
+                // A frozen one is its own copy.
+                Some(Value::FrozenSet(same)) if name == "frozenset" => {
+                    p.finish()?;
+                    return Ok(Value::FrozenSet(same));
+                }
+                Some(from) => crate::methods::take_in(&mut made, &from)?,
+                None => {}
+            }
+            if name == "set" {
+                Value::set(made)
+            } else {
+                Value::FrozenSet(Rc::new(made))
+            }
+        }
         "math.floor" | "math.ceil" | "math.trunc" => match p.required("x")? {
             Value::Float(f) => to_int(match name {
                 "math.floor" => f.floor(),
@@ -1498,7 +1507,7 @@ pub fn len(value: &Value) -> R<i64> {
         Value::List(l) => l.borrow().len(),
         Value::Dict(d) | Value::View(d, _) => d.borrow().map.len(),
         Value::FrozenDict(d) => d.map.len(),
-        Value::Set(_) | Value::FrozenSet(_) => value.with_set(|s| s.map.len()),
+        Value::Set(_) | Value::FrozenSet(_) => value.with_set(Set::len),
         Value::Records(r) => r.ids.len(),
         other => {
             return Err(Exc::type_error(format!(

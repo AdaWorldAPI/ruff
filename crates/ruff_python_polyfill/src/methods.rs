@@ -361,32 +361,59 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             _ => return Err(missing()),
         },
         // What only reads is the same for both kinds of set.
-        Value::Set(_) | Value::FrozenSet(_) if matches!(name, "copy" | "issubset" | "union") => {
+        Value::Set(_) | Value::FrozenSet(_)
+            if matches!(
+                name,
+                "copy" | "issubset" | "union" | "difference" | "intersection"
+            ) =>
+        {
             let own = value.with_set(Clone::clone);
-            if name == "issubset" {
-                let other = Set::collect(iter(&p.required("other")?)?.collect()?)?;
-                Value::Bool(own.map.keys().all(|k| other.map.contains_key(k)))
-            } else {
-                let mut out = own;
-                if name == "union" {
-                    for more in iter(&p.varargs())?.collect()? {
-                        out.map.extend(Set::collect(iter(&more)?.collect()?)?.map);
+            let others = iter(&p.varargs())?.collect()?;
+            let out = match name {
+                "issubset" => {
+                    let [other] = &*others else {
+                        return Err(Exc::type_error("issubset() takes exactly one argument"));
+                    };
+                    let other = as_set(other)?;
+                    return Ok(Value::Bool(own.map().keys().all(|k| other.has(k))));
+                }
+                "copy" if !others.is_empty() => {
+                    return Err(Exc::type_error("copy() takes no arguments"));
+                }
+                "copy" => own.copy(),
+                "union" => {
+                    let mut out = own.copy();
+                    for more in &others {
+                        if !same_object(value, more) {
+                            take_in(&mut out, more)?;
+                        }
+                    }
+                    out
+                }
+                "intersection" => {
+                    let mut out = None;
+                    for other in &others {
+                        let so = out.as_ref().unwrap_or(&own);
+                        // Only the first of them can be the set itself.
+                        let same = out.is_none() && same_object(value, other);
+                        out = Some(intersected(so, other, same)?);
+                    }
+                    out.unwrap_or_else(|| own.copy())
+                }
+                _ => {
+                    let mut others = others.iter();
+                    match others.next() {
+                        None => own.copy(),
+                        Some(first) => {
+                            let mut out = without(&own, first)?;
+                            for other in others {
+                                remove_all(&mut out, other)?;
+                            }
+                            out
+                        }
                     }
                 }
-                match value {
-                    Value::FrozenSet(_) => Value::FrozenSet(Rc::new(out)),
-                    _ => Value::set(out),
-                }
-            }
-        }
-        Value::Set(_) | Value::FrozenSet(_) if matches!(name, "difference" | "intersection") => {
-            let mut out = value.with_set(Clone::clone);
-            for other in iter(&p.varargs())?.collect()? {
-                let other = Set::collect(iter(&other)?.collect()?)?;
-                let common = name == "intersection";
-                out.map
-                    .retain(|key, ()| other.map.contains_key(key) == common);
-            }
+            };
             match value {
                 Value::FrozenSet(_) => Value::FrozenSet(Rc::new(out)),
                 _ => Value::set(out),
@@ -395,26 +422,29 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
         Value::Set(s) => match name {
             "add" => {
                 let key = Key::new(p.required("elem")?)?;
-                s.borrow_mut().map.insert(key, ());
+                s.borrow_mut().add(key);
                 Value::None
             }
             "discard" | "remove" => {
                 let elem = p.required("elem")?;
-                let found = s.borrow_mut().map.shift_remove(&Key::new(elem.clone())?);
-                if found.is_none() && name == "remove" {
+                let found = s.borrow_mut().discard(&Key::new(elem.clone())?);
+                if !found && name == "remove" {
                     return Err(Exc::new("KeyError", crate::format::repr(&elem)));
                 }
                 Value::None
             }
             "update" => {
                 for more in iter(&p.varargs())?.collect()? {
-                    let items = Set::collect(iter(&more)?.collect()?)?;
-                    s.borrow_mut().map.extend(items.map);
+                    // A set takes nothing in from itself.
+                    if same_object(value, &more) {
+                        continue;
+                    }
+                    take_in(&mut s.borrow_mut(), &more)?;
                 }
                 Value::None
             }
             "clear" => {
-                s.borrow_mut().map.clear();
+                s.borrow_mut().clear();
                 Value::None
             }
             _ => return Err(missing()),
@@ -716,7 +746,7 @@ impl<'a> Feed<'a> {
             Value::List(l) => l.borrow_mut().push(item),
             Value::Set(s) => {
                 let key = Key::new(item)?;
-                s.borrow_mut().map.insert(key, ());
+                s.borrow_mut().add(key);
             }
             Value::Dict(d) => {
                 let mut pair = ops::unpack(&item, 2)?;
@@ -728,4 +758,99 @@ impl<'a> Feed<'a> {
         }
         Ok(())
     }
+}
+
+/// Whether two values are one set.
+fn same_object(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Set(a), Value::Set(b)) => Rc::ptr_eq(a, b),
+        (Value::FrozenSet(a), Value::FrozenSet(b)) => Rc::ptr_eq(a, b),
+        _ => false,
+    }
+}
+
+/// What can be asked for its items, as a set that is only read.
+fn as_set(value: &Value) -> R<Set> {
+    match value {
+        Value::Set(_) | Value::FrozenSet(_) => Ok(value.with_set(Clone::clone)),
+        other => Set::collect(crate::iter(other)?.collect()?),
+    }
+}
+
+/// The keys of what is a plain dictionary and nothing more, which a set makes
+/// room for at once.
+fn plain_keys(value: &Value) -> Option<Vec<Key>> {
+    match value {
+        Value::Dict(d) if d.borrow().factory.is_none() => {
+            Some(d.borrow().map.keys().cloned().collect())
+        }
+        _ => None,
+    }
+}
+
+/// `target.update(from)`: another set as a whole, the keys of a dictionary
+/// after room is made for them, and anything else one item after the other.
+pub(crate) fn take_in(target: &mut Set, from: &Value) -> R<()> {
+    if matches!(from, Value::Set(_) | Value::FrozenSet(_)) {
+        let other = from.with_set(Clone::clone);
+        target.update(&other);
+    } else if let Some(keys) = plain_keys(from) {
+        target.update_from_keys(keys);
+    } else {
+        for item in crate::iter(from)?.collect()? {
+            target.add(Key::new(item)?);
+        }
+    }
+    Ok(())
+}
+
+/// `so & other`, where `same` says that the two are one object.
+fn intersected(so: &Set, other: &Value, same: bool) -> R<Set> {
+    if same {
+        return Ok(so.copy());
+    }
+    if matches!(other, Value::Set(_) | Value::FrozenSet(_)) {
+        return Ok(other.with_set(|other| so.intersection(other)));
+    }
+    // Of anything else, what the set has of it, in the order it comes.
+    let mut out = Set::default();
+    for item in crate::iter(other)?.collect()? {
+        let key = Key::new(item)?;
+        if so.has(&key) {
+            out.add(key);
+        }
+    }
+    Ok(out)
+}
+
+/// `so - other`.
+fn without(so: &Set, other: &Value) -> R<Set> {
+    if matches!(other, Value::Set(_) | Value::FrozenSet(_)) {
+        return Ok(other.with_set(|other| so.difference(other)));
+    }
+    if let Some(keys) = plain_keys(other) {
+        // Of a set much larger than the dictionary, a copy that loses items.
+        if (so.len() >> 2) <= keys.len() {
+            let kept = so
+                .values()
+                .filter(|item| !keys.iter().any(|key| key.0.py_eq(item)));
+            return Set::collect(kept.collect::<Vec<_>>());
+        }
+    }
+    let mut out = so.copy();
+    remove_all(&mut out, other)?;
+    Ok(out)
+}
+
+/// `so.difference_update(other)`.
+fn remove_all(so: &mut Set, other: &Value) -> R<()> {
+    if matches!(other, Value::Set(_) | Value::FrozenSet(_)) {
+        let other = other.with_set(Clone::clone);
+        so.difference_update(&other);
+        return Ok(());
+    }
+    for item in crate::iter(other)?.collect()? {
+        so.discard(&Key::new(item)?);
+    }
+    Ok(())
 }

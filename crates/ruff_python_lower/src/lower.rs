@@ -2727,7 +2727,16 @@ impl<'l, 'a> Body<'l, 'a> {
             }
             Expr::Tuple(t) => format!("rt::Value::tuple({})", self.vec(&t.elts)?),
             Expr::List(l) => format!("rt::Value::list({})", self.vec(&l.elts)?),
-            Expr::Set(s) => format!("rt::Value::set(rt::Set::collect({})?)", self.vec(&s.elts)?),
+            Expr::Set(s) => {
+                // Three constants or more are one constant to CPython, which
+                // every new set is made from.
+                let make = if s.elts.len() >= 3 && s.elts.iter().all(folds_to_a_constant) {
+                    "display"
+                } else {
+                    "collect"
+                };
+                format!("rt::Value::set(rt::Set::{make}({})?)", self.vec(&s.elts)?)
+            }
             Expr::Dict(d) => {
                 let name = self.temp("d");
                 let mut code = format!("{{ let mut {name} = rt::Dict::default(); ");
@@ -3675,6 +3684,27 @@ fn fits(name: &str, parts: &[Option<String>]) -> bool {
         anywhere = false;
     }
     anywhere || rest.is_empty()
+}
+
+/// Whether CPython's compiler makes one constant of an expression: a literal,
+/// a number with a sign, and a tuple of such.
+fn folds_to_a_constant(e: &Expr) -> bool {
+    match e {
+        Expr::NumberLiteral(_)
+        | Expr::StringLiteral(_)
+        | Expr::BytesLiteral(_)
+        | Expr::BooleanLiteral(_)
+        | Expr::NoneLiteral(_)
+        | Expr::EllipsisLiteral(_) => true,
+        Expr::UnaryOp(u) => {
+            matches!(
+                u.op,
+                ruff_python_ast::UnaryOp::USub | ruff_python_ast::UnaryOp::UAdd
+            ) && u.operand.is_number_literal_expr()
+        }
+        Expr::Tuple(t) => t.elts.iter().all(folds_to_a_constant),
+        _ => false,
+    }
 }
 
 #[cfg(test)]

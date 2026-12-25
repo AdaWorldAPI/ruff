@@ -33,6 +33,7 @@ pub mod methods;
 pub mod ops;
 pub mod recordset;
 pub mod regex;
+mod settable;
 mod sql;
 pub mod translate;
 mod value;

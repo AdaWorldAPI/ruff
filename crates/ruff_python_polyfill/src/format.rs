@@ -155,7 +155,7 @@ pub fn repr(value: &Value) -> String {
             }
         }
         Value::Set(_) | Value::FrozenSet(_) => {
-            let map = value.with_set(|s| s.map.clone());
+            let map = value.with_set(|s| s.map().clone());
             let body = join(&mut map.keys().map(|k| repr(&k.0)));
             match value {
                 _ if body.is_empty() => format!("{}()", value.type_name()),
