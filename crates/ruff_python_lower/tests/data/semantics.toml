@@ -19,3 +19,7 @@ classes = ["semantics", "collections.abc"]
 [generators.eager]
 "semantics.flattened" = "reads only its argument, which list() does not change"
 "semantics.Shape.__iter__" = "reads what nothing changes"
+
+# What the slice defines and cannot lower has the meaning that is given here.
+[aliases]
+"semantics.NOT_HERE" = "None"

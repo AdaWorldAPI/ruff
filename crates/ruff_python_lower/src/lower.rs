@@ -707,6 +707,11 @@ impl<'a> Lowerer<'a> {
     /// Follow aliases and re-exports of a qualified name.
     fn resolve(&mut self, qualified: &str) -> Option<Target> {
         for name in self.config.names(qualified) {
+            // What the configuration gives another meaning has that one, also
+            // where the slice defines the name.
+            if self.config.aliases.contains_key(&name) {
+                continue;
+            }
             if self.slice.classes.contains_key(&name) {
                 return Some(Target::Class(name));
             }
