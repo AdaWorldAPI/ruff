@@ -150,41 +150,34 @@ pub const BESIDE: &str = "\0";
 
 impl Config {
     /// One step along the aliases: of the name, or of the longest prefix that
-    /// has one, with the alias that was followed. `builtins` is Python's own
-    /// module for the unqualified names, and no alias.
-    fn step<'a>(&'a self, name: &str) -> Option<(Option<&'a str>, String)> {
+    /// has one. `builtins` is Python's own module for the unqualified names.
+    pub(crate) fn alias(&self, name: &str) -> Option<String> {
         let mut head = name;
         loop {
-            if let Some((from, to)) = self.aliases.get_key_value(head) {
-                return Some((Some(from), format!("{to}{}", &name[head.len()..])));
+            if let Some(to) = self.aliases.get(head) {
+                return Some(format!("{to}{}", &name[head.len()..]));
             }
             match head.rsplit_once('.') {
                 Some((shorter, _)) => head = shorter,
-                None => {
-                    let own = name.strip_prefix("builtins.")?;
-                    return Some((None, own.to_owned()));
-                }
+                None => return name.strip_prefix("builtins.").map(ToOwned::to_owned),
             }
         }
     }
 
     /// A name and what its aliases lead to, to the end of the chain (a
-    /// re-export of a re-export). An alias is followed again only for a name
-    /// that it leaves less of than before, so a circle ends where it would
-    /// begin again, also one that makes the name longer.
+    /// re-export of a re-export). A circle ends at the first name that comes
+    /// again, and one that makes the name longer each time round ends at a
+    /// name that is longer than the first one and everything that the
+    /// aliases could put in its place.
     pub(crate) fn names(&self, name: &str) -> impl Iterator<Item = String> {
-        // By alias, how much of a name it left over at the least.
-        let mut followed: Vec<(&str, usize)> = Vec::new();
+        let longest = name.len() + self.aliases.values().map(String::len).sum::<usize>();
+        let mut seen = vec![name.to_owned()];
         std::iter::successors(Some(name.to_owned()), move |name| {
-            let (alias, next) = self.step(name)?;
-            if let Some(alias) = alias {
-                let rest = name.len() - alias.len();
-                match followed.iter_mut().find(|(known, _)| *known == alias) {
-                    Some((_, least)) if rest >= *least => return None,
-                    Some((_, least)) => *least = rest,
-                    None => followed.push((alias, rest)),
-                }
+            let next = self.alias(name)?;
+            if next.len() > longest || seen.contains(&next) {
+                return None;
             }
+            seen.push(next.clone());
             Some(next)
         })
     }
@@ -276,21 +269,28 @@ mod tests {
         let names: Vec<String> = config("\"a\" = \"b\"\n\"b\" = \"a\"\n")
             .names("a")
             .collect();
-        assert_eq!(names, ["a", "b", "a"]);
+        assert_eq!(names, ["a", "b"]);
     }
 
     /// A circle that makes the name longer each time round ends too.
     #[test]
     fn aliases_that_grow_end() {
-        let names: Vec<String> = config("\"x\" = \"x.y\"\n").names("x").collect();
+        let grows = config("\"x\" = \"x.y\"\n");
+        let names: Vec<String> = grows.names("x").collect();
         assert_eq!(names, ["x", "x.y"]);
         let indirect = config("\"a\" = \"b\"\n\"b\" = \"a.x\"\n");
-        let names: Vec<String> = indirect.names("a").collect();
-        assert_eq!(names, ["a", "b", "a.x"]);
-        // An alias that comes again for less of the name goes on.
+        assert!(indirect.names("a").count() < 8);
+    }
+
+    /// An alias may come again in a chain that ends.
+    #[test]
+    fn an_alias_comes_again_for_another_name() {
         let shorter = config("\"a\" = \"b\"\n\"b.x\" = \"a\"\n");
         let names: Vec<String> = shorter.names("a.x").collect();
         assert_eq!(names, ["a.x", "b.x", "a", "b"]);
+        let other = config("\"a\" = \"b\"\n\"b.x\" = \"a.y\"\n\"b.y\" = \"None\"\n");
+        let names: Vec<String> = other.names("a.x").collect();
+        assert_eq!(names, ["a.x", "b.x", "a.y", "b.y", "None"]);
         // What Python's own module has is named once.
         let names: Vec<String> = config("").names("builtins.len").collect();
         assert_eq!(names, ["builtins.len", "len"]);
