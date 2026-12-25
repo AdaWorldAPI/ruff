@@ -75,6 +75,20 @@ pub struct Slice {
     /// The class of a module here that every model has below what it names.
     #[serde(default)]
     pub base: Option<Base>,
+    /// What the names of the modules begin with that are of a part of the
+    /// application which may not be installed, as `odoo.addons.`: the part is
+    /// what follows, up to the next dot. A method that such a module adds on
+    /// top of another part's runs only where the host has the part.
+    #[serde(default)]
+    pub parts: Option<String>,
+}
+
+impl Slice {
+    /// The part of the application that a module is of, if it is of one.
+    pub(crate) fn part<'a>(&self, module: &'a str) -> Option<&'a str> {
+        let rest = module.strip_prefix(self.parts.as_deref()?)?;
+        rest.split('.').next().filter(|part| !part.is_empty())
+    }
 }
 
 /// The class that every model derives from. Its methods are compiled as those of

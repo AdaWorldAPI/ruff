@@ -1099,9 +1099,39 @@ impl<'l, 'a> Body<'l, 'a> {
         }
         let body = self.function_body(&def.parameters, &def.body, &scope, def.name.as_str())?;
         let frame = self.path[0].clone();
+        let installed = self.where_installed();
         Ok(format!(
-            "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\n    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {{\n{body}    }};\n    rt::call::pending()?;\n    rt::call::left(run(ctx, {args}), {frame:?})\n}}\n"
+            "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\n{installed}    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {{\n{body}    }};\n    rt::call::pending()?;\n    rt::call::left(run(ctx, {args}), {frame:?})\n}}\n"
         ))
+    }
+
+    /// For a method that a part of the application puts on top of another
+    /// part's: where the host does not have the part, the method below it runs
+    /// in its place, as if the part had never defined one.
+    fn where_installed(&mut self) -> String {
+        let Some((model, own, nth)) = self.owner.clone() else {
+            return String::new();
+        };
+        let slice = self.l.slice;
+        let definitions = self.l.definitions(&model, &own);
+        let parts = &self.l.config.slice;
+        let part = |nth: usize| parts.part(&slice.modules[definitions[nth].module].name);
+        let (Some(below), Some(here)) = (nth.checked_sub(1), part(nth)) else {
+            return String::new();
+        };
+        if (0..nth).all(|nth| part(nth) == Some(here)) {
+            return String::new();
+        }
+        let unit = Unit::Method {
+            model,
+            name: own,
+            nth: below,
+        };
+        let ident = self.l.rust_ident(&unit);
+        self.l.enqueue(unit);
+        format!(
+            "    if !rt::call::installed(ctx, {here:?})? {{\n        return self::{ident}(ctx, args);\n    }}\n"
+        )
     }
 
     /// What the texts that a decorator is given say, as expressions.

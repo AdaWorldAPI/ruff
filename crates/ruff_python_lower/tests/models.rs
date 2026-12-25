@@ -192,7 +192,7 @@ fn running() -> Config {
     ];
     config(
         roots,
-        "classes = ['base']\n[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n\
+        "parts = ''\nclasses = ['base']\n[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n\
          [decorators]\n'app.tools.remembered' = 'kept'\n",
     )
 }
@@ -225,6 +225,27 @@ fn the_generated_methods_run() {
         code == std::fs::read_to_string(&path).unwrap(),
         "run with LOWER_BLESS=1 and review the diff"
     );
+
+    // Where the extension is not installed, what it puts on top of the base's
+    // methods does not run.
+    let mut without = rt::MemoryHost::default();
+    without.absent.push("ext".into());
+    for (id, side) in [(1, 3), (2, 5)] {
+        for field in ["width", "height"] {
+            without.define("shape", field, rt::FieldType::Int);
+            without.put("shape", id, field, rt::Value::Int(side));
+        }
+    }
+    let ctx =
+        rt::Ctx::new(Rc::new(without), generated::METHODS, 12).with_classes(generated::CLASSES);
+    let shapes = rt::Value::records("shape", vec![1, 2], Rc::default());
+    let none = rt::Value::records("shape", Vec::new(), Rc::default());
+    let total = rt::ops::call_method(&ctx, &none, "total", rt::Args::new().pos(shapes.clone()));
+    let total = total.unwrap();
+    assert!(total.py_eq(&rt::Value::Int(9 + 25)), "{total:?}");
+    let by = rt::Args::new().kw("by", rt::Value::Int(1));
+    let measured = rt::ops::call_method(&ctx, &shapes, "measured", by).unwrap();
+    assert_eq!(rt::format::repr(&measured), "8");
 
     let mut host = rt::MemoryHost::default();
     for field in ["width", "height"] {

@@ -469,6 +469,11 @@ pub fn raise(ctx: &Ctx, value: &Value) -> Exc {
     }
 }
 
+/// Whether the host has a part of the application, for a method of that part.
+pub fn installed(ctx: &Ctx, part: &str) -> R<bool> {
+    ctx.host.installed(part)
+}
+
 /// What a special method raised where nothing could say so belongs to who
 /// calls, and not to the function or the `try` that begins.
 pub fn pending() -> R<()> {
