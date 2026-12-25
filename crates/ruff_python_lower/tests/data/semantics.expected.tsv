@@ -11,6 +11,7 @@ case_a_tee_is_asked_while_it_asks	[0, [1], [0, 1], ['cannot re-enter the tee ite
 case_a_tee_that_is_far_ahead	[19999900000, 0, 1]
 case_a_time_after_the_last	'date value out of range'
 case_aliasing	[[1, 2, 3], True, [1, 2, 3, 4], {'x': {'n': 1.5, 'items': ['i']}, 'y': {'n': 0.0, 'items': []}}, [[0, 7], [0, 7]], (1,), (1, 2)]
+case_an_alias_goes_before_what_the_slice_defines	[None, True]
 case_an_empty_match_before_characters	[['', '', '', ''], ['', 'a', '', '', 'a', ''], '---b-', ['', '', '', 'aa', '', '', 'b', '', ''], ['', '', 'b', 'x', '', 'b', ''], '-é-a-', ['', '', 'b', ''], 2000000]
 case_an_except_lets_others_pass	!ZeroDivisionError
 case_assignment_expressions	[[1, 2, 3], 'now', 1.5, 7, 4, 12, 'now', datetime.timedelta(days=3652058), 1, 2]

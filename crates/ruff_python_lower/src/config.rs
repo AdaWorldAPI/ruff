@@ -164,10 +164,26 @@ impl Config {
         }
     }
 
-    /// A name and what its aliases lead to. They may chain (a re-export of a
-    /// re-export), but not in a circle.
+    /// A name and what its aliases lead to, to the end of the chain (a
+    /// re-export of a re-export). A circle ends at the first name that comes
+    /// again, and one that makes the name longer each time round ends at a
+    /// name that is longer than the first one and all aliases together, with
+    /// what they stand for: no alias is so long that it would still apply.
     pub(crate) fn names(&self, name: &str) -> impl Iterator<Item = String> {
-        std::iter::successors(Some(name.to_owned()), |name| self.alias(name)).take(8)
+        let aliases = self.aliases.iter();
+        let longest = name.len()
+            + aliases
+                .map(|(from, to)| from.len() + to.len())
+                .sum::<usize>();
+        let mut seen = vec![name.to_owned()];
+        std::iter::successors(Some(name.to_owned()), move |name| {
+            let next = self.alias(name)?;
+            if next.len() > longest || seen.contains(&next) {
+                return None;
+            }
+            seen.push(next.clone());
+            Some(next)
+        })
     }
 }
 
@@ -227,4 +243,62 @@ pub(crate) fn is_method(call: &str, model: &str, method: &str) -> bool {
 pub struct Generators {
     #[serde(default)]
     pub eager: BTreeMap<String, String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Config;
+
+    fn config(aliases: &str) -> Config {
+        let text = format!(
+            "namespace = \"n\"\nsource_env = \"E\"\nsource_revision = \"r\"\noutput = \".\"\nharvest = \".\"\n\
+             [slice]\nmodules = []\nroots = []\n[aliases]\n{aliases}"
+        );
+        toml::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn aliases_are_followed_to_their_end() {
+        let rows: Vec<String> = (0..12)
+            .map(|n| format!("\"a{n}\" = \"a{}\"", n + 1))
+            .collect();
+        let chain = rows.join("\n");
+        let names: Vec<String> = config(&chain).names("a0.x").collect();
+        assert_eq!(names.len(), 13);
+        assert_eq!(names.last().map(String::as_str), Some("a12.x"));
+    }
+
+    #[test]
+    fn aliases_in_a_circle_end_where_they_began() {
+        let names: Vec<String> = config("\"a\" = \"b\"\n\"b\" = \"a\"\n")
+            .names("a")
+            .collect();
+        assert_eq!(names, ["a", "b"]);
+    }
+
+    /// A circle that makes the name longer each time round ends too.
+    #[test]
+    fn aliases_that_grow_end() {
+        let grows = config("\"x\" = \"x.y\"\n");
+        assert_eq!(grows.names("x").last().as_deref(), Some("x.y.y"));
+        let indirect = config("\"a\" = \"b\"\n\"b\" = \"a.x\"\n");
+        assert!(indirect.names("a").count() < 20);
+    }
+
+    /// An alias may come again in a chain that ends.
+    #[test]
+    fn an_alias_comes_again_for_another_name() {
+        let shorter = config("\"a\" = \"b\"\n\"b.x\" = \"a\"\n");
+        let names: Vec<String> = shorter.names("a.x").collect();
+        assert_eq!(names, ["a.x", "b.x", "a", "b"]);
+        let other = config("\"a\" = \"b\"\n\"b.x\" = \"a.y\"\n\"b.y\" = \"None\"\n");
+        let names: Vec<String> = other.names("a.x").collect();
+        assert_eq!(names, ["a.x", "b.x", "a.y", "b.y", "None"]);
+        // A name may grow until it is one that has an alias.
+        let grows = config("\"a\" = \"a.x\"\n\"a.x.x.x.x\" = \"None\"\n");
+        assert_eq!(grows.names("a").last().as_deref(), Some("None"));
+        // What Python's own module has is named once.
+        let names: Vec<String> = config("").names("builtins.len").collect();
+        assert_eq!(names, ["builtins.len", "len"]);
+    }
 }

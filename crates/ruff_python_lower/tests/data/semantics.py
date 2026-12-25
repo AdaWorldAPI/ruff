@@ -35,6 +35,8 @@ WORD = re.compile(r'\w+')
 _logger = logging.getLogger(__name__)
 UNSET = object()
 TWICE = 1
+# Nothing, in a way that is not lowered: the configuration says what it is.
+NOT_HERE = f'{TWICE=}' and None
 if LIMITS:
     TWICE = 2
 
@@ -694,6 +696,10 @@ def case_literals_of_a_text():
         except TypeError:
             out.append('TypeError')
     return out
+
+
+def case_an_alias_goes_before_what_the_slice_defines():
+    return [NOT_HERE, NOT_HERE is None]
 
 
 def case_slices_with_a_step():
