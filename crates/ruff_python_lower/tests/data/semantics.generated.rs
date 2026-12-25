@@ -876,6 +876,57 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_a_replacement_names_what_was_matched")
 }
 
+/// `semantics.case_a_set_is_tidied_after_items_are_taken_out_one_by_one`, semantics.py:2658-2671
+pub fn semantics__case_a_set_is_tidied_after_items_are_taken_out_one_by_one(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_set_is_tidied_after_items_are_taken_out_one_by_one", args);
+p.finish()?;
+let l_growing = rt::unbound();
+let mut l_less = rt::Value::Unbound;
+let mut l_numbers = rt::Value::Unbound;
+let mut l_refused = rt::Value::Unbound;
+let mut l_words = rt::Value::Unbound;
+l_numbers = rt::builtins::call(ctx, "set", rt::Args::new().pos(rt::ops::binary(rt::ops::Op::Add, &rt::Value::list(vec![rt::Value::Int(32)]), &rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::builtins::call(ctx, "range", rt::Args::new().pos(rt::Value::Int(20)))?))?)?))?;
+l_less = rt::ops::call_method(ctx, &rt::call::load(&l_numbers, "numbers")?, "difference", rt::Args::new().pos(rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::builtins::call(ctx, "range", rt::Args::new().pos(rt::Value::Int(18)))?))?))?;
+rt::ops::call_method(ctx, &rt::call::load(&l_less, "less")?, "add", rt::Args::new().pos(rt::Value::Int(40)))?;
+rt::ops::call_method(ctx, &rt::call::load(&l_less, "less")?, "add", rt::Args::new().pos(rt::Value::Int(8)))?;
+l_growing.set(rt::Value::set(rt::Set::collect(vec![rt::Value::Int(1)])?));
+rt::ops::call_method(ctx, &l_growing.get("growing")?, "update", rt::Args::new().pos(rt::builtins::call(ctx, "map", rt::Args::new().pos({
+let l_growing = l_growing.clone();
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+let mut l_item = p.required("item")?;
+p.finish()?;
+Ok(rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_item, "item")?, &rt::builtins::call(ctx, "len", rt::Args::new().pos(l_growing.get("growing")?))?)?)
+})
+}).pos(rt::Value::list(vec![rt::Value::Int(10), rt::Value::Int(20)])))?))?;
+{
+let flow1: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::call_method(ctx, &rt::Value::set(rt::Set::collect(vec![rt::Value::Int(1)])?), "issubset", rt::Args::new().pos(rt::Value::list(vec![rt::Value::Int(1)])).kw("unexpected", rt::Value::Bool(true)))?;
+l_refused = rt::Value::Bool(false);
+Ok(rt::Flow::Next)
+})()) };
+match flow1 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v2)) => {
+return Ok(v2);
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e3) if matches!(&*e3.kind, "TypeError") => {
+l_refused = rt::Value::Bool(true);
+}
+Err(e3) => return Err(e3),
+}
+}
+l_words = { let mut d4 = rt::Dict::default(); d4.insert(rt::Value::str("b"), rt::Value::Int(1))?; rt::Value::dict(d4) };
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_less, "less")?))?, rt::builtins::call(ctx, "sorted", rt::Args::new().pos(l_growing.get("growing")?))?, rt::call::load(&l_refused, "refused")?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::Value::set(rt::Set::display(vec![rt::Value::Int(1), rt::Value::Int(2), rt::Value::Int(3)])?), "difference", rt::Args::new().pos(rt::call::load(&l_words, "words")?).pos(rt::Value::list(vec![rt::Value::Int(2)])))?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::builtins::call(ctx, "set", rt::Args::new().pos(rt::builtins::call(ctx, "range", rt::Args::new().pos(rt::Value::Int(40)))?))?, "difference", rt::Args::new().pos({ let mut d5 = rt::Dict::default(); d5.insert(rt::Value::Int(5), rt::Value::Int(0))?; d5.insert(rt::Value::Int(6), rt::Value::Int(0))?; rt::Value::dict(d5) }))?))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_set_is_tidied_after_items_are_taken_out_one_by_one")
+}
+
 /// `semantics.case_a_set_of_integers_is_in_the_order_of_cpython`, semantics.py:2600-2638
 pub fn semantics__case_a_set_of_integers_is_in_the_order_of_cpython(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -9751,6 +9802,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_a_raise_in_finally_raises_what_is_pending", semantics__case_a_raise_in_finally_raises_what_is_pending),
     ("semantics.case_a_replacement_is_read_as_python_reads_it", semantics__case_a_replacement_is_read_as_python_reads_it),
     ("semantics.case_a_replacement_names_what_was_matched", semantics__case_a_replacement_names_what_was_matched),
+    ("semantics.case_a_set_is_tidied_after_items_are_taken_out_one_by_one", semantics__case_a_set_is_tidied_after_items_are_taken_out_one_by_one),
     ("semantics.case_a_set_of_integers_is_in_the_order_of_cpython", semantics__case_a_set_of_integers_is_in_the_order_of_cpython),
     ("semantics.case_a_set_takes_other_things_in_as_cpython_does", semantics__case_a_set_takes_other_things_in_as_cpython_does),
     ("semantics.case_a_span_without_an_opposite", semantics__case_a_span_without_an_opposite),

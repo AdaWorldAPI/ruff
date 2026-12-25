@@ -50,16 +50,6 @@ enum Slot {
     Full(i64, Key),
 }
 
-/// What putting an item into the table did to the order of the others.
-pub(crate) enum Added {
-    /// It was there already.
-    Known,
-    /// It took a slot, and so many items are before it now.
-    At(usize),
-    /// The table was made anew: every item may have another place.
-    Moved,
-}
-
 #[derive(Debug, Clone)]
 pub(crate) struct Table {
     slots: Vec<Slot>,
@@ -176,13 +166,8 @@ impl Table {
         self.find(hash, key).is_some()
     }
 
-    /// How many items are before a slot.
-    fn before(&self, at: usize) -> usize {
-        let full = |slot: &&Slot| matches!(slot, Slot::Full(..));
-        self.slots[..at].iter().filter(full).count()
-    }
-
-    pub(crate) fn add(&mut self, hash: i64, key: Key) -> Added {
+    /// Whether the item is new.
+    pub(crate) fn add(&mut self, hash: i64, key: Key) -> bool {
         // The last slot that an item was removed from, on the way to the
         // first one that was never used, is taken before that one.
         let mut freed = None;
@@ -194,24 +179,21 @@ impl Table {
                     break;
                 }
                 Slot::Dummy => freed = Some(at),
-                Slot::Full(other, known) if *other == hash && *known == key => {
-                    return Added::Known;
-                }
+                Slot::Full(other, known) if *other == hash && *known == key => return false,
                 Slot::Full(..) => {}
             }
         }
         self.used += 1;
         if let Some(at) = freed {
             self.slots[at] = Slot::Full(hash, key);
-            return Added::At(self.before(at));
+            return true;
         }
         self.fill += 1;
         self.slots[unused] = Slot::Full(hash, key);
-        if self.fill * 5 < self.mask() * 3 {
-            return Added::At(self.before(unused));
+        if self.fill * 5 >= self.mask() * 3 {
+            self.resize(self.grown());
         }
-        self.resize(self.grown());
-        Added::Moved
+        true
     }
 
     /// The size that a table which is too full asks for.
@@ -346,7 +328,11 @@ impl Table {
         for (hash, key) in other.full() {
             self.discard(hash, &key);
         }
-        // More than a quarter of removed items are cleared away.
+        self.tidy();
+    }
+
+    /// A table of which more than a quarter are removed items is made anew.
+    pub(crate) fn tidy(&mut self) {
         if self.fill - self.used > self.mask() / 4 {
             self.resize(self.grown());
         }

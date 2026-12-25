@@ -1096,7 +1096,7 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                     p.finish()?;
                     return Ok(Value::FrozenSet(same));
                 }
-                Some(from) => crate::methods::take_in(&mut made, &from)?,
+                Some(from) => made.take_in(crate::methods::source(&from)?),
                 None => {}
             }
             if name == "set" {

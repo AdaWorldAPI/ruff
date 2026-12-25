@@ -506,13 +506,13 @@ fn order(a: &Value, b: &Value) -> R<Option<Ordering>> {
                 b.with_set(|y| {
                     // As in a sequence, both may hold the same NaN or not. What
                     // has a NaN in it is not equal to itself here.
-                    let has_nan = |s: &Set| s.map().keys().any(|k| !k.0.py_eq(&k.0));
+                    let has_nan = |s: &Set| s.keys().any(|k| !k.0.py_eq(&k.0));
                     if has_nan(x) && has_nan(y) {
                         return Err(Exc::not_lowered("comparing sets that both have a NaN"));
                     }
                     Ok(inclusion(
-                        x.map().keys().all(|k| y.has(k)),
-                        y.map().keys().all(|k| x.has(k)),
+                        x.keys().all(|k| y.has(k)),
+                        y.keys().all(|k| x.has(k)),
                     ))
                 })
             })

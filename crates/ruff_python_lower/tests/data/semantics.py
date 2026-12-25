@@ -2653,3 +2653,19 @@ def case_a_set_takes_other_things_in_as_cpython_does():
     eight &= {56, 0, 7, 21, 5}
     nine = {True, 1.0, 0, 2.0, 3}
     return [list(one), list(two), list(three), list(four), list(five), list(six), list(seven), list(eight), list(nine), list(three.copy()), list(three | three), list(three & three)]
+
+
+def case_a_set_is_tidied_after_items_are_taken_out_one_by_one():
+    numbers = set([32] + list(range(20)))
+    less = numbers.difference(list(range(18)))
+    less.add(40)
+    less.add(8)
+    growing = {1}
+    growing.update(map(lambda item: item + len(growing), [10, 20]))
+    try:
+        {1}.issubset([1], unexpected=True)
+        refused = False
+    except TypeError:
+        refused = True
+    words = {'b': 1}
+    return [list(less), sorted(growing), refused, list({1, 2, 3}.difference(words, [2])), list(set(range(40)).difference({5: 0, 6: 0}))]

@@ -12,7 +12,7 @@ use crate::date::{Date, DateTime, RelativeDelta};
 use crate::domain::Domain;
 use crate::iter::{Iter, Part};
 use crate::regex::Match;
-use crate::settable::{self, Added, Table};
+use crate::settable::{self, Table};
 use crate::sql::Sql;
 
 /// A raised Python exception.
@@ -189,14 +189,15 @@ impl Dict {
     }
 }
 
-/// A set. Its items are in the order in which CPython gives them where that
-/// is the same on every run, which it is for integers; otherwise in the order
-/// in which they were put in.
+/// A set. It gives its items in the order in which CPython gives them where
+/// that is the same on every run, which it is for integers; otherwise in the
+/// order in which they were put in.
 #[derive(Debug, Clone)]
 pub struct Set {
-    /// The items, in the order in which the set gives them.
+    /// The items. In the order of insertion when there is no table.
     map: IndexMap<Key, ()>,
-    /// CPython's table of them, while every item has a hash that is known.
+    /// CPython's table of them, while every item has a hash that is known:
+    /// the order of the items is the order of its slots then.
     table: Option<Table>,
 }
 
@@ -225,11 +226,6 @@ impl Set {
         Ok(Self::collect(values)?.copy())
     }
 
-    /// The items, in the order in which the set gives them.
-    pub fn map(&self) -> &IndexMap<Key, ()> {
-        &self.map
-    }
-
     pub fn len(&self) -> usize {
         self.map.len()
     }
@@ -246,45 +242,77 @@ impl Set {
         self.map.contains_key(key)
     }
 
-    pub fn values(&self) -> impl Iterator<Item = Value> + '_ {
-        self.map.keys().map(|k| k.0.clone())
+    /// The items, in the order in which the set gives them.
+    pub fn keys(&self) -> impl Iterator<Item = &Key> {
+        let (table, map) = match &self.table {
+            Some(table) => (Some(table.keys()), None),
+            None => (None, Some(self.map.keys())),
+        };
+        table.into_iter().flatten().chain(map.into_iter().flatten())
     }
 
-    /// The order of the table is the order of the items.
-    fn follow(&mut self) {
-        if let Some(table) = &self.table {
-            self.map = table.keys().map(|key| (key.clone(), ())).collect();
+    pub fn values(&self) -> impl Iterator<Item = Value> + '_ {
+        self.keys().map(|k| k.0.clone())
+    }
+
+    /// A set of the items of a table.
+    fn of(table: Table) -> Self {
+        Self {
+            map: table.keys().map(|key| (key.clone(), ())).collect(),
+            table: Some(table),
+        }
+    }
+
+    /// A set without a table, of items in the order they are given in.
+    fn unordered<'a>(keys: impl Iterator<Item = &'a Key>) -> Self {
+        Self {
+            map: keys.map(|key| (key.clone(), ())).collect(),
+            table: None,
         }
     }
 
     /// With an item whose hash differs from run to run there is no order to
-    /// follow: the items stay as they are and new ones come last.
+    /// follow: the items stay in the order they have and new ones come last.
     fn forget(&mut self) {
-        self.table = None;
+        if let Some(table) = self.table.take() {
+            self.map = table.keys().map(|key| (key.clone(), ())).collect();
+        }
     }
 
     /// `set.add(key)`.
     pub fn add(&mut self, key: Key) {
-        let (Some(table), Some(hash)) = (&mut self.table, settable::hash_of(&key.0)) else {
-            self.forget();
-            self.map.insert(key, ());
-            return;
-        };
-        match table.add(hash, key.clone()) {
-            Added::Known => {}
-            Added::At(at) => {
-                self.map.shift_insert(at, key, ());
+        match (&mut self.table, settable::hash_of(&key.0)) {
+            (Some(table), Some(hash)) => {
+                if table.add(hash, key.clone()) {
+                    self.map.insert(key, ());
+                }
             }
-            Added::Moved => self.follow(),
+            _ => {
+                self.forget();
+                self.map.insert(key, ());
+            }
         }
     }
 
     /// `set.discard(key)`. Whether it was there.
     pub fn discard(&mut self, key: &Key) -> bool {
-        if let (Some(table), Some(hash)) = (&mut self.table, settable::hash_of(&key.0)) {
-            table.discard(hash, key);
+        match (&mut self.table, settable::hash_of(&key.0)) {
+            (Some(table), Some(hash)) => {
+                table.discard(hash, key);
+                self.map.swap_remove(key).is_some()
+            }
+            // What has no hash that is known is not in a table.
+            (Some(_), None) => false,
+            (None, _) => self.map.shift_remove(key).is_some(),
         }
-        self.map.shift_remove(key).is_some()
+    }
+
+    /// What CPython does after it took items out one by one: a table of
+    /// which more than a quarter are removed items is made anew.
+    pub fn tidy(&mut self) {
+        if let Some(table) = &mut self.table {
+            table.tidy();
+        }
     }
 
     /// `set.clear()`.
@@ -295,27 +323,21 @@ impl Set {
     /// `set(other)` and `other.copy()`.
     #[must_use]
     pub fn copy(&self) -> Self {
-        let mut new = Self {
+        Self {
             map: self.map.clone(),
             table: self.table.as_ref().map(Table::copy),
-        };
-        new.follow();
-        new
+        }
     }
 
     /// `set.update(other)` for another set.
     pub fn update(&mut self, other: &Self) {
-        match (&mut self.table, &other.table) {
-            (Some(table), Some(more)) => {
-                table.merge(more);
-                self.follow();
-            }
-            _ => {
-                self.forget();
-                self.map
-                    .extend(other.map.keys().map(|key| (key.clone(), ())));
-            }
+        if let (Some(table), Some(more)) = (&mut self.table, &other.table) {
+            table.merge(more);
+        } else {
+            self.forget();
         }
+        let new = other.keys().map(|key| (key.clone(), ()));
+        self.map.extend(new);
     }
 
     /// `set.update(d)` for a dictionary: room for its keys is made at once,
@@ -323,7 +345,6 @@ impl Set {
     pub fn update_from_keys(&mut self, keys: Vec<Key>) {
         if let Some(table) = &mut self.table {
             table.expect(keys.len());
-            self.follow();
         }
         for key in keys {
             self.add(key);
@@ -342,14 +363,7 @@ impl Set {
     #[must_use]
     pub fn intersection(&self, other: &Self) -> Self {
         match (&self.table, &other.table) {
-            (Some(a), Some(b)) => {
-                let mut new = Self {
-                    map: IndexMap::default(),
-                    table: Some(a.intersection(b)),
-                };
-                new.follow();
-                new
-            }
+            (Some(a), Some(b)) => Self::of(a.intersection(b)),
             _ => {
                 // Of the smaller one, as CPython walks it.
                 let (walked, asked) = if other.len() > self.len() {
@@ -357,11 +371,7 @@ impl Set {
                 } else {
                     (other, self)
                 };
-                let kept = walked.map.keys().filter(|key| asked.has(key));
-                Self {
-                    map: kept.map(|key| (key.clone(), ())).collect(),
-                    table: None,
-                }
+                Self::unordered(walked.keys().filter(|key| asked.has(key)))
             }
         }
     }
@@ -370,52 +380,37 @@ impl Set {
     #[must_use]
     pub fn difference(&self, other: &Self) -> Self {
         match (&self.table, &other.table) {
-            (Some(a), Some(b)) => {
-                let mut new = Self {
-                    map: IndexMap::default(),
-                    table: Some(a.difference(b)),
-                };
-                new.follow();
-                new
-            }
-            _ => {
-                let kept = self.map.keys().filter(|key| !other.has(key));
-                Self {
-                    map: kept.map(|key| (key.clone(), ())).collect(),
-                    table: None,
-                }
-            }
+            (Some(a), Some(b)) => Self::of(a.difference(b)),
+            _ => Self::unordered(self.keys().filter(|key| !other.has(key))),
         }
     }
 
     /// `a -= b`, for another set than `a`.
     pub fn difference_update(&mut self, other: &Self) {
-        match (&mut self.table, &other.table) {
-            (Some(table), Some(less)) => {
-                table.difference_update(less);
-                self.follow();
-            }
-            _ => {
-                self.forget();
-                self.map.retain(|key, ()| !other.has(key));
-            }
+        if let (Some(table), Some(less)) = (&mut self.table, &other.table) {
+            table.difference_update(less);
+            self.map.retain(|key, ()| !other.has(key));
+        } else {
+            self.forget();
+            self.map.retain(|key, ()| !other.has(key));
         }
     }
 
     /// `a ^= b`, for another set than `a`.
     pub fn symmetric_difference_update(&mut self, other: &Self) {
-        match (&mut self.table, &other.table) {
-            (Some(table), Some(more)) => {
-                table.symmetric_difference_update(more);
-                self.follow();
-            }
-            _ => {
-                self.forget();
-                for key in other.map.keys() {
-                    if self.map.shift_remove(key).is_none() {
-                        self.map.insert(key.clone(), ());
-                    }
-                }
+        if let (Some(table), Some(more)) = (&mut self.table, &other.table) {
+            table.symmetric_difference_update(more);
+        } else {
+            self.forget();
+        }
+        for key in other.keys() {
+            // Without a table the order of the items is that of the map.
+            let was_there = match self.table {
+                Some(_) => self.map.swap_remove(key),
+                None => self.map.shift_remove(key),
+            };
+            if was_there.is_none() {
+                self.map.insert(key.clone(), ());
             }
         }
     }
@@ -712,11 +707,7 @@ impl Value {
                 same || dict_eq(self, other)
             }
             (Self::Set(_) | Self::FrozenSet(_), Self::Set(_) | Self::FrozenSet(_)) => self
-                .with_set(|a| {
-                    other.with_set(|b| {
-                        a.map.len() == b.map.len() && a.map.keys().all(|k| b.map.contains_key(k))
-                    })
-                }),
+                .with_set(|a| other.with_set(|b| a.len() == b.len() && a.keys().all(|k| b.has(k)))),
             (Self::Records(a), Self::Records(b)) => {
                 a.model == b.model
                     && a.ids.iter().all(|i| b.ids.contains(i))

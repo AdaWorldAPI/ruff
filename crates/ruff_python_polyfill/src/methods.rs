@@ -375,7 +375,8 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                         return Err(Exc::type_error("issubset() takes exactly one argument"));
                     };
                     let other = as_set(other)?;
-                    return Ok(Value::Bool(own.map().keys().all(|k| other.has(k))));
+                    p.finish()?;
+                    return Ok(Value::Bool(own.keys().all(|k| other.has(k))));
                 }
                 "copy" if !others.is_empty() => {
                     return Err(Exc::type_error("copy() takes no arguments"));
@@ -385,7 +386,7 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                     let mut out = own.copy();
                     for more in &others {
                         if !same_object(value, more) {
-                            take_in(&mut out, more)?;
+                            out.take_in(source(more)?);
                         }
                     }
                     out
@@ -439,7 +440,20 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                     if same_object(value, &more) {
                         continue;
                     }
-                    take_in(&mut s.borrow_mut(), &more)?;
+                    // A set or a dictionary is taken in as it is now. Of
+                    // anything else each item goes in as it comes, and the
+                    // set is not held while the next one is asked for, which
+                    // may read the set.
+                    if matches!(more, Value::Set(_) | Value::FrozenSet(_)) || is_plain_dict(&more) {
+                        let from = source(&more)?;
+                        s.borrow_mut().take_in(from);
+                        continue;
+                    }
+                    let mut items = iter(&more)?;
+                    while let Some(item) = items.next()? {
+                        let key = Key::new(item)?;
+                        s.borrow_mut().add(key);
+                    }
                 }
                 Value::None
             }
@@ -777,31 +791,44 @@ fn as_set(value: &Value) -> R<Set> {
     }
 }
 
-/// The keys of what is a plain dictionary and nothing more, which a set makes
-/// room for at once.
-fn plain_keys(value: &Value) -> Option<Vec<Key>> {
-    match value {
-        Value::Dict(d) if d.borrow().factory.is_none() => {
-            Some(d.borrow().map.keys().cloned().collect())
+/// What a set takes in with `update`.
+pub(crate) enum Source {
+    /// Another set, as a whole.
+    Set(Set),
+    /// The keys of a plain dictionary, which room is made for at once.
+    Keys(Vec<Key>),
+    /// Anything else, one item after the other.
+    Items(Vec<Key>),
+}
+
+impl Set {
+    /// `self.update(from)`.
+    pub(crate) fn take_in(&mut self, from: Source) {
+        match from {
+            Source::Set(other) => self.update(&other),
+            Source::Keys(keys) => self.update_from_keys(keys),
+            Source::Items(keys) => keys.into_iter().for_each(|key| self.add(key)),
         }
-        _ => None,
     }
 }
 
-/// `target.update(from)`: another set as a whole, the keys of a dictionary
-/// after room is made for them, and anything else one item after the other.
-pub(crate) fn take_in(target: &mut Set, from: &Value) -> R<()> {
+/// Whether a value is a plain dictionary and nothing more: CPython knows how
+/// many keys such a one has before it goes through them.
+fn is_plain_dict(value: &Value) -> bool {
+    matches!(value, Value::Dict(d) if d.borrow().factory.is_none())
+}
+
+/// What `set.update(from)` takes in, asked for in full.
+pub(crate) fn source(from: &Value) -> R<Source> {
     if matches!(from, Value::Set(_) | Value::FrozenSet(_)) {
-        let other = from.with_set(Clone::clone);
-        target.update(&other);
-    } else if let Some(keys) = plain_keys(from) {
-        target.update_from_keys(keys);
-    } else {
-        for item in crate::iter(from)?.collect()? {
-            target.add(Key::new(item)?);
-        }
+        return Ok(Source::Set(from.with_set(Clone::clone)));
     }
-    Ok(())
+    if let (true, Value::Dict(d)) = (is_plain_dict(from), from) {
+        return Ok(Source::Keys(d.borrow().map.keys().cloned().collect()));
+    }
+    let items = crate::iter(from)?.collect()?;
+    let keys = items.into_iter().map(Key::new).collect::<R<_>>()?;
+    Ok(Source::Items(keys))
 }
 
 /// `so & other`, where `same` says that the two are one object.
@@ -828,13 +855,14 @@ fn without(so: &Set, other: &Value) -> R<Set> {
     if matches!(other, Value::Set(_) | Value::FrozenSet(_)) {
         return Ok(other.with_set(|other| so.difference(other)));
     }
-    if let Some(keys) = plain_keys(other) {
-        // Of a set much larger than the dictionary, a copy that loses items.
-        if (so.len() >> 2) <= keys.len() {
-            let kept = so
-                .values()
-                .filter(|item| !keys.iter().any(|key| key.0.py_eq(item)));
-            return Set::collect(kept.collect::<Vec<_>>());
+    if let (true, Value::Dict(d)) = (is_plain_dict(other), other) {
+        let d = d.borrow();
+        // Unless the set is much larger than the dictionary, what the
+        // dictionary has not, one item after the other.
+        if (so.len() >> 2) <= d.map.len() {
+            let kept = so.keys().filter(|key| !d.map.contains_key(*key));
+            let kept: Vec<Value> = kept.map(|key| key.0.clone()).collect();
+            return Set::collect(kept);
         }
     }
     let mut out = so.copy();
@@ -852,5 +880,7 @@ fn remove_all(so: &mut Set, other: &Value) -> R<()> {
     for item in crate::iter(other)?.collect()? {
         so.discard(&Key::new(item)?);
     }
+    // As after any taking out, also one item after the other.
+    so.tidy();
     Ok(())
 }
