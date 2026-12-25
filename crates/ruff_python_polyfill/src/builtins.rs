@@ -491,6 +491,10 @@ fn is_instance(ctx: &Ctx, value: &Value, class: &Value) -> R<bool> {
             ("collections.OrderedDict", Value::Dict(_)) => {
                 return Err(Exc::not_lowered("isinstance(_, OrderedDict)"));
             }
+            // A queue is kept as a list, so the two cannot be told apart.
+            ("collections.deque", Value::List(_)) => {
+                return Err(Exc::not_lowered("isinstance(_, deque)"));
+            }
             ("odoo.frozendict", v) => v.type_name() == "frozendict",
             ("collections.defaultdict" | "collections.Counter", Value::Dict(d)) => {
                 let counter = matches!(
@@ -976,7 +980,7 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             crate::class::set_plainly(ctx, &of, &name, p.required("value")?)?;
             Value::None
         }
-        "type" => ops::class_of(&p.required("object")?),
+        "type" => ops::class_of(&p.required("object")?)?,
         // As the dictionary is now: it does not follow a later change of it.
         "types.MappingProxyType" => match p.required("mapping")? {
             Value::Dict(d) => Value::FrozenDict(Rc::new(d.borrow().clone())),

@@ -938,7 +938,7 @@ pub fn delitem(target: &Value, key: &Value) -> R<()> {
 /// `value.name`.
 pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
     if name == "__class__" {
-        return Ok(class_of(value));
+        return class_of(value);
     }
     match value {
         Value::Class(_) | Value::Instance(_) => {
@@ -990,16 +990,18 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
 }
 
 /// `type(value)`.
-pub(crate) fn class_of(value: &Value) -> Value {
-    match value {
+pub(crate) fn class_of(value: &Value) -> R {
+    Ok(match value {
         Value::Instance(i) => Value::Class(i.class),
+        // Which of them it is, the error alone does not say as a class.
+        Value::Error(_) => return Err(Exc::not_lowered("the class of an error")),
         Value::View(_, part) => Value::Builtin(match part {
             Part::Keys => "dict_keys",
             Part::Values => "dict_values",
             Part::Items => "dict_items",
         }),
         value => Value::Builtin(value.type_name()),
-    }
+    })
 }
 
 pub(crate) fn no_attribute(value: &Value, name: &str) -> Exc {

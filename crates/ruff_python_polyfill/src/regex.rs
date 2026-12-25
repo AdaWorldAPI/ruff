@@ -402,13 +402,32 @@ pub(crate) fn method(ctx: &Ctx, given: &str, name: &str, p: &mut Params) -> R<Op
                 Some(Value::Int(n)) => usize::try_from(n).unwrap_or(0),
                 _ => return Err(Exc::type_error("count must be an integer")),
             };
+            // A replacement is read before anything is looked for.
+            let pieces = match &by {
+                Value::Str(by) if by.contains('\\') => {
+                    Some(template(by, &*compiled(given, Anchor::Anywhere)?)?)
+                }
+                _ => None,
+            };
             let (mut out, mut done) = (String::new(), 0);
             for found in Match::all(given, &whole)?.into_iter().take(count) {
                 let (start, end) = found.span();
                 out.push_str(&whole[done..start]);
                 done = end;
+                if let Some(pieces) = &pieces {
+                    for piece in pieces {
+                        match piece {
+                            Piece::Text(text) => out.push_str(text),
+                            Piece::Group(group) => {
+                                if let Some((start, end)) = found.groups[*group] {
+                                    out.push_str(&found.text[start..end]);
+                                }
+                            }
+                        }
+                    }
+                    continue;
+                }
                 out.push_str(&match &by {
-                    Value::Str(by) if by.contains('\\') => expand(by, &found)?.into(),
                     Value::Str(by) => Rc::clone(by),
                     by => {
                         let found = Value::Match(Rc::new(found));
@@ -423,56 +442,130 @@ pub(crate) fn method(ctx: &Ctx, given: &str, name: &str, p: &mut Params) -> R<Op
     }))
 }
 
-/// A replacement as `re.sub` writes it for one match: `\\g<group>` and
-/// `\\1` are what the group matched, and an escape is its character.
-fn expand(template: &str, found: &Match) -> R<String> {
-    let bad = |what: &str| Exc::new("re.error", format!("bad escape \\{what}"));
-    let group = |of: Value| -> R<String> {
-        match found.group(&of)? {
-            Value::None => Ok(String::new()),
-            matched => text(&matched).map(|matched| matched.to_string()),
+/// A piece of a replacement as `re.sub` writes it.
+enum Piece {
+    Text(String),
+    Group(usize),
+}
+
+/// A replacement as `re.sub` reads it, once for all matches: `\\g<group>`
+/// and `\\1` are what a group matched, and an escape is its character.
+fn template(template: &str, regex: &Regex) -> R<Vec<Piece>> {
+    let error = |what: String| Exc::new("re.error", what);
+    let known = |number: usize| -> R<Piece> {
+        if number < regex.captures_len() {
+            Ok(Piece::Group(number))
+        } else {
+            Err(error(format!("invalid group reference {number}")))
         }
     };
-    let mut out = String::new();
-    let mut rest = template.chars().peekable();
-    while let Some(c) = rest.next() {
+    let octal = |c: char| c.to_digit(8);
+    let mut out = vec![Piece::Text(String::new())];
+    let push = |out: &mut Vec<Piece>, c: char| match out.last_mut() {
+        Some(Piece::Text(text)) => text.push(c),
+        _ => out.push(Piece::Text(c.to_string())),
+    };
+    let chars: Vec<char> = template.chars().collect();
+    let mut at = 0;
+    while at < chars.len() {
+        let c = chars[at];
+        at += 1;
         if c != '\\' {
-            out.push(c);
+            push(&mut out, c);
             continue;
         }
-        match rest.next() {
-            Some('g') => {
-                if rest.next() != Some('<') {
-                    return Err(Exc::new("re.error", "missing <"));
+        let Some(&escaped) = chars.get(at) else {
+            return Err(error("bad escape (end of pattern)".to_string()));
+        };
+        at += 1;
+        match escaped {
+            'g' => {
+                if chars.get(at) != Some(&'<') {
+                    return Err(error("missing <".to_string()));
                 }
-                let name: String = rest.by_ref().take_while(|c| *c != '>').collect();
-                let of = match name.parse::<i64>() {
-                    Ok(number) => Value::Int(number),
-                    Err(_) => Value::str(name),
+                at += 1;
+                let Some(length) = chars[at..].iter().position(|c| *c == '>') else {
+                    return Err(error("missing >, unterminated name".to_string()));
                 };
-                out.push_str(&group(of)?);
-            }
-            Some(digit @ '0'..='9') => {
-                let mut number = i64::from(digit.to_digit(10).unwrap_or(0));
-                if let Some(next) = rest.peek().and_then(|c| c.to_digit(10)) {
-                    number = number * 10 + i64::from(next);
-                    rest.next();
+                let name: String = chars[at..at + length].iter().collect();
+                at += length + 1;
+                if name.is_empty() {
+                    return Err(error("missing group name".to_string()));
                 }
-                if number == 0 {
-                    return Err(Exc::not_lowered("an octal escape in a replacement"));
+                let bad = || error(format!("bad character in group name '{name}'"));
+                if name.bytes().all(|b| b.is_ascii_digit()) {
+                    // More digits than a number holds name no group either.
+                    let number = name.parse::<usize>().unwrap_or(usize::MAX);
+                    out.push(known(number)?);
+                    continue;
                 }
-                out.push_str(&group(Value::Int(number))?);
+                let mut letters = name.chars();
+                let starts = letters
+                    .next()
+                    .is_some_and(|c| c == '_' || unicode_ident::is_xid_start(c));
+                if !starts || !letters.all(unicode_ident::is_xid_continue) {
+                    return Err(bad());
+                }
+                let number = regex
+                    .capture_names()
+                    .position(|group| group == Some(&*name))
+                    .ok_or_else(|| {
+                        Exc::new("IndexError", format!("unknown group name '{name}'"))
+                    })?;
+                out.push(Piece::Group(number));
             }
-            Some('\\') => out.push('\\'),
-            Some('n') => out.push('\n'),
-            Some('t') => out.push('\t'),
-            Some('r') => out.push('\r'),
-            Some(other) if other.is_ascii_alphabetic() => return Err(bad(&other.to_string())),
-            Some(other) => {
-                out.push('\\');
-                out.push(other);
+            '0' => {
+                // Up to two more digits of an octal number.
+                let mut code = 0;
+                for _ in 0..2 {
+                    let Some(digit) = chars.get(at).copied().and_then(octal) else {
+                        break;
+                    };
+                    code = code * 8 + digit;
+                    at += 1;
+                }
+                push(&mut out, char::from_u32(code).unwrap_or('\0'));
             }
-            None => return Err(bad("at end of pattern")),
+            first @ '1'..='9' => {
+                let digit = |at: usize| chars.get(at).and_then(|c| c.to_digit(10));
+                let mut number = first.to_digit(10).unwrap_or(0);
+                if let Some(second) = digit(at) {
+                    // Three octal digits are a character, not a group.
+                    if let (Some(a), Some(b), Some(c)) = (
+                        octal(first),
+                        chars.get(at).copied().and_then(octal),
+                        chars.get(at + 1).copied().and_then(octal),
+                    ) {
+                        let code = a * 64 + b * 8 + c;
+                        if code > 0o377 {
+                            return Err(error(format!(
+                                "octal escape value \\{first}{b}{c} outside of range 0-0o377"
+                            )));
+                        }
+                        at += 2;
+                        push(&mut out, char::from_u32(code).unwrap_or('\0'));
+                        continue;
+                    }
+                    number = number * 10 + second;
+                    at += 1;
+                }
+                out.push(known(number as usize)?);
+            }
+            'a' => push(&mut out, '\x07'),
+            'b' => push(&mut out, '\x08'),
+            'f' => push(&mut out, '\x0c'),
+            'n' => push(&mut out, '\n'),
+            'r' => push(&mut out, '\r'),
+            't' => push(&mut out, '\t'),
+            'v' => push(&mut out, '\x0b'),
+            '\\' => push(&mut out, '\\'),
+            other if other.is_ascii_alphabetic() => {
+                return Err(error(format!("bad escape \\{other}")));
+            }
+            other => {
+                push(&mut out, '\\');
+                push(&mut out, other);
+            }
         }
     }
     Ok(out)

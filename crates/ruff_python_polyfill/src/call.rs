@@ -354,9 +354,14 @@ impl Params {
     }
 
     /// Refuse arguments no parameter took.
-    pub fn finish(mut self) -> R<()> {
+    pub fn finish(self) -> R<()> {
+        self.nothing_left()
+    }
+
+    /// The same before anything is done, for what changes its object.
+    pub fn nothing_left(&self) -> R<()> {
         self.given_once()?;
-        if self.pos.next().is_some() {
+        if !self.pos.as_slice().is_empty() {
             return Err(Exc::type_error(format!(
                 "{}() takes fewer positional arguments",
                 self.name

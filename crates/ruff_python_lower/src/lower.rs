@@ -1061,8 +1061,10 @@ impl<'l, 'a> Body<'l, 'a> {
         };
         // `property(attrgetter("x"))` reads `x` of the object it is asked for.
         if self.within.is_some()
-            && let Some(read) = crate::source::getter_of(value)
+            && let Some(read) = crate::source::getter_of(value, &slice.modules[id.module])
         {
+            // What it reads is reached with it, where a class defines that.
+            self.l.name(read);
             return Ok(format!(
                 "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\nmatch args.pos.first() {{\nSome(this) => rt::ops::attr(ctx, this, {read:?}),\nNone => Err(rt::Exc::type_error(\"a property is read of an object\")),\n}}\n}}\n"
             ));

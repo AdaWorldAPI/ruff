@@ -88,14 +88,33 @@ fn of_dict(name: &str) -> Option<&'static Member> {
         };
     }
     macro_rules! special {
-        ($name:literal, $with:expr) => {
+        ($name:literal, $takes:literal, $with:expr) => {
             Member {
                 name: $name,
                 bind: Bind::Method,
-                f: |ctx, args| {
-                    let (items, args) = rest(args)?;
-                    let with: fn(&Ctx, &Value, &[Value]) -> R = $with;
-                    with(ctx, &items, &args.pos)
+                f: |ctx, mut args| {
+                    if args.pos.is_empty() {
+                        return Err(Exc::type_error("a method of dict needs an object"));
+                    }
+                    let object = args.pos.remove(0);
+                    let items = items_of(&object)?;
+                    if !args.kw.is_empty() {
+                        return Err(Exc::type_error(concat!(
+                            "wrapper ",
+                            $name,
+                            "() takes no keyword arguments"
+                        )));
+                    }
+                    if args.pos.len() != $takes {
+                        let plural = if $takes == 1 { "" } else { "s" };
+                        return Err(Exc::type_error(format!(
+                            "expected {} argument{plural}, got {}",
+                            $takes,
+                            args.pos.len()
+                        )));
+                    }
+                    let with: fn(&Ctx, &Value, &Value, &[Value]) -> R = $with;
+                    with(ctx, &object, &items, &args.pos)
                 },
             }
         };
@@ -109,40 +128,66 @@ fn of_dict(name: &str) -> Option<&'static Member> {
                     return Err(Exc::type_error("dict.__init__ needs an object"));
                 }
                 let object = args.pos.remove(0);
-                let items = crate::builtins::call(ctx, "dict", args)?;
                 let Value::Instance(i) = &object else {
                     return Err(Exc::type_error("dict.__init__ needs an object"));
                 };
-                i.attrs.borrow_mut().insert(Rc::from(ITEMS), items);
+                if args.pos.len() > 1 {
+                    return Err(Exc::type_error(format!(
+                        "dict expected at most 1 argument, got {}",
+                        args.pos.len()
+                    )));
+                }
+                // The dictionary that the object is already takes them in: a
+                // second call adds to what the first left.
+                let items = i
+                    .attrs
+                    .borrow_mut()
+                    .entry(Rc::from(ITEMS))
+                    .or_insert_with(|| Value::dict(crate::Dict::default()))
+                    .clone();
+                crate::methods::call(ctx, &items, "update", args)?;
                 Ok(Value::None)
             },
         },
-        special!("__getitem__", |ctx, items, others| match others {
-            [key] => crate::ops::getitem(ctx, items, key),
-            _ => Err(Exc::type_error("__getitem__() takes one argument")),
-        }),
-        special!("__setitem__", |ctx, items, others| match others {
-            [key, value] => {
-                crate::ops::setitem(ctx, items, key.clone(), value.clone()).map(|()| Value::None)
+        special!("__getitem__", 1, |ctx, object, items, others| {
+            let key = &others[0];
+            // What is not there is asked of the class, when it says so.
+            if !crate::ops::contains(ctx, items, key)?
+                && let Some(given) = special(object, "__missing__", &[key])?
+            {
+                return Ok(given);
             }
-            _ => Err(Exc::type_error("__setitem__() takes two arguments")),
+            crate::ops::getitem(ctx, items, key)
         }),
-        special!("__delitem__", |_, items, others| match others {
-            [key] => crate::ops::delitem(items, key).map(|()| Value::None),
-            _ => Err(Exc::type_error("__delitem__() takes one argument")),
+        special!("__setitem__", 2, |ctx, _, items, others| {
+            crate::ops::setitem(ctx, items, others[0].clone(), others[1].clone())
+                .map(|()| Value::None)
         }),
-        special!("__contains__", |ctx, items, others| match others {
-            [key] => crate::ops::contains(ctx, items, key).map(Value::Bool),
-            _ => Err(Exc::type_error("__contains__() takes one argument")),
+        special!("__delitem__", 1, |_, _, items, others| {
+            crate::ops::delitem(items, &others[0]).map(|()| Value::None)
         }),
-        special!("__len__", |ctx, items, _| {
+        special!("__contains__", 1, |ctx, _, items, others| {
+            crate::ops::contains(ctx, items, &others[0]).map(Value::Bool)
+        }),
+        special!("__len__", 0, |ctx, _, items, _| {
             crate::builtins::call(ctx, "len", Args::new().pos(items.clone()))
         }),
-        special!("__iter__", |_, items, _| {
+        special!("__iter__", 0, |_, _, items, _| {
             crate::iter(items).map(crate::Iter::into_value)
         }),
-        special!("__repr__", |_, items, _| {
+        special!("__repr__", 0, |_, _, items, _| {
             Ok(Value::str(crate::format::repr(items)))
+        }),
+        // Equal to whatever dictionary holds the same.
+        special!("__eq__", 1, |_, _, items, others| {
+            let other = match &others[0] {
+                other @ (Value::Dict(_) | Value::FrozenDict(_)) => other.clone(),
+                other => match items_of(other) {
+                    Ok(other) => other,
+                    Err(_) => return Ok(Value::Builtin("NotImplemented")),
+                },
+            };
+            crate::ops::eq(items, &other).map(Value::Bool)
         }),
         method!("get"),
         method!("items"),

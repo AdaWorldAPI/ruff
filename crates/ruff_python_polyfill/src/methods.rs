@@ -296,6 +296,7 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             }
             // Of a `collections.deque`, which is a list here.
             "popleft" => {
+                p.nothing_left()?;
                 let at = Value::Int(0);
                 let item = ops::getitem(ctx, value, &at)?;
                 ops::delitem(value, &at)?;
@@ -492,8 +493,24 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 Value::str(rest.unwrap_or(s))
             }
             "encode" => {
-                let to = p.optional("encoding")?.map(|e| text(&e)).transpose()?;
-                let errors_given = p.optional("errors")?;
+                let named = |what: &str, given: Option<Value>| match given {
+                    None => Ok(None),
+                    Some(Value::Str(given)) => Ok(Some(given)),
+                    Some(other) => Err(Exc::type_error(format!(
+                        "encode() argument '{what}' must be str, not {}",
+                        other.type_name()
+                    ))),
+                };
+                let to = named("encoding", p.optional("encoding")?)?;
+                let errors_given = named("errors", p.optional("errors")?)?;
+                p.nothing_left()?;
+                if [&to, &errors_given]
+                    .into_iter()
+                    .flatten()
+                    .any(|given| given.contains('\0'))
+                {
+                    return Err(Exc::new("ValueError", "embedded null character"));
+                }
                 if to
                     .as_deref()
                     .is_some_and(|to| matches!(to, "ascii" | "ASCII"))
@@ -504,16 +521,21 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                     let Some((at, c)) = s.chars().enumerate().find(|(_, c)| !c.is_ascii()) else {
                         return Ok(Value::Bytes(s.as_bytes().into()));
                     };
-                    let shown = match u32::from(c) {
-                        code @ ..=0xff => format!("\\x{code:02x}"),
-                        code @ ..=0xffff => format!("\\u{code:04x}"),
-                        code => format!("\\U{code:08x}"),
+                    // All that cannot be written from there on is named at once.
+                    let more = s.chars().skip(at + 1).take_while(|c| !c.is_ascii()).count();
+                    let what = if more == 0 {
+                        let shown = match u32::from(c) {
+                            code @ ..=0xff => format!("\\x{code:02x}"),
+                            code @ ..=0xffff => format!("\\u{code:04x}"),
+                            code => format!("\\U{code:08x}"),
+                        };
+                        format!("character '{shown}' in position {at}")
+                    } else {
+                        format!("characters in position {at}-{}", at + more)
                     };
                     return Err(Exc::new(
                         "UnicodeEncodeError",
-                        format!(
-                            "'ascii' codec can't encode character '{shown}' in position {at}: ordinal not in range(128)"
-                        ),
+                        format!("'ascii' codec can't encode {what}: ordinal not in range(128)"),
                     ));
                 }
                 if to.is_some_and(|to| !matches!(&*to, "utf-8" | "utf8" | "UTF-8")) {
@@ -521,14 +543,24 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 }
                 // All that a text holds can be written so, whatever is to be
                 // done about what cannot.
-                let errors = errors_given.map(|e| text(&e)).transpose()?;
-                if errors.is_some_and(|errors| errors.contains('\0')) {
-                    return Err(Exc::new("ValueError", "embedded null character"));
-                }
                 Value::Bytes(s.as_bytes().into())
             }
             "partition" | "rpartition" => {
-                let sep = text(&p.required("sep")?)?;
+                // The separator has no name.
+                let sep = match p.positional_only() {
+                    Some(Value::Str(sep)) => sep,
+                    Some(other) => {
+                        return Err(Exc::type_error(format!(
+                            "must be str, not {}",
+                            other.type_name()
+                        )));
+                    }
+                    None => {
+                        return Err(Exc::type_error(format!(
+                            "str.{name}() takes exactly one argument (0 given)"
+                        )));
+                    }
+                };
                 if sep.is_empty() {
                     return Err(Exc::new("ValueError", "empty separator"));
                 }
