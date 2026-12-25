@@ -86,6 +86,12 @@ pub trait Host {
         Err(Exc::not_lowered(format!("{}.{name}()", records.model)))
     }
 
+    /// Whether a part of the application is installed, whose methods run only
+    /// then. A host that does not tell them apart has all of them.
+    fn installed(&self, _part: &str) -> R<bool> {
+        Ok(true)
+    }
+
     /// `model in env`: whether there is such a model.
     fn has_model(&self, model: &str) -> R<bool> {
         Err(Exc::not_lowered(format!("whether {model} is a model")))
@@ -128,6 +134,8 @@ pub struct MemoryHost {
     pub types: BTreeMap<(String, String), FieldType>,
     pub rows: RefCell<BTreeMap<(String, i64), BTreeMap<String, Value>>>,
     pub env: BTreeMap<String, Value>,
+    /// The parts of the application that are not installed.
+    pub absent: Vec<String>,
     pub today: Option<Date>,
     pub now: Option<DateTime>,
 }
@@ -173,6 +181,10 @@ impl Host for MemoryHost {
             self.put(&record.model, *id, name, value.clone());
         }
         Ok(())
+    }
+
+    fn installed(&self, part: &str) -> R<bool> {
+        Ok(!self.absent.iter().any(|absent| absent == part))
     }
 
     fn env_attr(&self, _env: &Env, name: &str) -> R {

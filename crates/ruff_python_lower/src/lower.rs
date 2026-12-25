@@ -335,6 +335,9 @@ fn is_special(name: &str) -> bool {
     name.starts_with("__") && name.trim_end_matches(SETTER).ends_with("__")
 }
 
+/// How a generated function that takes arguments opens.
+const OPENS: &str = "(ctx: &rt::Ctx, args: rt::Args) -> rt::R {\n";
+
 fn ident(name: &str) -> String {
     name.chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
@@ -570,8 +573,131 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// For a method that a part of the application puts on top of another
+    /// part's: where the host does not have the part, the method below it runs
+    /// in its place, as if the part had never defined one. The answer is the
+    /// code that begins the method, and the method below.
+    ///
+    /// Below the first definition of a model is what the model inherits. A
+    /// method that nothing below defines is a method of the part alone, which
+    /// nobody calls where the part is not; it has no check. Neither has a
+    /// method of a model that the part makes.
+    ///
+    /// A name that is a method in one place and a class attribute in another
+    /// has two lists of definitions, and which of the two is below is not
+    /// decided here: that is an error, which says the name. So is a method
+    /// with more than one below it, for the models that inherit it.
+    fn where_installed(
+        &mut self,
+        model: &str,
+        method: &str,
+        nth: usize,
+    ) -> Result<Option<(String, Unit)>, String> {
+        let slice = self.slice;
+        let definitions = self.definitions(model, method);
+        let parts = &self.config.slice;
+        let part = |id: &MethodId| parts.part(&slice.modules[id.module].name);
+        let Some(here) = part(&definitions[nth]) else {
+            return Ok(None);
+        };
+        // A model that the part itself makes has no records where the part is
+        // not.
+        let makes = slice.made_in.get(model);
+        if makes.is_some_and(|module| parts.part(&slice.modules[*module].name) == Some(here)) {
+            return Ok(None);
+        }
+        let other = match method.strip_suffix(GETTER) {
+            Some(plain) => plain.to_owned(),
+            None => format!("{method}{GETTER}"),
+        };
+        let mixed = slice.heirs(model).iter().any(|heir| {
+            let lineage = slice.lineage(heir).unwrap_or_default();
+            lineage
+                .iter()
+                .any(|m| slice.methods.contains_key(&(m.clone(), other.clone())))
+        });
+        if mixed {
+            let plain = method.trim_end_matches(GETTER);
+            return Err(format!(
+                "{model}.{plain} of {here}, a method and a class attribute"
+            ));
+        }
+        self.below_installed(model, method, nth, here)
+    }
+
+    /// The nearest definition below `nth` that is not of the part `here`: what
+    /// the part itself has below is gone with it.
+    fn below_installed(
+        &mut self,
+        model: &str,
+        method: &str,
+        nth: usize,
+        here: &str,
+    ) -> Result<Option<(String, Unit)>, String> {
+        let slice = self.slice;
+        let parts = &self.config.slice;
+        let part = |id: &MethodId| parts.part(&slice.modules[id.module].name);
+        let plain = method.trim_end_matches(GETTER);
+        let (mut below, mut nth) = (model.to_owned(), nth);
+        loop {
+            (below, nth) = match nth.checked_sub(1) {
+                Some(nth) => (below, nth),
+                None => {
+                    // Below the first definition of a model is what it inherits,
+                    // which must be the same for whatever inherits from it.
+                    let heirs = slice.heirs(&below);
+                    let mut next = heirs
+                        .iter()
+                        .map(|heir| slice.definer(heir, method, Some(&below)));
+                    let Some(first) = next.next() else {
+                        return Ok(None);
+                    };
+                    if next.any(|other| other != first) {
+                        return Err(format!(
+                            "{model}.{plain} of {here}, with more than one method below {below}"
+                        ));
+                    }
+                    let next = match first {
+                        Definer::Model(next) => next,
+                        Definer::Nobody => return Ok(None),
+                        Definer::Unknown => {
+                            return Err(format!(
+                                "{model}.{plain} of {here}, with what is below {below} not known"
+                            ));
+                        }
+                    };
+                    if self.config.boundary.cuts_only(&next, plain) {
+                        return Err(format!(
+                            "{model}.{plain} of {here}, with the host's {next}.{plain} below"
+                        ));
+                    }
+                    let Some(last) = self.definitions(&next, method).len().checked_sub(1) else {
+                        return Ok(None);
+                    };
+                    (next, last)
+                }
+            };
+            if part(&self.definitions(&below, method)[nth]) != Some(here) {
+                break;
+            }
+        }
+        let unit = Unit::Method {
+            model: below,
+            name: method.to_owned(),
+            nth,
+        };
+        let ident = self.rust_ident(&unit);
+        let code = format!(
+            "    if !rt::call::installed(ctx, {here:?})? {{\n        return self::{ident}(ctx, args);\n    }}\n"
+        );
+        Ok(Some((code, unit)))
+    }
+
     fn unit(&mut self, unit: Unit) {
         let name = self.rust_ident(&unit);
+        // What a method begins with where its part may not be installed, also
+        // when the rest of it is not lowered.
+        let mut installed = String::new();
         let (module, qualified, range, result) = match &unit {
             Unit::Method {
                 model,
@@ -581,14 +707,36 @@ impl<'a> Lowerer<'a> {
                 let id = self.definitions(model, method)[*nth];
                 let slice = self.slice;
                 let qualified = format!("{model}.{}", method.trim_end_matches(GETTER));
+                let below = self.where_installed(model, method, *nth);
+                let mixed = below.as_ref().err().cloned();
+                let below = below.ok().flatten().map(|(code, below)| {
+                    installed = code;
+                    let symbol = self.symbol(&below);
+                    self.enqueue(below);
+                    symbol
+                });
                 let mut body = Body::new(self, id.module, &qualified);
                 body.owner = Some((model.clone(), method.clone(), *nth));
+                if let Some(symbol) = below {
+                    body.call_edge(Edge::Resolved, symbol, slice.range(id));
+                }
                 let (range, code) = match slice.def(id) {
                     Some(def) => (def.range(), body.def(def, &name)),
                     None => {
                         let range = slice.range(id);
                         (range, body.class_attribute(id, range, &name))
                     }
+                };
+                // The check comes first in whatever the method is: a function or
+                // the value of a class attribute.
+                let code = code.map(|code| code.replacen(OPENS, &format!("{OPENS}{installed}"), 1));
+                let code = match mixed {
+                    Some(what) => Err(Residual {
+                        reason: Reason::Syntax,
+                        what,
+                        at: slice.modules[id.module].loc(&range),
+                    }),
+                    None => code,
                 };
                 let calls = body.calls;
                 (id.module, qualified, range, (code, calls))
@@ -679,12 +827,14 @@ impl<'a> Lowerer<'a> {
                 );
                 let parameters = if matches!(unit, Unit::Constant { .. } | Unit::Import { .. }) {
                     "_ctx: &rt::Ctx"
-                } else {
+                } else if installed.is_empty() {
                     "_ctx: &rt::Ctx, _args: rt::Args"
+                } else {
+                    "ctx: &rt::Ctx, args: rt::Args"
                 };
                 (
                     format!(
-                        "/// `{qualified}`, {place}. Not lowered.\npub fn {name}({parameters}) -> rt::R {{\n    rt::call::not_lowered({what:?})\n}}\n"
+                        "/// `{qualified}`, {place}. Not lowered.\npub fn {name}({parameters}) -> rt::R {{\n{installed}    rt::call::not_lowered({what:?})\n}}\n"
                     ),
                     Some(why),
                 )

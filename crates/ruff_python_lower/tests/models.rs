@@ -192,7 +192,7 @@ fn running() -> Config {
     ];
     config(
         roots,
-        "classes = ['base']\n[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n\
+        "parts = ''\nclasses = ['base']\n[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n\
          [decorators]\n'app.tools.remembered' = 'kept'\n",
     )
 }
@@ -225,6 +225,27 @@ fn the_generated_methods_run() {
         code == std::fs::read_to_string(&path).unwrap(),
         "run with LOWER_BLESS=1 and review the diff"
     );
+
+    // Where the extension is not installed, what it puts on top of the base's
+    // methods does not run.
+    let mut without = rt::MemoryHost::default();
+    without.absent.push("ext".into());
+    for (id, side) in [(1, 3), (2, 5)] {
+        for field in ["width", "height"] {
+            without.define("shape", field, rt::FieldType::Int);
+            without.put("shape", id, field, rt::Value::Int(side));
+        }
+    }
+    let ctx =
+        rt::Ctx::new(Rc::new(without), generated::METHODS, 12).with_classes(generated::CLASSES);
+    let shapes = rt::Value::records("shape", vec![1, 2], Rc::default());
+    let none = rt::Value::records("shape", Vec::new(), Rc::default());
+    let total = rt::ops::call_method(&ctx, &none, "total", rt::Args::new().pos(shapes.clone()));
+    let total = total.unwrap();
+    assert!(total.py_eq(&rt::Value::Int(9 + 25)), "{total:?}");
+    let by = rt::Args::new().kw("by", rt::Value::Int(1));
+    let measured = rt::ops::call_method(&ctx, &shapes, "measured", by).unwrap();
+    assert_eq!(rt::format::repr(&measured), "8");
 
     let mut host = rt::MemoryHost::default();
     for field in ["width", "height"] {
@@ -1725,4 +1746,188 @@ fn terms_know_their_module() {
     };
     let files = report::files(&config, &compile(&config, &read).unwrap());
     assert_eq!(files["demo.terms.tsv"].lines().count(), 2);
+}
+
+/// A method of a part that is not installed leaves the one below it, also when
+/// the method itself is not lowered, and the method below is among what it calls.
+#[test]
+fn a_part_that_is_not_lowered_leaves_the_method_below() {
+    let text = EXTENSION.replace("return super().area() + 1", "return mystery()");
+    let read = |p: &str| {
+        Ok(if p == "base.py" {
+            BASE.to_owned()
+        } else {
+            text.clone()
+        })
+    };
+    let config = running();
+    let compiled = compile(&config, &read).unwrap();
+    let code = emit::lib_rs(&config, &compiled);
+    let stub = code.split("pub fn shape__area(").nth(1).unwrap();
+    let stub = &stub[..stub.find("\n}\n").unwrap()];
+    let leaves =
+        "if !rt::call::installed(ctx, \"ext\")? {\n        return self::shape__area__0(ctx, args);";
+    assert!(stub.contains(leaves), "{stub}");
+    assert!(stub.contains("rt::call::not_lowered("), "{stub}");
+    let rows = &report::files(&config, &compiled)["demo.rows.tsv"];
+    let called = "CALLS_RESOLVED\tdemo::shape::area\tdemo::base::shape::area\t";
+    assert!(rows.lines().any(|row| row.starts_with(called)), "{rows}");
+}
+
+/// A part can be the first to define a method on a model that inherits it from
+/// another model, and can give a method as a class attribute. Both leave what
+/// is below them where the part is not installed. A method that nothing below
+/// defines has nothing to leave, and neither has one of a model that the part
+/// makes.
+#[test]
+fn a_part_leaves_what_a_model_inherits() {
+    const BELOW: &str = "
+def widened(self):
+    return 1
+class Mixin(Model):
+    _name = 'mixin'
+    def f(self):
+        return 1
+class M(Model):
+    _name = 'm'
+    _inherit = ['mixin']
+    wide = widened
+    def h(self):
+        return self.wide()
+";
+    const ABOVE: &str = "
+def narrowed(self):
+    return 2
+class M(Model):
+    _inherit = 'm'
+    wide = narrowed
+    def f(self):
+        return 2
+    def g(self):
+        return 3
+class N(Model):
+    _name = 'n'
+    _inherit = ['mixin']
+    def f(self):
+        return 4
+";
+    let config = config(&["m.f", "m.g", "m.h", "n.f"], "parts = ''");
+    let read = |p: &str| Ok(if p == "base.py" { BELOW } else { ABOVE }.to_owned());
+    let compiled = compile(&config, &read).unwrap();
+    let code = emit::lib_rs(&config, &compiled);
+    let body = |name: &str| {
+        let from = code.split(&format!("pub fn {name}(")).nth(1).unwrap();
+        from[..from.find("\n}\n").unwrap()].to_owned()
+    };
+    let leaves = |to: &str| {
+        format!("if !rt::call::installed(ctx, \"ext\")? {{\n        return self::{to}(ctx, args);")
+    };
+    let f = body("m__f");
+    assert!(f.contains(&leaves("mixin__f")), "{f}");
+    let wide = body("m__wide_get");
+    assert!(wide.contains(&leaves("m__wide_get__0")), "{wide}");
+    // Nothing below defines `g`, and `n` has no records without the part.
+    for alone in ["m__g", "n__f"] {
+        let alone = body(alone);
+        assert!(!alone.contains("rt::call::installed"), "{alone}");
+    }
+}
+
+/// A part that gives a class attribute the name of a method below it is not
+/// lowered, and neither is the reverse: which of the two is below is not known.
+#[test]
+fn a_part_that_mixes_a_method_and_an_attribute_is_not_lowered() {
+    const BELOW: &str = "
+def widened(self):
+    return 1
+class M(Model):
+    _name = 'm'
+    wide = widened
+    def f(self):
+        return 1
+    def h(self):
+        return [self.wide(), self.f()]
+";
+    const ABOVE: &str = "
+def other(self):
+    return 2
+class M(Model):
+    _inherit = 'm'
+    f = other
+    def wide(self):
+        return 2
+";
+    let config = config(&["m.h"], "parts = ''");
+    let read = |p: &str| Ok(if p == "base.py" { BELOW } else { ABOVE }.to_owned());
+    let compiled = compile(&config, &read).unwrap();
+    let code = emit::lib_rs(&config, &compiled);
+    for name in ["m.f", "m.wide"] {
+        let refused = format!("{name} of ext, a method and a class attribute");
+        assert!(code.contains(&refused), "no {refused} in {code}");
+    }
+    assert!(!code.contains("rt::call::installed"), "{code}");
+}
+
+/// What a part has below its own method is gone with the part: the method
+/// leaves the nearest one that another part defines. A method with one below
+/// it for one model and another for a model that inherits it is not lowered.
+#[test]
+fn a_part_leaves_what_another_part_defines() {
+    const BELOW: &str = "
+class P1(Model):
+    _name = 'p1'
+    def f(self):
+        return 1
+class P2(Model):
+    _name = 'p2'
+    _inherit = ['p1']
+    def f(self):
+        return 2
+class M(Model):
+    _name = 'm'
+    _inherit = ['p1']
+    def g(self):
+        return 1
+class C(Model):
+    _name = 'c'
+    _inherit = ['m', 'p2']
+";
+    const ABOVE: &str = "
+class M(Model):
+    _inherit = 'm'
+    def f(self):
+        return 3
+    def g(self):
+        return 2
+    def alone(self):
+        return 2
+class Again(Model):
+    _inherit = 'm'
+    def g(self):
+        return super().g()
+    def alone(self):
+        return 3
+";
+    let config = config(&["m.f", "m.g", "m.alone"], "parts = ''");
+    let read = |p: &str| Ok(if p == "base.py" { BELOW } else { ABOVE }.to_owned());
+    let compiled = compile(&config, &read).unwrap();
+    let code = emit::lib_rs(&config, &compiled);
+    let body = |name: &str| {
+        let from = code.split(&format!("pub fn {name}(")).nth(1).unwrap();
+        from[..from.find("\n}\n").unwrap()].to_owned()
+    };
+    // Both of the part's layers of `g` leave the one of the base.
+    let leaves =
+        "if !rt::call::installed(ctx, \"ext\")? {\n        return self::m__g__0(ctx, args);";
+    for g in ["m__g", "m__g__1"] {
+        let g = body(g);
+        assert!(g.contains(leaves), "{g}");
+    }
+    // Nothing but the part defines `alone`.
+    let alone = body("m__alone");
+    assert!(!alone.contains("rt::call::installed"), "{alone}");
+    // Below `m.f` is `p1.f` for `m` and `p2.f` for `c`.
+    let f = body("m__f");
+    assert!(f.contains("with more than one method below m"), "{f}");
+    assert!(!f.contains("rt::call::installed"), "{f}");
 }

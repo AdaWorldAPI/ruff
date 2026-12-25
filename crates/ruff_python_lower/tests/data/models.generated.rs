@@ -58,6 +58,9 @@ Ok(rt::Value::None)
 
 /// `shape.area`, ext.py:8-9
 pub fn shape__area(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    if !rt::call::installed(ctx, "ext")? {
+        return self::shape__area__0(ctx, args);
+    }
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
 let mut l_self = p.required("self")?;
@@ -126,6 +129,9 @@ Ok(rt::Value::None)
 
 /// `shape.measured`, ext.py:15-17
 pub fn shape__measured(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    if !rt::call::installed(ctx, "ext")? {
+        return self::shape__measured__0(ctx, args);
+    }
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("measured", args);
 let mut l_self = p.required("self")?;
@@ -214,6 +220,9 @@ Ok(rt::Value::None)
 
 /// `shape.times`, ext.py:11-13
 pub fn shape__times(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    if !rt::call::installed(ctx, "ext")? {
+        return self::shape__times__0(ctx, args);
+    }
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("times", args);
 let mut l_of = p.required("of")?;
