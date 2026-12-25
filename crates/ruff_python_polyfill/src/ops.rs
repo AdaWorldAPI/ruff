@@ -649,6 +649,11 @@ fn has_item(ctx: &Ctx, container: &Value, item: &Value) -> R<bool> {
         {
             truth(&has)
         }
+        // `model in env`: the models that the host has.
+        Value::Env(_) => match item {
+            Value::Str(model) => Ok(ctx.host.model_attr(model, "_name").is_some()),
+            _ => Ok(false),
+        },
         Value::Fields(model) => match item {
             Value::Str(name) => Ok(&**name == "id" || ctx.host.field_type(model, name).is_some()),
             _ => Ok(false),
@@ -949,6 +954,10 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
             "context" => Ok(Value::FrozenDict(Rc::clone(&env.context))),
             "su" => Ok(Value::Bool(env.su)),
             "_" => Ok(Value::Builtin("odoo.translate")),
+            "company" | "companies" => {
+                check_companies(ctx, env)?;
+                ctx.host.env_attr(env, name)
+            }
             _ => ctx.host.env_attr(env, name),
         },
         Value::Date(_) | Value::DateTime(_) | Value::Span(_) | Value::Delta(_)
@@ -1116,6 +1125,33 @@ pub fn update(dict: &mut Dict, value: &Value) -> R<()> {
     Ok(())
 }
 
+/// The check that Odoo's `Environment.company` and `Environment.companies` make
+/// before they answer: the companies that the context allows are all companies
+/// of the user. A superuser is not checked, and neither is a context that names
+/// no company.
+fn check_companies(ctx: &Ctx, env: &Rc<crate::Env>) -> R<()> {
+    let allowed = env.context.get(&Value::str("allowed_company_ids"));
+    let Some(allowed) = allowed.filter(|ids| !env.su && ids.truthy()) else {
+        return Ok(());
+    };
+    // Odoo's `env.user` is the user as a superuser, who may read its companies.
+    let user = ctx.host.env_attr(env, "user")?;
+    let user = call_method(ctx, &user, "sudo", Args::new())?;
+    let of_user = call_method(ctx, &user, "_get_company_ids", Args::new())?;
+    let set = |ids: Value| crate::builtins::call(ctx, "set", Args::new().pos(ids));
+    let others = binary(Op::Sub, &set(allowed.clone())?, &set(of_user)?)?;
+    if !others.truthy() {
+        return Ok(());
+    }
+    let text = Value::str("Access to unauthorized or invalid companies.");
+    let of = Value::Env(Rc::clone(env));
+    let text = crate::translate::by(ctx, "odoo.orm.environments", &of, Args::new().pos(text))?;
+    Err(Exc::new(
+        "odoo.exceptions.AccessError",
+        crate::format::text(&text)?,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1126,6 +1162,56 @@ mod tests {
             &Value::FrozenSet(Rc::new(set(a)?)),
             &Value::FrozenSet(Rc::new(set(b)?)),
         )
+    }
+
+    /// Only a superuser reads the company of a context that allows a company
+    /// which is not one of the user's.
+    #[test]
+    fn companies_of_the_context_are_those_of_the_user() {
+        const METHODS: &[crate::Method] = &[crate::Method {
+            model: "res.users",
+            name: "_get_company_ids",
+            f: |_, _| Ok(Value::tuple(vec![Value::Int(1), Value::Int(2)])),
+        }];
+        let mut host = crate::MemoryHost::default();
+        let user = Value::records("res.users", vec![7], Rc::default());
+        host.env.insert("user".into(), user);
+        host.env.insert("company".into(), Value::Int(1));
+        host.env.insert("companies".into(), Value::Int(2));
+        let ctx = Ctx::new(Rc::new(host), METHODS, 12);
+        let read = |su, allowed: &[i64], name| {
+            let mut context = Dict::default();
+            if !allowed.is_empty() {
+                let ids = allowed.iter().map(|id| Value::Int(*id)).collect();
+                let key = Value::str("allowed_company_ids");
+                context.insert(key, Value::list(ids)).unwrap();
+            }
+            let env = crate::Env {
+                su,
+                context: Rc::new(context),
+                ..crate::Env::default()
+            };
+            attr(&ctx, &Value::Env(Rc::new(env)), name)
+        };
+        // A model is in an environment when the host has it.
+        let env = Value::Env(Rc::default());
+        assert!(!contains(&ctx, &env, &Value::str("res.users")).unwrap());
+        assert!(!contains(&ctx, &env, &Value::Int(1)).unwrap());
+        assert!(
+            read(false, &[2, 1], "company")
+                .unwrap()
+                .py_eq(&Value::Int(1))
+        );
+        assert!(read(false, &[], "companies").unwrap().py_eq(&Value::Int(2)));
+        assert!(read(true, &[3], "company").unwrap().py_eq(&Value::Int(1)));
+        for name in ["company", "companies"] {
+            let error = read(false, &[1, 3], name).err().unwrap();
+            assert_eq!(&*error.kind, "odoo.exceptions.AccessError");
+            assert_eq!(
+                error.message,
+                "Access to unauthorized or invalid companies."
+            );
+        }
     }
 
     /// A call by name reads a property first, and neither a method nor what
