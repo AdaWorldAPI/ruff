@@ -3,6 +3,7 @@
 Every function named case_* takes nothing. `record.py` runs them on CPython and
 writes what they return, or the exception they raise.
 """
+import ast
 import binascii
 import calendar
 import copy
@@ -679,6 +680,18 @@ def case_too_many_values():
 def case_not_lowered_is_an_error():
     n = 1
     return f'{n=}'
+
+
+def case_literals_of_a_text():
+    out = []
+    for text in ('[3,0]', '[3, 2, -1]', '[]', ' (1, 2)', '()', '(1,)', '(1)', "{'a': 1, 'b': [None, True, False]}", '{1, 2}', '{}', '-1.5', '+2', '1e3', '.5', '"a\\n\'b"', "'x' ", '1, 2', '1,', 'None', '[1,', 'foo', '[1 2]', '', '1 +', 'Truex', '[1]]', '{1: 2, 3}', '07', '00', '-  3'):
+        try:
+            out.append(ast.literal_eval(text))
+        except ValueError:
+            out.append('ValueError')
+        except SyntaxError:
+            out.append('SyntaxError')
+    return out
 
 
 def case_slices_with_a_step():

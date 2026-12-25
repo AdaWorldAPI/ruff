@@ -198,6 +198,7 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("RecursionError", "RuntimeError"),
     ("RuntimeError", "Exception"),
     ("StopIteration", "Exception"),
+    ("SyntaxError", "Exception"),
     ("TypeError", "Exception"),
     ("UnboundLocalError", "NameError"),
     ("UserWarning", "Warning"),

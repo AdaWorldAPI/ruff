@@ -28,6 +28,7 @@ mod domain;
 pub mod format;
 pub mod host;
 mod iter;
+mod literal;
 pub mod methods;
 pub mod ops;
 pub mod recordset;
