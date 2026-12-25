@@ -169,17 +169,21 @@ impl Config {
     }
 
     /// A name and what its aliases lead to, to the end of the chain (a
-    /// re-export of a re-export). An alias is followed once: a circle ends
-    /// where it would begin again, also one that makes the name longer.
+    /// re-export of a re-export). An alias is followed again only for a name
+    /// that it leaves less of than before, so a circle ends where it would
+    /// begin again, also one that makes the name longer.
     pub(crate) fn names(&self, name: &str) -> impl Iterator<Item = String> {
-        let mut followed: Vec<&str> = Vec::new();
+        // By alias, how much of a name it left over at the least.
+        let mut followed: Vec<(&str, usize)> = Vec::new();
         std::iter::successors(Some(name.to_owned()), move |name| {
             let (alias, next) = self.step(name)?;
             if let Some(alias) = alias {
-                if followed.contains(&alias) {
-                    return None;
+                let rest = name.len() - alias.len();
+                match followed.iter_mut().find(|(known, _)| *known == alias) {
+                    Some((_, least)) if rest >= *least => return None,
+                    Some((_, least)) => *least = rest,
+                    None => followed.push((alias, rest)),
                 }
-                followed.push(alias);
             }
             Some(next)
         })
@@ -283,6 +287,10 @@ mod tests {
         let indirect = config("\"a\" = \"b\"\n\"b\" = \"a.x\"\n");
         let names: Vec<String> = indirect.names("a").collect();
         assert_eq!(names, ["a", "b", "a.x"]);
+        // An alias that comes again for less of the name goes on.
+        let shorter = config("\"a\" = \"b\"\n\"b.x\" = \"a\"\n");
+        let names: Vec<String> = shorter.names("a.x").collect();
+        assert_eq!(names, ["a.x", "b.x", "a", "b"]);
         // What Python's own module has is named once.
         let names: Vec<String> = config("").names("builtins.len").collect();
         assert_eq!(names, ["builtins.len", "len"]);
