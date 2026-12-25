@@ -535,11 +535,23 @@ fn super_follows_the_order_of_inheritance() {
     );
     assert_eq!(next("'between'"), ("self::mixin__unlink(".into(), 0));
     // The next one after the mixin is another for the shape than for the mixin
-    // alone, and one function cannot do both.
+    // alone: the model of the records says which.
     assert_eq!(
         next("['mixin', 'second']"),
-        ("self::mixin__unlink(".into(), 1)
+        ("self::mixin__unlink(".into(), 0)
     );
+    let (code, _) = mixed("['mixin', 'second']", &["shape.unlink"], BASE);
+    let body = code.split("fn mixin__unlink(").nth(1).unwrap();
+    let body: String = body[..body.find("\n}").unwrap()]
+        .split_whitespace()
+        .collect();
+    let by_model = concat!(
+        r#"match&*rt::call::model_of(&this)?{"#,
+        r#""between"|"mixin"=>rt::ops::call_super(ctx,&this.clone(),"unlink",rt::Args::new())?,"#,
+        r#""shape"=>self::second__unlink(ctx,rt::Args::new().pos(this.clone()))?,"#,
+        r#"_=>returnrt::call::not_lowered("super().unlinkofmixin"),"#
+    );
+    assert!(body.contains(by_model), "{body}");
     // Python has no order for these.
     assert_eq!(next("['mixin', 'between']"), (String::new(), 1));
     // What nobody can read may be anything.

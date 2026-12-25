@@ -3443,27 +3443,61 @@ impl<'l, 'a> Body<'l, 'a> {
         // Before the earliest definition of a model come those that it inherits,
         // which must be the same for whatever inherits from the model.
         let own_model = model.clone();
-        let next = if nth > 0 {
-            Definer::Model(model)
-        } else {
-            let next: Vec<Definer> = slice
-                .heirs(&model)
-                .iter()
-                .map(|heir| slice.definer(heir, name, Some(&model)))
-                .collect();
-            match next.split_first() {
-                Some((next, others)) if others.iter().all(|other| other == next) => next.clone(),
-                _ => Definer::Unknown,
+        let this = self.super_receiver(at, object, &own_model)?;
+        let args =
+            arguments.map_or_else(|| Ok("rt::Args::new()".into()), |a| self.args(a, false))?;
+        if nth > 0 {
+            return self.super_to(at, name, &Definer::Model(model), nth, &this, &args);
+        }
+        // Before the earliest definition of a model come those that it inherits.
+        let mut next: Vec<(Definer, Vec<String>)> = Vec::new();
+        for heir in slice.heirs(&model) {
+            let definer = slice.definer(&heir, name, Some(&model));
+            match next.iter_mut().find(|(other, _)| *other == definer) {
+                Some((_, heirs)) => heirs.push(heir),
+                None => next.push((definer, vec![heir])),
             }
-        };
+        }
+        match &*next {
+            [] => self.fail(at, Reason::Super, format!("super().{name}")),
+            [(next, _)] => self.super_to(at, name, &next.clone(), 0, &this, &args),
+            // What inherits from the model does not have the same below it, as
+            // with a method of a mixin: the model of the records says which.
+            _ => {
+                let mut arms = Vec::new();
+                for (definer, heirs) in next {
+                    let call = self.super_to(at, name, &definer, 0, "this.clone()", &args)?;
+                    let heirs: Vec<String> = heirs.iter().map(|heir| string(heir)).collect();
+                    arms.push(format!("{} => {call},\n", heirs.join(" | ")));
+                }
+                let arms = arms.concat();
+                let what = string(&format!("super().{name} of {own_model}"));
+                Ok(format!(
+                    "{{\nlet this = {this};\nmatch &*rt::call::model_of(&this)? {{\n{arms}_ => return rt::call::not_lowered({what}),\n}}\n}}"
+                ))
+            }
+        }
+    }
+
+    /// The call of what is below a method for the models that have `next` there:
+    /// a method of the slice, or what the host answers.
+    fn super_to(
+        &mut self,
+        at: &Expr,
+        name: &str,
+        next: &Definer,
+        nth: usize,
+        this: &str,
+        args: &str,
+    ) -> R {
         let boundary = &self.l.config.boundary;
         // The host is asked for a property by its name.
         let plain = name.trim_end_matches(GETTER);
         let next = match next {
-            Definer::Model(next) if nth == 0 && boundary.cuts_only(&next, plain) => {
+            Definer::Model(next) if nth == 0 && boundary.cuts_only(next, plain) => {
                 Err(format!("{next}.{plain}"))
             }
-            Definer::Model(next) => Ok(next),
+            Definer::Model(next) => Ok(next.clone()),
             Definer::Nobody if boundary.answers(plain) => Err(plain.to_owned()),
             Definer::Nobody | Definer::Unknown => {
                 return self.fail(at, Reason::Super, format!("super().{name}"));
@@ -3474,9 +3508,6 @@ impl<'l, 'a> Body<'l, 'a> {
             Err(crossed) => {
                 let symbol = format!("{}::host::{crossed}", self.l.config.namespace);
                 self.call_edge(Edge::Host, symbol, at.range());
-                let this = self.super_receiver(at, object, &own_model)?;
-                let args = arguments
-                    .map_or_else(|| Ok("rt::Args::new()".into()), |a| self.args(a, false))?;
                 return Ok(format!(
                     "rt::ops::call_super(ctx, &{this}, {}, {args})?",
                     string(plain)
@@ -3496,9 +3527,6 @@ impl<'l, 'a> Body<'l, 'a> {
         let (ident, symbol) = (self.l.rust_ident(&unit), self.l.symbol(&unit));
         self.call_edge(Edge::Resolved, symbol, at.range());
         self.l.enqueue(unit);
-        let this = self.super_receiver(at, object, &own_model)?;
-        let args =
-            arguments.map_or_else(|| Ok("rt::Args::new()".into()), |a| self.args(a, false))?;
         let args = args.replacen(
             "rt::Args::new()",
             &format!("rt::Args::new().pos({this})"),
