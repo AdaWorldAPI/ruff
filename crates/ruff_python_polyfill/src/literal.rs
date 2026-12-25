@@ -533,9 +533,10 @@ impl Text<'_> {
             if WORDS.contains(&name) || matches!(name, "None" | "True" | "False") {
                 return Err(syntax());
             }
-            node = match name.is_ascii() {
-                true => Node::Attr(Box::new(node), name.to_owned()),
-                false => Node::Malformed,
+            node = if name.is_ascii() {
+                Node::Attr(Box::new(node), name.to_owned())
+            } else {
+                Node::Malformed
             };
             self.rest = &after[end..];
         }
