@@ -2564,3 +2564,29 @@ class Renamed:
 
 def case_a_property_is_known_by_what_its_names_mean():
     return Renamed().shown
+
+
+def case_a_dictionary_that_holds_itself_is_equal_to_itself():
+    holding = Plain()
+    holding['self'] = holding
+    plain = {}
+    plain['self'] = plain
+    return [holding == holding, plain == plain, Plain(a=holding) == Plain(a=holding), Doubling(a=None)['a']]
+
+
+def case_encode_checks_each_argument_in_its_turn():
+    return [told(lambda: 'x'.encode('utf-8\0', 1)), told(lambda: 'x'.encode(1, '\0')), told(lambda: 'x'.encode('utf-8', '\0'))]
+
+
+def local_reader(name):
+    return lambda obj: 'local'
+
+
+class Shadowing:
+    reads = local_reader
+    name = 'n'
+    shown = property(reads('name'))
+
+
+def case_not_lowered_is_a_getter_that_the_class_renamed():
+    return Shadowing().shown

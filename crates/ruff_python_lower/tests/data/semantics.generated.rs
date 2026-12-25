@@ -210,6 +210,30 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_a_dictionary_class_is_a_dictionary_in_all_it_does")
 }
 
+/// `semantics.case_a_dictionary_that_holds_itself_is_equal_to_itself`, semantics.py:2569-2574
+pub fn semantics__case_a_dictionary_that_holds_itself_is_equal_to_itself(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_dictionary_that_holds_itself_is_equal_to_itself", args);
+p.finish()?;
+let mut l_holding = rt::Value::Unbound;
+let mut l_plain = rt::Value::Unbound;
+l_holding = rt::call::call(ctx, &rt::class::named(ctx, "semantics.Plain")?, rt::Args::new())?;
+{
+let v1 = rt::call::load(&l_holding, "holding")?;
+rt::ops::setitem(ctx, &rt::call::load(&l_holding, "holding")?, rt::Value::str("self"), v1.clone())?;
+}
+l_plain = { let mut d2 = rt::Dict::default(); rt::Value::dict(d2) };
+{
+let v3 = rt::call::load(&l_plain, "plain")?;
+rt::ops::setitem(ctx, &rt::call::load(&l_plain, "plain")?, rt::Value::str("self"), v3.clone())?;
+}
+return Ok(rt::Value::list(vec![rt::Value::Bool({ let c4 = rt::call::load(&l_holding, "holding")?; let c5 = rt::call::load(&l_holding, "holding")?; rt::ops::eq(&c4, &c5)? }), rt::Value::Bool({ let c6 = rt::call::load(&l_plain, "plain")?; let c7 = rt::call::load(&l_plain, "plain")?; rt::ops::eq(&c6, &c7)? }), rt::Value::Bool({ let c8 = rt::call::call(ctx, &rt::class::named(ctx, "semantics.Plain")?, rt::Args::new().kw("a", rt::call::load(&l_holding, "holding")?))?; let c9 = rt::call::call(ctx, &rt::class::named(ctx, "semantics.Plain")?, rt::Args::new().kw("a", rt::call::load(&l_holding, "holding")?))?; rt::ops::eq(&c8, &c9)? }), rt::ops::getitem(ctx, &rt::call::call(ctx, &rt::class::named(ctx, "semantics.Doubling")?, rt::Args::new().kw("a", rt::Value::None))?, &rt::Value::str("a"))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_dictionary_that_holds_itself_is_equal_to_itself")
+}
+
 /// `semantics.case_a_lambda_is_a_default`, semantics.py:404-405
 pub fn semantics__case_a_lambda_is_a_default(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -2650,6 +2674,36 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_division")
 }
 
+/// `semantics.case_encode_checks_each_argument_in_its_turn`, semantics.py:2577-2578
+pub fn semantics__case_encode_checks_each_argument_in_its_turn(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_encode_checks_each_argument_in_its_turn", args);
+p.finish()?;
+return Ok(rt::Value::list(vec![{ self::semantics__import(ctx)?; self::semantics__told(ctx, rt::Args::new().pos({
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::ops::call_method(ctx, &rt::Value::str("x"), "encode", rt::Args::new().pos(rt::Value::str("utf-8\0")).pos(rt::Value::Int(1)))?)
+})
+}))? }, { self::semantics__import(ctx)?; self::semantics__told(ctx, rt::Args::new().pos({
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::ops::call_method(ctx, &rt::Value::str("x"), "encode", rt::Args::new().pos(rt::Value::Int(1)).pos(rt::Value::str("\0")))?)
+})
+}))? }, { self::semantics__import(ctx)?; self::semantics__told(ctx, rt::Args::new().pos({
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::ops::call_method(ctx, &rt::Value::str("x"), "encode", rt::Args::new().pos(rt::Value::str("utf-8")).pos(rt::Value::str("\0")))?)
+})
+}))? }]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_encode_checks_each_argument_in_its_turn")
+}
+
 /// `semantics.case_encoded_with_a_null`, semantics.py:1411-1412
 pub fn semantics__case_encoded_with_a_null(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -4466,6 +4520,18 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_digit_after_the_number_of_a_group")
+}
+
+/// `semantics.case_not_lowered_is_a_getter_that_the_class_renamed`, semantics.py:2591-2592
+pub fn semantics__case_not_lowered_is_a_getter_that_the_class_renamed(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_not_lowered_is_a_getter_that_the_class_renamed", args);
+p.finish()?;
+return Ok(rt::ops::attr(ctx, &rt::call::call(ctx, &rt::class::named(ctx, "semantics.Shadowing")?, rt::Args::new())?, "shown")?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_getter_that_the_class_renamed")
 }
 
 /// `semantics.case_not_lowered_is_a_group_with_its_own_spaces`, semantics.py:2361-2362
@@ -7407,6 +7473,26 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.is_unset")
 }
 
+/// `semantics.local_reader`, semantics.py:2581-2582
+pub fn semantics__local_reader(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("local_reader", args);
+let mut l_name = p.required("name")?;
+p.finish()?;
+return Ok({
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+let mut l_obj = p.required("obj")?;
+p.finish()?;
+Ok(rt::Value::str("local"))
+})
+});
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.local_reader")
+}
+
 /// `semantics.noted`, semantics.py:887-893
 pub fn semantics__noted(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -9013,6 +9099,25 @@ None => Err(rt::Exc::type_error("a property is read of an object")),
 }
 }
 
+/// `semantics.Shadowing.name`, semantics.py:2587-2587
+pub fn semantics_Shadowing__name(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
+ctx.global("semantics.Shadowing.name#0.75690", |ctx| {
+Ok(rt::Value::str("n"))
+})
+}
+
+/// `semantics.Shadowing.reads`, semantics.py:2586-2586
+pub fn semantics_Shadowing__reads(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
+ctx.global("semantics.Shadowing.reads#0.75665", |ctx| {
+Ok({ self::semantics__import(ctx)?; ctx.global("semantics.local_reader", |_| Ok(rt::func("semantics.local_reader", self::semantics__local_reader)))? })
+})
+}
+
+/// `semantics.Shadowing.shown`, semantics.py:2588-2588. Not lowered.
+pub fn semantics_Shadowing__shown(_ctx: &rt::Ctx, _args: rt::Args) -> rt::R {
+    rt::call::not_lowered("semantics.Shadowing.shown: name_not_resolved (property) at semantics.py:2588")
+}
+
 /// `semantics.Shape.KIND`, semantics.py:1454-1454
 pub fn semantics_Shape__KIND(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
 ctx.global("semantics.Shape.KIND#0.43095", |ctx| {
@@ -9499,6 +9604,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.branching", semantics__branching),
     ("semantics.case_a_class_that_is_a_dictionary", semantics__case_a_class_that_is_a_dictionary),
     ("semantics.case_a_dictionary_class_is_a_dictionary_in_all_it_does", semantics__case_a_dictionary_class_is_a_dictionary_in_all_it_does),
+    ("semantics.case_a_dictionary_that_holds_itself_is_equal_to_itself", semantics__case_a_dictionary_that_holds_itself_is_equal_to_itself),
     ("semantics.case_a_lambda_is_a_default", semantics__case_a_lambda_is_a_default),
     ("semantics.case_a_loop_sees_what_it_appends", semantics__case_a_loop_sees_what_it_appends),
     ("semantics.case_a_module_is_imported_before_its_function_is_called", semantics__case_a_module_is_imported_before_its_function_is_called),
@@ -9571,6 +9677,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_dictionary_order_and_keys", semantics__case_dictionary_order_and_keys),
     ("semantics.case_digits_of_other_scripts", semantics__case_digits_of_other_scripts),
     ("semantics.case_division", semantics__case_division),
+    ("semantics.case_encode_checks_each_argument_in_its_turn", semantics__case_encode_checks_each_argument_in_its_turn),
     ("semantics.case_encoded_with_a_null", semantics__case_encoded_with_a_null),
     ("semantics.case_enumeration", semantics__case_enumeration),
     ("semantics.case_enumeration_after_the_last", semantics__case_enumeration_after_the_last),
@@ -9638,6 +9745,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_no_first_items_after_an_error", semantics__case_no_first_items_after_an_error),
     ("semantics.case_not_implemented", semantics__case_not_implemented),
     ("semantics.case_not_lowered_is_a_digit_after_the_number_of_a_group", semantics__case_not_lowered_is_a_digit_after_the_number_of_a_group),
+    ("semantics.case_not_lowered_is_a_getter_that_the_class_renamed", semantics__case_not_lowered_is_a_getter_that_the_class_renamed),
     ("semantics.case_not_lowered_is_a_group_with_its_own_spaces", semantics__case_not_lowered_is_a_group_with_its_own_spaces),
     ("semantics.case_not_lowered_is_a_large_integer_of_json", semantics__case_not_lowered_is_a_large_integer_of_json),
     ("semantics.case_not_lowered_is_a_name_bound_twice", semantics__case_not_lowered_is_a_name_bound_twice),
@@ -9736,6 +9844,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.handles", semantics__handles),
     ("semantics.import_for_what_is_around", semantics__import_for_what_is_around),
     ("semantics.is_unset", semantics__is_unset),
+    ("semantics.local_reader", semantics__local_reader),
     ("semantics.noted", semantics__noted),
     ("semantics.numbers", semantics__numbers),
     ("semantics.outer_and_own", semantics__outer_and_own),
@@ -9871,6 +9980,11 @@ pub static CLASSES: &[rt::Class] = &[
     rt::Class { name: "semantics.Renamed", mro: &["semantics.Renamed"], root: rt::Root::Object, missing: &[], items: &[], members: &[
         rt::Member { name: "__init__", bind: rt::Bind::Method, f: semantics_Renamed____init__ },
         rt::Member { name: "shown", bind: rt::Bind::Property, f: semantics_Renamed__shown },
+    ] },
+    rt::Class { name: "semantics.Shadowing", mro: &["semantics.Shadowing"], root: rt::Root::Object, missing: &[], items: &[], members: &[
+        rt::Member { name: "name", bind: rt::Bind::Value, f: semantics_Shadowing__name },
+        rt::Member { name: "reads", bind: rt::Bind::Value, f: semantics_Shadowing__reads },
+        rt::Member { name: "shown", bind: rt::Bind::Value, f: semantics_Shadowing__shown },
     ] },
     rt::Class { name: "semantics.Shape", mro: &["semantics.Shape"], root: rt::Root::Object, missing: &[], items: &[], members: &[
         rt::Member { name: "KIND", bind: rt::Bind::Value, f: semantics_Shape__KIND },

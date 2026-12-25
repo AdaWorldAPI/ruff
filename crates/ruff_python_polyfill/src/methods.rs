@@ -493,8 +493,12 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 Value::str(rest.unwrap_or(s))
             }
             "encode" => {
+                // Each in its turn: its type, then what it holds.
                 let named = |what: &str, given: Option<Value>| match given {
                     None => Ok(None),
+                    Some(Value::Str(given)) if given.contains('\0') => {
+                        Err(Exc::new("ValueError", "embedded null character"))
+                    }
                     Some(Value::Str(given)) => Ok(Some(given)),
                     Some(other) => Err(Exc::type_error(format!(
                         "encode() argument '{what}' must be str, not {}",
@@ -504,13 +508,6 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 let to = named("encoding", p.optional("encoding")?)?;
                 let errors_given = named("errors", p.optional("errors")?)?;
                 p.nothing_left()?;
-                if [&to, &errors_given]
-                    .into_iter()
-                    .flatten()
-                    .any(|given| given.contains('\0'))
-                {
-                    return Err(Exc::new("ValueError", "embedded null character"));
-                }
                 if to
                     .as_deref()
                     .is_some_and(|to| matches!(to, "ascii" | "ASCII"))

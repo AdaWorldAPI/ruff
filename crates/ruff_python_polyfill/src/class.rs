@@ -151,13 +151,21 @@ fn of_dict(name: &str) -> Option<&'static Member> {
         },
         special!("__getitem__", 1, |ctx, object, items, others| {
             let key = &others[0];
-            // What is not there is asked of the class, when it says so.
-            if !crate::ops::contains(ctx, items, key)?
-                && let Some(given) = special(object, "__missing__", &[key])?
-            {
-                return Ok(given);
+            // It is looked up once. What is not there is asked of the class,
+            // when it says so.
+            let found = crate::methods::call(
+                ctx,
+                items,
+                "get",
+                Args::new().pos(key.clone()).pos(Value::Unbound),
+            )?;
+            if !matches!(found, Value::Unbound) {
+                return Ok(found);
             }
-            crate::ops::getitem(ctx, items, key)
+            match special(object, "__missing__", &[key])? {
+                Some(given) => Ok(given),
+                None => crate::ops::getitem(ctx, items, key),
+            }
         }),
         special!("__setitem__", 2, |ctx, _, items, others| {
             crate::ops::setitem(ctx, items, others[0].clone(), others[1].clone())
@@ -187,7 +195,10 @@ fn of_dict(name: &str) -> Option<&'static Member> {
                     Err(_) => return Ok(Value::Builtin("NotImplemented")),
                 },
             };
-            crate::ops::eq(items, &other).map(Value::Bool)
+            // One that holds itself is equal to itself.
+            Ok(Value::Bool(
+                crate::ops::is(items, &other) || crate::ops::eq(items, &other)?,
+            ))
         }),
         method!("get"),
         method!("items"),

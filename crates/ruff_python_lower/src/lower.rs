@@ -1061,7 +1061,8 @@ impl<'l, 'a> Body<'l, 'a> {
         };
         // `property(attrgetter("x"))` reads `x` of the object it is asked for.
         if self.within.is_some()
-            && let Some(read) = crate::source::getter_of(value, &slice.modules[id.module])
+            && let Some(read) =
+                crate::source::getter_of(value, &slice.modules[id.module], slice.class_before(id))
         {
             // What it reads is reached with it, where a class defines that.
             self.l.name(read);
