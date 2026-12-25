@@ -2669,3 +2669,18 @@ def case_a_set_is_tidied_after_items_are_taken_out_one_by_one():
         refused = True
     words = {'b': 1}
     return [list(less), sorted(growing), refused, list({1, 2, 3}.difference(words, [2])), list(set(range(40)).difference({5: 0, 6: 0}))]
+
+
+class Rank(enum.IntEnum):
+    ONE = 1
+    TWO = 2
+
+
+def case_a_member_of_an_enumeration_is_its_number_in_a_set():
+    numbers = {1, 2, 3}
+    numbers.remove(Rank.ONE)
+    numbers.add(Rank.TWO)
+    numbers.discard(Rank.TWO)
+    words = set(['a', 'b', 'c'])
+    words ^= set(['b', 'd'])
+    return [list(numbers), list({1, 2}.difference([Rank.ONE])), sorted(words), len({Rank.ONE, 1, True})]

@@ -856,11 +856,13 @@ fn without(so: &Set, other: &Value) -> R<Set> {
         return Ok(other.with_set(|other| so.difference(other)));
     }
     if let (true, Value::Dict(d)) = (is_plain_dict(other), other) {
-        let d = d.borrow();
+        // As the dictionary is now, and not held while it is asked: hashing
+        // a key may change it.
+        let map = d.borrow().map.clone();
         // Unless the set is much larger than the dictionary, what the
         // dictionary has not, one item after the other.
-        if (so.len() >> 2) <= d.map.len() {
-            let kept = so.keys().filter(|key| !d.map.contains_key(*key));
+        if (so.len() >> 2) <= map.len() {
+            let kept = so.keys().filter(|key| !map.contains_key(*key));
             let kept: Vec<Value> = kept.map(|key| key.0.clone()).collect();
             return Set::collect(kept);
         }

@@ -302,6 +302,26 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_a_loop_sees_what_it_appends")
 }
 
+/// `semantics.case_a_member_of_an_enumeration_is_its_number_in_a_set`, semantics.py:2679-2686
+pub fn semantics__case_a_member_of_an_enumeration_is_its_number_in_a_set(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_member_of_an_enumeration_is_its_number_in_a_set", args);
+p.finish()?;
+let mut l_numbers = rt::Value::Unbound;
+let mut l_words = rt::Value::Unbound;
+l_numbers = rt::Value::set(rt::Set::display(vec![rt::Value::Int(1), rt::Value::Int(2), rt::Value::Int(3)])?);
+rt::ops::call_method(ctx, &rt::call::load(&l_numbers, "numbers")?, "remove", rt::Args::new().pos(rt::ops::attr(ctx, &rt::class::named(ctx, "semantics.Rank")?, "ONE")?))?;
+rt::ops::call_method(ctx, &rt::call::load(&l_numbers, "numbers")?, "add", rt::Args::new().pos(rt::ops::attr(ctx, &rt::class::named(ctx, "semantics.Rank")?, "TWO")?))?;
+rt::ops::call_method(ctx, &rt::call::load(&l_numbers, "numbers")?, "discard", rt::Args::new().pos(rt::ops::attr(ctx, &rt::class::named(ctx, "semantics.Rank")?, "TWO")?))?;
+l_words = rt::builtins::call(ctx, "set", rt::Args::new().pos(rt::Value::list(vec![rt::Value::str("a"), rt::Value::str("b"), rt::Value::str("c")])))?;
+l_words = rt::ops::inplace(rt::ops::Op::BitXor, &rt::call::load(&l_words, "words")?, &rt::builtins::call(ctx, "set", rt::Args::new().pos(rt::Value::list(vec![rt::Value::str("b"), rt::Value::str("d")])))?)?;
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_numbers, "numbers")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::Value::set(rt::Set::collect(vec![rt::Value::Int(1), rt::Value::Int(2)])?), "difference", rt::Args::new().pos(rt::Value::list(vec![rt::ops::attr(ctx, &rt::class::named(ctx, "semantics.Rank")?, "ONE")?])))?))?, rt::builtins::call(ctx, "sorted", rt::Args::new().pos(rt::call::load(&l_words, "words")?))?, rt::builtins::call(ctx, "len", rt::Args::new().pos(rt::Value::set(rt::Set::collect(vec![rt::ops::attr(ctx, &rt::class::named(ctx, "semantics.Rank")?, "ONE")?, rt::Value::Int(1), rt::Value::Bool(true)])?)))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_member_of_an_enumeration_is_its_number_in_a_set")
+}
+
 /// `semantics.case_a_module_is_imported_before_its_function_is_called`, semantics.py:1839-1840
 pub fn semantics__case_a_module_is_imported_before_its_function_is_called(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -9109,6 +9129,16 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Positions.__init__")
 }
 
+/// `semantics.Rank.ONE`, semantics.py:2675-2675
+pub fn semantics_Rank__ONE(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
+ctx.global("semantics.Rank.ONE", |ctx| rt::class::enum_item(ctx, "semantics.Rank", "ONE", rt::Value::Int(1)))
+}
+
+/// `semantics.Rank.TWO`, semantics.py:2676-2676
+pub fn semantics_Rank__TWO(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
+ctx.global("semantics.Rank.TWO", |ctx| rt::class::enum_item(ctx, "semantics.Rank", "TWO", rt::Value::Int(2)))
+}
+
 /// `semantics.Rebinding.LIMIT`, semantics.py:2022-2022
 pub fn semantics_Rebinding__LIMIT(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
 ctx.global("semantics.Rebinding.LIMIT#0.58413", |ctx| {
@@ -9790,6 +9820,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_a_dictionary_that_holds_itself_is_equal_to_itself", semantics__case_a_dictionary_that_holds_itself_is_equal_to_itself),
     ("semantics.case_a_lambda_is_a_default", semantics__case_a_lambda_is_a_default),
     ("semantics.case_a_loop_sees_what_it_appends", semantics__case_a_loop_sees_what_it_appends),
+    ("semantics.case_a_member_of_an_enumeration_is_its_number_in_a_set", semantics__case_a_member_of_an_enumeration_is_its_number_in_a_set),
     ("semantics.case_a_module_is_imported_before_its_function_is_called", semantics__case_a_module_is_imported_before_its_function_is_called),
     ("semantics.case_a_partial_function", semantics__case_a_partial_function),
     ("semantics.case_a_partial_function_is_not_bound", semantics__case_a_partial_function_is_not_bound),
@@ -10144,6 +10175,10 @@ pub static CLASSES: &[rt::Class] = &[
     rt::Class { name: "semantics.Positions", mro: &["semantics.Positions"], root: rt::Root::Object, missing: &[], items: &[], members: &[
         rt::Member { name: "__getitem__", bind: rt::Bind::Method, f: semantics_Positions____getitem__ },
         rt::Member { name: "__init__", bind: rt::Bind::Method, f: semantics_Positions____init__ },
+    ] },
+    rt::Class { name: "semantics.Rank", mro: &["semantics.Rank"], root: rt::Root::IntEnum, missing: &[], items: &["ONE", "TWO"], members: &[
+        rt::Member { name: "ONE", bind: rt::Bind::Value, f: semantics_Rank__ONE },
+        rt::Member { name: "TWO", bind: rt::Bind::Value, f: semantics_Rank__TWO },
     ] },
     rt::Class { name: "semantics.Rebinding", mro: &["semantics.Rebinding"], root: rt::Root::Object, missing: &["first"], items: &[], members: &[
         rt::Member { name: "LIMIT", bind: rt::Bind::Value, f: semantics_Rebinding__LIMIT },

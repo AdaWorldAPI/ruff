@@ -25,6 +25,8 @@ pub(crate) fn hash_of(value: &Value) -> Option<i64> {
     let number = match value {
         Value::Int(i) => i128::from(*i),
         Value::Bool(b) => i128::from(*b),
+        // A member of an `IntEnum` is its number.
+        Value::Instance(i) if i.number.is_some() => i128::from(i.number.unwrap_or_default()),
         #[expect(
             clippy::cast_possible_truncation,
             reason = "checked: the value is integral and in range"

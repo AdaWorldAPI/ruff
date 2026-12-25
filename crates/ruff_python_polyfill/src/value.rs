@@ -281,6 +281,10 @@ impl Set {
 
     /// `set.add(key)`.
     pub fn add(&mut self, key: Key) {
+        // What is equal to an item that is there adds nothing, whatever it is.
+        if self.map.contains_key(&key) {
+            return;
+        }
         match (&mut self.table, settable::hash_of(&key.0)) {
             (Some(table), Some(hash)) => {
                 if table.add(hash, key.clone()) {
@@ -296,15 +300,18 @@ impl Set {
 
     /// `set.discard(key)`. Whether it was there.
     pub fn discard(&mut self, key: &Key) -> bool {
-        match (&mut self.table, settable::hash_of(&key.0)) {
-            (Some(table), Some(hash)) => {
-                table.discard(hash, key);
-                self.map.swap_remove(key).is_some()
-            }
-            // What has no hash that is known is not in a table.
-            (Some(_), None) => false,
-            (None, _) => self.map.shift_remove(key).is_some(),
+        let Some(table) = &mut self.table else {
+            return self.map.shift_remove(key).is_some();
+        };
+        // The item that is there is equal to the key and may be another
+        // value: it is that one which the table has.
+        let Some((stored, ())) = self.map.swap_remove_entry(key) else {
+            return false;
+        };
+        if let Some(hash) = settable::hash_of(&stored.0) {
+            table.discard(hash, &stored);
         }
+        true
     }
 
     /// What CPython does after it took items out one by one: a table of
@@ -400,19 +407,19 @@ impl Set {
     pub fn symmetric_difference_update(&mut self, other: &Self) {
         if let (Some(table), Some(more)) = (&mut self.table, &other.table) {
             table.symmetric_difference_update(more);
-        } else {
-            self.forget();
-        }
-        for key in other.keys() {
-            // Without a table the order of the items is that of the map.
-            let was_there = match self.table {
-                Some(_) => self.map.swap_remove(key),
-                None => self.map.shift_remove(key),
-            };
-            if was_there.is_none() {
-                self.map.insert(key.clone(), ());
+            for key in other.keys() {
+                if self.map.swap_remove(key).is_none() {
+                    self.map.insert(key.clone(), ());
+                }
             }
+            return;
         }
+        // Without a table the order of the items is that of the map: what
+        // both have goes at once, and what only the other has comes last.
+        self.forget();
+        let new: Vec<Key> = other.keys().filter(|key| !self.has(key)).cloned().collect();
+        self.map.retain(|key, ()| !other.has(key));
+        self.map.extend(new.into_iter().map(|key| (key, ())));
     }
 
     /// `a ^ b`: a copy of `b` that each item of `a` is taken out of, or put

@@ -411,8 +411,12 @@ pub fn inplace(op: Op, a: &Value, b: &Value) -> R {
         }
         (_, Value::Set(s)) => {
             let other = as_set(b)?.ok_or_else(|| unsupported(op, a, b))?;
-            set_op_in_place(op, &mut s.borrow_mut(), &other, same_set(a, b))
+            // On a copy, which is put back when it is done: comparing two
+            // items may read the set.
+            let mut changed = s.borrow().clone();
+            set_op_in_place(op, &mut changed, &other, same_set(a, b))
                 .ok_or_else(|| unsupported(op, a, b))?;
+            *s.borrow_mut() = changed;
             Ok(a.clone())
         }
         _ => binary(op, a, b),
