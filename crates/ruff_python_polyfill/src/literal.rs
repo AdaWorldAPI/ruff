@@ -6,10 +6,176 @@
 //! name in a text that parses is a `ValueError`. What is neither a literal nor
 //! plainly one of the two is refused by name.
 
+use crate::call::Ctx;
 use crate::value::{Dict, Exc, R, Set, Value};
 
 /// As many brackets as CPython's tokenizer lets one stand in another.
 const DEPTH: usize = 200;
+
+/// As many sums and attributes as one expression may have. Each of them is one
+/// level of what is evaluated, which CPython too stops at a depth: it reads a
+/// few thousand and then raises `RecursionError`.
+const LINKS: usize = 1000;
+
+/// The names that Python has without anybody defining them.
+const BUILTINS: &[&str] = &[
+    "ArithmeticError",
+    "AssertionError",
+    "AttributeError",
+    "BaseException",
+    "BaseExceptionGroup",
+    "BlockingIOError",
+    "BrokenPipeError",
+    "BufferError",
+    "BytesWarning",
+    "ChildProcessError",
+    "ConnectionAbortedError",
+    "ConnectionError",
+    "ConnectionRefusedError",
+    "ConnectionResetError",
+    "DeprecationWarning",
+    "EOFError",
+    "Ellipsis",
+    "EncodingWarning",
+    "EnvironmentError",
+    "Exception",
+    "ExceptionGroup",
+    "FileExistsError",
+    "FileNotFoundError",
+    "FloatingPointError",
+    "FutureWarning",
+    "GeneratorExit",
+    "IOError",
+    "ImportError",
+    "ImportWarning",
+    "IndentationError",
+    "IndexError",
+    "InterruptedError",
+    "IsADirectoryError",
+    "KeyError",
+    "KeyboardInterrupt",
+    "LookupError",
+    "MemoryError",
+    "ModuleNotFoundError",
+    "NameError",
+    "NotADirectoryError",
+    "NotImplemented",
+    "NotImplementedError",
+    "OSError",
+    "OverflowError",
+    "PendingDeprecationWarning",
+    "PermissionError",
+    "ProcessLookupError",
+    "RecursionError",
+    "ReferenceError",
+    "ResourceWarning",
+    "RuntimeError",
+    "RuntimeWarning",
+    "StopAsyncIteration",
+    "StopIteration",
+    "SyntaxError",
+    "SyntaxWarning",
+    "SystemError",
+    "SystemExit",
+    "TabError",
+    "TimeoutError",
+    "TypeError",
+    "UnboundLocalError",
+    "UnicodeDecodeError",
+    "UnicodeEncodeError",
+    "UnicodeError",
+    "UnicodeTranslateError",
+    "UnicodeWarning",
+    "UserWarning",
+    "ValueError",
+    "Warning",
+    "ZeroDivisionError",
+    "__build_class__",
+    "__debug__",
+    "__import__",
+    "abs",
+    "aiter",
+    "all",
+    "anext",
+    "any",
+    "ascii",
+    "bin",
+    "bool",
+    "breakpoint",
+    "bytearray",
+    "bytes",
+    "callable",
+    "chr",
+    "classmethod",
+    "compile",
+    "complex",
+    "copyright",
+    "credits",
+    "delattr",
+    "dict",
+    "dir",
+    "divmod",
+    "enumerate",
+    "eval",
+    "exec",
+    "exit",
+    "filter",
+    "float",
+    "format",
+    "frozenset",
+    "getattr",
+    "globals",
+    "hasattr",
+    "hash",
+    "help",
+    "hex",
+    "id",
+    "input",
+    "int",
+    "isinstance",
+    "issubclass",
+    "iter",
+    "len",
+    "license",
+    "list",
+    "locals",
+    "map",
+    "max",
+    "memoryview",
+    "min",
+    "next",
+    "object",
+    "oct",
+    "open",
+    "ord",
+    "pow",
+    "print",
+    "property",
+    "quit",
+    "range",
+    "repr",
+    "reversed",
+    "round",
+    "set",
+    "setattr",
+    "slice",
+    "sorted",
+    "staticmethod",
+    "str",
+    "sum",
+    "super",
+    "tuple",
+    "type",
+    "vars",
+    "zip",
+];
+
+/// The words of the language, which are no names.
+const WORDS: &[&str] = &[
+    "not", "lambda", "await", "if", "else", "for", "in", "is", "and", "or", "yield", "async",
+    "def", "class", "import", "from", "with", "while", "return", "pass", "break", "continue",
+    "raise", "try", "except", "finally", "del", "global", "nonlocal", "assert", "as", "elif",
+];
 
 /// What Python does not parse.
 fn syntax() -> Exc {
@@ -24,8 +190,15 @@ fn refused() -> Exc {
 /// of a text first, and makes its values in their order then.
 enum Node {
     Value(Value),
-    /// What is no literal: a name, or a sign before what is no number.
+    /// What is no literal and no expression that is evaluated here: a sign
+    /// before what is no number.
     Malformed,
+    /// A name, which only an expression may have.
+    Name(String),
+    /// An attribute of what stands before the dot.
+    Attr(Box<Node>, String),
+    /// A sum.
+    Add(Box<Node>, Box<Node>),
     List(Vec<Node>),
     Tuple(Vec<Node>),
     Set(Vec<Node>),
@@ -33,17 +206,70 @@ enum Node {
 }
 
 impl Node {
-    fn value(self) -> R {
-        let all = |items: Vec<Node>| items.into_iter().map(Node::value).collect::<R<Vec<_>>>();
+    /// The value of a literal, or with `names` that of an expression of
+    /// literals, names, their attributes and sums.
+    fn value(self, names: Option<(&Ctx, &[Value])>) -> R {
+        let all = |items: Vec<Node>| {
+            let values = items.into_iter().map(|item| item.value(names));
+            values.collect::<R<Vec<_>>>()
+        };
+        let malformed = || match names {
+            None => Exc::new("ValueError", "malformed node or string"),
+            Some(_) => refused(),
+        };
         match self {
             Node::Value(value) => Ok(value),
-            Node::Malformed => Err(Exc::new("ValueError", "malformed node or string")),
+            Node::Malformed => Err(malformed()),
+            Node::Name(name) => {
+                let (_, known) = names.ok_or_else(malformed)?;
+                // Python makes a constant of it when it compiles the text.
+                if name == "__debug__" {
+                    return Err(Exc::not_lowered("__debug__ in an expression"));
+                }
+                // Each name is read when its turn comes, as Python reads it.
+                let of = |key: &str| {
+                    let key = Value::str(key);
+                    let read = |names: &Value| names.with_dict(|d| d.get(&key).cloned());
+                    known.iter().find_map(read)
+                };
+                if let Some(value) = of(&name) {
+                    return Ok(value);
+                }
+                // Python then looks among its builtins, or those it is given.
+                if of("__builtins__").is_some() || BUILTINS.contains(&&*name) {
+                    return Err(Exc::not_lowered(format!(
+                        "the builtin {name} in an expression"
+                    )));
+                }
+                Err(Exc::new(
+                    "NameError",
+                    format!("name '{name}' is not defined"),
+                ))
+            }
+            Node::Attr(of, name) => {
+                let (ctx, _) = names.ok_or_else(malformed)?;
+                // What Python itself gives every object, like its class.
+                if name.starts_with("__") {
+                    return Err(Exc::not_lowered(format!(
+                        "the attribute {name} in an expression"
+                    )));
+                }
+                let given = crate::call::Args::new()
+                    .pos(of.value(names)?)
+                    .pos(Value::str(name.as_str()));
+                crate::builtins::call(ctx, "getattr", given)
+            }
+            Node::Add(one, other) => {
+                names.ok_or_else(malformed)?;
+                let (one, other) = (one.value(names)?, other.value(names)?);
+                crate::ops::binary(crate::ops::Op::Add, &one, &other)
+            }
             Node::List(items) => Ok(Value::list(all(items)?)),
             Node::Tuple(items) => Ok(Value::tuple(all(items)?)),
             Node::Set(items) => {
                 let mut set = Vec::new();
                 for item in items {
-                    let item = item.value()?;
+                    let item = item.value(names)?;
                     // What cannot be in a set is refused where it stands.
                     Set::collect([item.clone()])?;
                     set.push(item);
@@ -53,7 +279,7 @@ impl Node {
             Node::Dict(pairs) => {
                 let mut dict = Dict::default();
                 for (key, value) in pairs {
-                    let (key, value) = (key.value()?, value.value()?);
+                    let (key, value) = (key.value(names)?, value.value(names)?);
                     dict.insert(key, value)?;
                 }
                 Ok(Value::dict(dict))
@@ -66,6 +292,8 @@ struct Text<'a> {
     rest: &'a str,
     /// In how many brackets the reader stands, where a line may end.
     depth: usize,
+    /// How many sums and attributes the expression has so far.
+    links: usize,
 }
 
 impl Text<'_> {
@@ -94,6 +322,17 @@ impl Text<'_> {
         self.depth += 1;
         if self.depth > DEPTH {
             return Err(syntax());
+        }
+        Ok(())
+    }
+
+    /// One more sum or attribute.
+    fn link(&mut self) -> R<()> {
+        self.links += 1;
+        if self.links > LINKS {
+            return Err(Exc::not_lowered(format!(
+                "an expression of more than {LINKS} sums and attributes"
+            )));
         }
         Ok(())
     }
@@ -176,17 +415,25 @@ impl Text<'_> {
     /// A value, and nothing after it that would make it a part of an
     /// expression.
     fn value(&mut self) -> R<Node> {
-        let value = self.term()?;
-        self.space();
-        match self.rest.chars().next() {
-            Some(c)
-                if c.is_alphabetic()
-                    || matches!(c, '_' | '\'' | '"' | '(' | '[' | '.')
-                    || "+-*/%@&|^<>=!~".contains(c) =>
-            {
-                Err(refused())
+        let mut value = self.term()?;
+        loop {
+            self.space();
+            match self.rest.chars().next() {
+                // A sum, of which only an expression has the value.
+                Some('+') if !self.rest.starts_with("+=") => {
+                    self.rest = &self.rest[1..];
+                    self.link()?;
+                    value = Node::Add(Box::new(value), Box::new(self.term()?));
+                }
+                Some(c)
+                    if c.is_alphabetic()
+                        || matches!(c, '_' | '\'' | '"' | '(' | '[' | '.')
+                        || "+-*/%@&|^<>=!~".contains(c) =>
+                {
+                    return Err(refused());
+                }
+                _ => return Ok(value),
             }
-            _ => Ok(value),
         }
     }
 
@@ -268,17 +515,37 @@ impl Text<'_> {
                     "True" => Node::Value(Value::Bool(true)),
                     "False" => Node::Value(Value::Bool(false)),
                     // Words of the language, of which some begin an expression.
-                    "not" | "lambda" | "await" | "if" | "else" | "for" | "in" | "is" | "and"
-                    | "or" | "yield" | "async" | "def" | "class" | "import" | "from" | "with"
-                    | "while" | "return" | "pass" | "break" | "continue" | "raise" | "try"
-                    | "except" | "finally" | "del" | "global" | "nonlocal" | "assert" | "as" => {
-                        return Err(refused());
-                    }
-                    _ => Node::Malformed,
+                    word if WORDS.contains(&word) => return Err(refused()),
+                    // Python reads another spelling of a letter as the letter,
+                    // which is not done here; a literal has no name anyway.
+                    word if !word.is_ascii() => Node::Malformed,
+                    _ => Node::Name(word.to_owned()),
                 }
             }
             _ => return Err(syntax()),
         };
+        // What follows a dot is an attribute.
+        let mut node = node;
+        while let Some(after) = self.rest.strip_prefix('.')
+            && after.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            && !number
+        {
+            let end = after
+                .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .unwrap_or(after.len());
+            self.link()?;
+            let name = &after[..end];
+            // A word of the language is no name of an attribute.
+            if WORDS.contains(&name) || matches!(name, "None" | "True" | "False") {
+                return Err(syntax());
+            }
+            node = if name.is_ascii() {
+                Node::Attr(Box::new(node), name.to_owned())
+            } else {
+                Node::Malformed
+            };
+            self.rest = &after[end..];
+        }
         Ok(match (&*signs, node) {
             ([], node) => node,
             (['-'], Node::Value(Value::Int(i))) if number => Node::Value(Value::Int(-i)),
@@ -291,10 +558,24 @@ impl Text<'_> {
 
 /// `ast.literal_eval(text)`.
 pub(crate) fn eval(text: &str) -> R {
+    parsed(text)?.value(None)
+}
+
+/// `eval(text, names)` of an expression of literals, names, their attributes
+/// and sums, as a domain that is kept as a text has them. Anything else is
+/// refused by name.
+///
+/// `names` are the dictionaries that a name is looked for in, in their order.
+pub(crate) fn expression(ctx: &Ctx, text: &str, names: &[Value]) -> R {
+    parsed(text)?.value(Some((ctx, names)))
+}
+
+fn parsed(text: &str) -> R<Node> {
     // As Python's: blanks and tabs in front are dropped, what follows is not.
     let mut text = Text {
         rest: text.trim_start_matches([' ', '\t']),
         depth: 0,
+        links: 0,
     };
     let mut node = text.value()?;
     // A tuple without brackets.
@@ -314,5 +595,120 @@ pub(crate) fn eval(text: &str) -> R {
     if !text.rest.trim_start_matches(lines).is_empty() {
         return Err(syntax());
     }
-    node.value()
+    Ok(node)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::{LINKS, eval, expression};
+    use crate::call::{Args, Ctx};
+    use crate::value::{Dict, Exc, Value};
+
+    /// A sum or a chain of attributes that is too long is refused, and is not
+    /// evaluated as deep as it is long.
+    #[test]
+    fn an_expression_is_as_long_as_it_may_be() {
+        let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), &[], 12);
+        let sum = |terms: usize| vec!["1"; terms].join("+");
+        let read = |text: &str| expression(&ctx, text, &[]);
+        let all = read(&sum(LINKS + 1)).unwrap();
+        assert!(all.py_eq(&Value::Int(1001)));
+        let refused = |e: Exc| assert_eq!(&*e.kind, crate::value::NOT_LOWERED, "{e:?}");
+        refused(read(&sum(LINKS + 2)).err().unwrap());
+        refused(read(&sum(100_000)).err().unwrap());
+        refused(eval(&sum(100_000)).err().unwrap());
+        let chain = format!("a{}", ".a".repeat(100_000));
+        refused(read(&chain).err().unwrap());
+    }
+
+    /// Without globals `eval` reads the names of its caller, which are not here.
+    #[test]
+    fn eval_is_given_its_names() {
+        let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), &[], 12);
+        let mut names = Dict::default();
+        names.insert(Value::str("word"), Value::Int(3)).unwrap();
+        let text = || Args::new().pos(Value::str("word"));
+        let given = text().pos(Value::dict(names.clone()));
+        let read = crate::builtins::call(&ctx, "eval", given).unwrap();
+        assert!(read.py_eq(&Value::Int(3)));
+        let locals = text().pos(Value::None).pos(Value::dict(names));
+        // Nor are Python's builtins, another spelling of a letter, or a
+        // dictionary that makes what it does not have.
+        let of = |text: &str, names: Value| Args::new().pos(Value::str(text)).pos(names);
+        let empty = || Value::dict(Dict::default());
+        let mut own = Dict::default();
+        own.insert(Value::str("__builtins__"), empty()).unwrap();
+        let made = crate::builtins::call(
+            &ctx,
+            "collections.defaultdict",
+            Args::new().pos(Value::Builtin("int")),
+        )
+        .unwrap();
+        let refused = [
+            text(),
+            text().pos(Value::None),
+            locals,
+            of("len", empty()),
+            of("flag", Value::dict(own)),
+            of("\u{212a}", empty()),
+            of("word.\u{212a}", empty()),
+            of("word", empty()).pos(made.clone()),
+            of("word", made),
+        ];
+        for args in refused {
+            let error = crate::builtins::call(&ctx, "eval", args).err().unwrap();
+            assert_eq!(&*error.kind, crate::value::NOT_LOWERED, "{error:?}");
+        }
+        let mut debug = Dict::default();
+        debug
+            .insert(Value::str("__debug__"), Value::Bool(false))
+            .unwrap();
+        let frozen = Value::FrozenDict(Rc::default());
+        let stack = crate::builtins::call(&ctx, "odoo.tools.misc.StackMap", Args::new()).unwrap();
+        let mut one = Dict::default();
+        one.insert(Value::str("x"), Value::Int(1)).unwrap();
+        let refused = [
+            of("__debug__", Value::dict(debug)),
+            of("1", frozen),
+            of("1", empty()).pos(stack),
+            of("x.__class__", Value::dict(one)),
+        ];
+        for args in refused {
+            let error = crate::builtins::call(&ctx, "eval", args).err().unwrap();
+            assert_eq!(&*error.kind, crate::value::NOT_LOWERED, "{error:?}");
+        }
+        // Python's own refusals come before anything is evaluated.
+        let kind = |args| {
+            crate::builtins::call(&ctx, "eval", args)
+                .err()
+                .unwrap()
+                .kind
+        };
+        let named = Args::new()
+            .pos(Value::str("1"))
+            .pos(empty())
+            .kw("locals", empty());
+        assert_eq!(&*kind(named), "TypeError");
+        let four = of("missing", empty()).pos(Value::None).pos(Value::Int(0));
+        assert_eq!(&*kind(four), "TypeError");
+        assert_eq!(&*kind(of("1", Value::Int(1))), "TypeError");
+        assert_eq!(&*kind(of("x.if", empty())), "SyntaxError");
+        assert_eq!(&*kind(of("x.None", empty())), "SyntaxError");
+        // A literal has no name, of any spelling.
+        for text in ["\u{e9}", "a.\u{e9}"] {
+            assert_eq!(&*eval(text).err().unwrap().kind, "ValueError");
+        }
+        let missing = crate::builtins::call(&ctx, "eval", of("flag", empty()));
+        assert_eq!(&*missing.err().unwrap().kind, "NameError");
+        // A name is read when its turn comes: a local goes before a global.
+        let (mut local, mut global) = (Dict::default(), Dict::default());
+        local.insert(Value::str("a"), Value::Int(1)).unwrap();
+        global.insert(Value::str("a"), Value::Int(2)).unwrap();
+        global.insert(Value::str("b"), Value::Int(3)).unwrap();
+        let both = of("(a, b)", Value::dict(global)).pos(Value::dict(local));
+        let read = crate::builtins::call(&ctx, "eval", both).unwrap();
+        assert_eq!(crate::format::repr(&read), "(1, 3)");
+    }
 }

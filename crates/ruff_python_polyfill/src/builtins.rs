@@ -47,6 +47,7 @@ pub const NAMES: &[&str] = &[
     "dict",
     "dict.fromkeys",
     "enumerate",
+    "eval",
     "filter",
     "float",
     "frozenset",
@@ -794,7 +795,7 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
     if name == "odoo.translate" {
         return crate::translate::told(ctx, "", args, [const { Value::Unbound }; 3]);
     }
-    if matches!(name, "filter" | "map") && !args.kw.is_empty() {
+    if matches!(name, "filter" | "map" | "eval") && !args.kw.is_empty() {
         return Err(Exc::type_error(format!(
             "{name}() takes no keyword arguments"
         )));
@@ -1213,6 +1214,48 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 .collect::<R<Vec<_>>>()?;
             let parts = parts.into_iter().map(Some).collect();
             Iter::ZipLongest { parts, fill }.into_value()
+        }
+        "eval" => {
+            // Python takes none of them by name, and no more than three.
+            let text = p.positional_only();
+            let globals = p.positional_only().filter(|given| !given.is_none());
+            let locals = p.positional_only().filter(|given| !given.is_none());
+            let text =
+                text.ok_or_else(|| Exc::type_error("eval expected at least 1 argument, got 0"))?;
+            p.finish()?;
+            let Value::Str(text) = text else {
+                return Err(Exc::not_lowered("eval() of a code object"));
+            };
+            // One that makes what it does not have is asked for it.
+            let makes = |names: &Value| names.with_dict(|d| d.factory.is_some());
+            // Python's globals are a dictionary and nothing like one, which a
+            // frozen one may or may not be. Without any it reads the names of
+            // the caller, which nothing here has.
+            let globals = match globals {
+                None => return Err(Exc::not_lowered("eval() in the names of its caller")),
+                Some(given @ Value::Dict(_)) if !makes(&given) => given,
+                Some(Value::Dict(_)) => return Err(Exc::not_lowered("eval() in a defaultdict")),
+                Some(Value::FrozenDict(_)) => {
+                    return Err(Exc::not_lowered("eval() in globals that are frozen"));
+                }
+                Some(_) => return Err(Exc::type_error("globals must be a dict")),
+            };
+            // A local goes before a global, and each is read where it is.
+            let names = match locals {
+                None => vec![globals],
+                Some(given @ (Value::Dict(_) | Value::FrozenDict(_))) if !makes(&given) => {
+                    vec![given, globals]
+                }
+                Some(Value::Dict(_) | Value::FrozenDict(_)) => {
+                    return Err(Exc::not_lowered("eval() in a defaultdict"));
+                }
+                // Something else that Python may read as a mapping.
+                Some(Value::Instance(_) | Value::StackMap(_)) => {
+                    return Err(Exc::not_lowered("eval() in locals that are no dictionary"));
+                }
+                Some(_) => return Err(Exc::type_error("locals must be a mapping")),
+            };
+            return crate::literal::expression(ctx, &text, &names);
         }
         "ast.literal_eval" => match p.required("node_or_string")? {
             Value::Str(text) => crate::literal::eval(&text)?,

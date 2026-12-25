@@ -702,6 +702,22 @@ def case_an_alias_goes_before_what_the_slice_defines():
     return [NOT_HERE, NOT_HERE is None]
 
 
+def case_expressions_of_a_text():
+    names = {'ids': [1, 2], 'shape': NO_SHAPE, 'word': 'a'}
+    out = []
+    for text in ("[('a', '=', word)]", "ids + [False]", "[('id', 'in', ids + [3] + ids)]", " ['|', ('a', '=', False),\n ('b', 'in', ids)] ", "(ids, word, {'k': ids})", "word + 'b'", "1 + 2", "[('k', '=', shape.KIND)]", "shape.KINDS + (word,)", "missing", "ids + 1", "[1, 2"):
+        try:
+            out.append(eval(text, names))
+        except NameError:
+            out.append('NameError')
+        except TypeError:
+            out.append('TypeError')
+        except SyntaxError:
+            out.append('SyntaxError')
+    out.append(eval("word", {'word': 'global'}, {'word': 'local'}))
+    return out
+
+
 def case_slices_with_a_step():
     values = list(range(7))
     out = [values[::2], values[1::2], values[::-1], values[5:1:-2], values[-2::-3], values[:2:-1], values[9:-9:-1], values[::9], values[2:2:-1], values[-99:99:3]]

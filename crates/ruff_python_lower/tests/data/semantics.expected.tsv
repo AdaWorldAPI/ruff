@@ -67,6 +67,7 @@ case_error_name_is_gone	!UnboundLocalError
 case_error_name_is_gone_after_a_break	!UnboundLocalError
 case_errors_as_values	['one', True, False, 'other', 'KeyError()', True, '']
 case_escaped_patterns	['a\\.b\\ c\\\nd\\#e\\-f\\&g\\~h\\[i\\]j\\{k\\}\\\\l%_"\'/<>=!,;:@`é\\\t', True, False]
+case_expressions_of_a_text	[[('a', '=', 'a')], [1, 2, False], [('id', 'in', [1, 2, 3, 1, 2])], ['|', ('a', '=', False), ('b', 'in', [1, 2])], ([1, 2], 'a', {'k': [1, 2]}), 'ab', 3, [('k', '=', 'shape')], ('shape', 'other', 'a'), 'NameError', 'TypeError', 'SyntaxError', 'local']
 case_filter_ends_where_its_function_stops	[[1], [4]]
 case_filter_is_lazy	[[], 3, [1, 2, 3], [4], [1, 2, 3, 4], 'a - b', [1, [0]], True, False, 'none']
 case_filter_may_ask_itself	[[], [2], [200, 30]]
