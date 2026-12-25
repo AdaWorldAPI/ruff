@@ -3471,9 +3471,11 @@ impl<'l, 'a> Body<'l, 'a> {
                     arms.push(format!("{} => {call},\n", heirs.join(" | ")));
                 }
                 let arms = arms.concat();
+                // An error fits whatever the function around it returns, also the
+                // body of a `try`.
                 let what = string(&format!("super().{name} of {own_model}"));
                 Ok(format!(
-                    "{{\nlet this = {this};\nmatch &*rt::call::model_of(&this)? {{\n{arms}_ => return rt::call::not_lowered({what}),\n}}\n}}"
+                    "{{\nlet this = {this};\nmatch &*rt::call::model_of(&this)? {{\n{arms}_ => return Err(rt::Exc::not_lowered({what})),\n}}\n}}"
                 ))
             }
         }

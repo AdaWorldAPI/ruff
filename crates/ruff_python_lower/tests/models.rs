@@ -549,7 +549,7 @@ fn super_follows_the_order_of_inheritance() {
         r#"match&*rt::call::model_of(&this)?{"#,
         r#""between"|"mixin"=>rt::ops::call_super(ctx,&this.clone(),"unlink",rt::Args::new())?,"#,
         r#""shape"=>self::second__unlink(ctx,rt::Args::new().pos(this.clone()))?,"#,
-        r#"_=>returnrt::call::not_lowered("super().unlinkofmixin"),"#
+        r#"_=>returnErr(rt::Exc::not_lowered("super().unlinkofmixin")),"#
     );
     assert!(body.contains(by_model), "{body}");
     // Python has no order for these.
