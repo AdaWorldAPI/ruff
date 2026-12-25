@@ -806,6 +806,16 @@ pub fn slice_step(value: &Value, lower: &Value, upper: &Value, step: &Value) -> 
             _ => Err(Exc::type_error("slice indices must be integers or None")),
         },
     };
+    // What cannot be sliced is refused before the bounds are looked at.
+    if !matches!(
+        value,
+        Value::List(_) | Value::Tuple(_) | Value::Str(_) | Value::Records(_)
+    ) {
+        return Err(Exc::type_error(format!(
+            "'{}' object is not subscriptable",
+            value.type_name()
+        )));
+    }
     let step = int(step)?.unwrap_or(1);
     if step == 1 {
         return slice(value, lower, upper);
@@ -858,10 +868,7 @@ pub fn slice_step(value: &Value, lower: &Value, upper: &Value, step: &Value) -> 
             r,
             picked(r.ids.len()).into_iter().map(|i| r.ids[i]).collect(),
         )),
-        other => Err(Exc::type_error(format!(
-            "'{}' object is not subscriptable",
-            other.type_name()
-        ))),
+        _ => unreachable!("refused above"),
     }
 }
 

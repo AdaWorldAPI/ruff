@@ -685,7 +685,7 @@ def case_slices_with_a_step():
     values = list(range(7))
     out = [values[::2], values[1::2], values[::-1], values[5:1:-2], values[-2::-3], values[:2:-1], values[9:-9:-1], values[::9], values[2:2:-1], values[-99:99:3]]
     out += ['hello'[::-1], 'hello'[1:4:2], (1, 2, 3)[::-1], (1, 2, 3)[None:None:None], values[1:5:1], values[True:6:True + 1]]
-    for bad in (lambda: values[::0], lambda: values[::'a'], lambda: 5[::2]):
+    for bad in (lambda: values[::0], lambda: values[::'a'], lambda: 5[::2], lambda: 5[::0], lambda: values[::0][::'a']):
         try:
             bad()
         except ValueError:

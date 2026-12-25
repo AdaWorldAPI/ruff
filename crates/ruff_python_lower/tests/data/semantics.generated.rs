@@ -4575,6 +4575,19 @@ let mut p = rt::Params::new("<lambda>", args);
 p.finish()?;
 Ok(rt::ops::slice_step(&rt::Value::Int(5), &rt::Value::None, &rt::Value::None, &rt::Value::Int(2))?)
 })
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::ops::slice_step(&rt::Value::Int(5), &rt::Value::None, &rt::Value::None, &rt::Value::Int(0))?)
+})
+}, {
+let l_values = l_values.clone();
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::ops::slice_step(&rt::ops::slice_step(&l_values.get("values")?, &rt::Value::None, &rt::Value::None, &rt::Value::Int(0))?, &rt::Value::None, &rt::Value::None, &rt::Value::str("a"))?)
+})
 }]))?;
 while let Some(v2) = it1.next()? {
 l_bad = v2;
@@ -6383,7 +6396,7 @@ Ok(rt::Value::None)
 pub fn semantics__default_itself(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("default_itself", args);
-let mut l_value = p.optional("value")?.unwrap_or(ctx.global("semantics#58284", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), ctx.global("semantics#58288", |ctx| Ok(rt::Value::tuple(vec![rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
+let mut l_value = p.optional("value")?.unwrap_or(ctx.global("semantics#58328", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), ctx.global("semantics#58332", |ctx| Ok(rt::Value::tuple(vec![rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
 p.finish()?;
 return Ok(rt::call::load(&l_value, "value")?);
 Ok(rt::Value::None)
@@ -7204,8 +7217,8 @@ pub fn semantics__with_tuple_defaults(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("with_tuple_defaults", args);
 let mut l_given = p.required("given")?;
-let mut l_among = p.optional("among")?.unwrap_or(ctx.global("semantics#58173", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::str("a"), ctx.global("semantics#58182", |ctx| Ok(rt::Value::tuple(vec![rt::Value::None, rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
-let mut l_also = p.keyword_only("also").unwrap_or(ctx.global("semantics#58203", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Bool(true)])))?);
+let mut l_among = p.optional("among")?.unwrap_or(ctx.global("semantics#58217", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::str("a"), ctx.global("semantics#58226", |ctx| Ok(rt::Value::tuple(vec![rt::Value::None, rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
+let mut l_also = p.keyword_only("also").unwrap_or(ctx.global("semantics#58247", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Bool(true)])))?);
 p.finish()?;
 return Ok(rt::Value::list(vec![rt::Value::Bool({ let c1 = rt::call::load(&l_given, "given")?; let c2 = rt::call::load(&l_among, "among")?; rt::ops::contains(ctx, &c2, &c1)? }), rt::ops::getitem(ctx, &rt::call::load(&l_among, "among")?, &rt::Value::Int(2))?, rt::call::load(&l_also, "also")?]));
 Ok(rt::Value::None)
@@ -7415,7 +7428,7 @@ pub fn semantics_Bag____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__init__", args);
 let mut l_self = p.required("self")?;
-let mut l_items = p.optional("items")?.unwrap_or(ctx.global("semantics#43059", |ctx| Ok(rt::Value::tuple(vec![])))?);
+let mut l_items = p.optional("items")?.unwrap_or(ctx.global("semantics#43103", |ctx| Ok(rt::Value::tuple(vec![])))?);
 let mut l_level = p.optional("level")?.unwrap_or(rt::ops::attr(ctx, &rt::class::named(ctx, "semantics.Level")?, "LOW")?);
 let mut l_error = p.optional("error")?.unwrap_or(rt::Value::ErrorClass(&["KeyError"]));
 p.finish()?;
@@ -7472,7 +7485,7 @@ Ok(rt::Value::None)
 
 /// `semantics.Bag.size`, semantics.py:1503-1503
 pub fn semantics_Bag__size(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Bag.size#0.43020", |ctx| {
+ctx.global("semantics.Bag.size#0.43064", |ctx| {
 Ok(rt::Value::Int(2))
 })
 }
@@ -7566,14 +7579,14 @@ Ok(rt::Value::None)
 
 /// `semantics.Defaults.LIMIT`, semantics.py:1543-1543
 pub fn semantics_Defaults__LIMIT(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Defaults.LIMIT#0.43880", |ctx| {
+ctx.global("semantics.Defaults.LIMIT#0.43924", |ctx| {
 Ok(rt::Value::Int(3))
 })
 }
 
 /// `semantics.Defaults._Defaults__unset`, semantics.py:1542-1542
 pub fn semantics_Defaults___Defaults__unset(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Defaults._Defaults__unset#0.43857", |ctx| {
+ctx.global("semantics.Defaults._Defaults__unset#0.43901", |ctx| {
 Ok(rt::builtins::call(ctx, "object", rt::Args::new())?)
 })
 }
@@ -7612,14 +7625,14 @@ Ok(rt::Value::None)
 
 /// `semantics.Holding.part`, semantics.py:1755-1755
 pub fn semantics_Holding__part(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Holding.part#0.50359", |ctx| {
+ctx.global("semantics.Holding.part#0.50403", |ctx| {
 Ok(rt::builtins::call(ctx, "functools.partial", rt::Args::new().pos(rt::Value::Builtin("str")).pos(rt::Value::str("ok")))?)
 })
 }
 
 /// `semantics.Holding.whole`, semantics.py:1756-1756
 pub fn semantics_Holding__whole(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Holding.whole#0.50399", |ctx| {
+ctx.global("semantics.Holding.whole#0.50443", |ctx| {
 Ok({ self::semantics__import(ctx)?; ctx.global("semantics.shouting", |_| Ok(rt::func("semantics.shouting", self::semantics__shouting)))? })
 })
 }
@@ -7805,7 +7818,7 @@ Ok(rt::Value::None)
 
 /// `semantics.Named.KIND`, semantics.py:1473-1473
 pub fn semantics_Named__KIND(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Named.KIND#0.42409", |ctx| {
+ctx.global("semantics.Named.KIND#0.42453", |ctx| {
 Ok(rt::Value::str("named"))
 })
 }
@@ -7843,7 +7856,7 @@ Ok(rt::Value::None)
 
 /// `semantics.NoLongerIterable.__iter__`, semantics.py:2056-2056
 pub fn semantics_NoLongerIterable____iter__(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.NoLongerIterable.__iter__#0.57816", |ctx| {
+ctx.global("semantics.NoLongerIterable.__iter__#0.57860", |ctx| {
 Ok(rt::Value::None)
 })
 }
@@ -7863,7 +7876,7 @@ Ok(rt::Value::None)
 
 /// `semantics.NoNext.__next__`, semantics.py:2060-2060
 pub fn semantics_NoNext____next__(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.NoNext.__next__#0.57852", |ctx| {
+ctx.global("semantics.NoNext.__next__#0.57896", |ctx| {
 Ok(rt::Value::None)
 })
 }
@@ -7991,7 +8004,7 @@ Ok(rt::Value::None)
 
 /// `semantics.Rebinding.LIMIT`, semantics.py:1958-1958
 pub fn semantics_Rebinding__LIMIT(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Rebinding.LIMIT#0.55765", |ctx| {
+ctx.global("semantics.Rebinding.LIMIT#0.55809", |ctx| {
 Ok(rt::Value::Int(2))
 })
 }
@@ -8140,14 +8153,14 @@ Ok(rt::Value::None)
 
 /// `semantics.Shape.KIND`, semantics.py:1390-1390
 pub fn semantics_Shape__KIND(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Shape.KIND#0.40447", |ctx| {
+ctx.global("semantics.Shape.KIND#0.40491", |ctx| {
 Ok(rt::Value::str("shape"))
 })
 }
 
 /// `semantics.Shape.KINDS`, semantics.py:1391-1391
 pub fn semantics_Shape__KINDS(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Shape.KINDS#0.40466", |ctx| {
+ctx.global("semantics.Shape.KINDS#0.40510", |ctx| {
 let l_KIND = self::semantics_Shape__KIND(ctx, rt::Args::new())?;
 Ok(rt::Value::tuple(vec![rt::call::load(&l_KIND, "KIND")?, rt::Value::str("other")]))
 })
@@ -8383,7 +8396,7 @@ Ok(rt::Value::None)
 
 /// `semantics.Shape.made`, semantics.py:1392-1392
 pub fn semantics_Shape__made(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Shape.made#0.40494", |ctx| {
+ctx.global("semantics.Shape.made#0.40538", |ctx| {
 Ok(rt::Value::list(vec![]))
 })
 }
@@ -8462,7 +8475,7 @@ Ok(rt::Value::None)
 
 /// `semantics.Square.KIND`, semantics.py:1485-1485
 pub fn semantics_Square__KIND(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Square.KIND#0.42667", |ctx| {
+ctx.global("semantics.Square.KIND#0.42711", |ctx| {
 Ok(rt::ops::binary(rt::ops::Op::Add, &rt::ops::attr(ctx, &rt::class::named(ctx, "semantics.Shape")?, "KIND")?, &rt::Value::str(" of four"))?)
 })
 }
