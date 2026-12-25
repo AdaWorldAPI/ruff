@@ -726,6 +726,10 @@ pub fn getter_of<'a>(value: &'a Expr, module: &Module, earlier: &[Stmt]) -> Opti
         {
             return None;
         }
+        // A module that is named has to be imported.
+        if call.func.is_attribute_expr() && !module.imports.contains_key(name) {
+            return None;
+        }
         let named = module.qualified(&call.func);
         let named = named.is_some_and(|named| names.contains(&&*named));
         match (&*call.arguments.args, call.arguments.keywords.is_empty()) {
@@ -1092,9 +1096,6 @@ impl Slice {
         }
     }
 
-    /// A class attribute: its value, and the class attributes before it that
-    /// the value takes, each as its name and the definition of that. `None`
-    /// for one whose names are bound in another way.
     /// The statements of a class before the one that `id` names.
     pub fn class_before(&self, id: MethodId) -> &[Stmt] {
         match self.modules[id.module].ast.body.get(id.class) {
@@ -1103,6 +1104,9 @@ impl Slice {
         }
     }
 
+    /// A class attribute: its value, and the class attributes before it that
+    /// the value takes, each as its name and the definition of that. `None`
+    /// for one whose names are bound in another way.
     pub fn class_value(&self, id: MethodId) -> Option<(&Expr, Vec<Taken<'_>>)> {
         let Stmt::ClassDef(class) = self.modules[id.module].ast.body.get(id.class)? else {
             return None;
