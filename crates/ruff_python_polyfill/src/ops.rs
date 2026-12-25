@@ -651,7 +651,7 @@ fn has_item(ctx: &Ctx, container: &Value, item: &Value) -> R<bool> {
         }
         // `model in env`: the models that the host has.
         Value::Env(_) => match item {
-            Value::Str(model) => Ok(ctx.host.model_attr(model, "_name").is_some()),
+            Value::Str(model) => ctx.host.has_model(model),
             _ => Ok(false),
         },
         Value::Fields(model) => match item {
@@ -1202,9 +1202,11 @@ mod tests {
         let config = Value::Builtin("odoo.tools.config");
         let option = getitem(&ctx, &config, &Value::str("test_enable"));
         assert_eq!(&*option.err().unwrap().kind, crate::value::NOT_LOWERED);
-        // A model is in an environment when the host has it.
+        // What is no name is no model, and whether a name is one is the
+        // host's to say.
         let env = Value::Env(Rc::default());
-        assert!(!contains(&ctx, &env, &Value::str("res.users")).unwrap());
+        let asked = contains(&ctx, &env, &Value::str("res.users"));
+        assert_eq!(&*asked.err().unwrap().kind, crate::value::NOT_LOWERED);
         assert!(!contains(&ctx, &env, &Value::Int(1)).unwrap());
         assert!(
             read(false, &[2, 1], "company")

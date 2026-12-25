@@ -470,6 +470,20 @@ mod tests {
                 _ => None,
             })?
         }
+
+        fn has_model(&self, model: &str) -> R<bool> {
+            Ok(model == "m")
+        }
+    }
+
+    /// A model is in an environment when the host has it, whatever the host
+    /// says of its attributes.
+    #[test]
+    fn a_model_is_in_an_environment() {
+        let ctx = Ctx::new(Rc::new(Named), &[], 12);
+        let env = Value::Env(Rc::default());
+        let has = |model| crate::ops::contains(&ctx, &env, &Value::str(model)).unwrap();
+        assert!(has("m") && !has("n"));
     }
 
     #[test]

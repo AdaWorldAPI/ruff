@@ -183,6 +183,13 @@ impl<'a> Visitor<'a> for Scope {
                 self.visit_expr(&n.value);
             }
             Expr::Lambda(l) => {
+                // Its defaults are evaluated here, where it is made.
+                let parameters = l.parameters.iter();
+                for p in parameters.flat_map(|all| all.iter_non_variadic_params()) {
+                    if let Some(default) = p.default() {
+                        self.visit_expr(default);
+                    }
+                }
                 let inner = Self::lambda(l.parameters.as_deref(), &l.body);
                 self.nested(&inner);
             }

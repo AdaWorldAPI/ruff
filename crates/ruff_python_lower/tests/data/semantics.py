@@ -730,6 +730,12 @@ def case_defaults_of_a_nested_function():
     out.append([f(1) for f in made])
     out.append(made[0](2))
     out.append(made[0](3, i=7))
+    # A default of a lambda reads what is outside of the function that makes it.
+    value = 1
+    def middle():
+        return lambda saved=value: saved
+    value = 2
+    out.append(middle()())
     def late(n, *, limit=len(made), word='w'):
         return (n, limit, word)
     made.clear()
