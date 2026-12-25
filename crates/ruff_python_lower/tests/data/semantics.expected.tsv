@@ -1,14 +1,19 @@
 case_a_class_that_is_a_dictionary	[False, True, True, 1, 2, ['b', 'c'], True, False, [1], [True, False], 0, ['b', 'c'], 1, [2]]
+case_a_dictionary_class_is_a_dictionary_in_all_it_does	[6, 1, None, False, 1, False, {'a': 4, 'b': 2, 'c': 3}, [('a', 4), ('b', 2), ('c', 3)], True, True, True, True, True, False, False, 'TypeError', 'TypeError', 'TypeError', 'TypeError', 'TypeError', 'TypeError']
+case_a_dictionary_that_holds_itself_is_equal_to_itself	[True, True, True, None]
 case_a_lambda_is_a_default	[True, [(1, [1, 1]), (2, [2])], [(1, [1, 3]), (0, [2])], [('1', [1]), ('2', [2])]]
 case_a_loop_sees_what_it_appends	[[1, 2, 3, 4, 5, 'completed'], 5, 8]
 case_a_module_is_imported_before_its_function_is_called	['touched', ['hooked']]
 case_a_partial_function	[[1, 2, (), {'x': 3, 'y': 4}], [1, 5, (6,), {'x': 3, 'y': 7, 'z': 8}], [1, 9, (), {'x': 3, 'y': 4}], 3, 'DOUBLE P', 'DOUBLE Q', 'r', "type 'partial' takes at least one argument", 'the first argument must be callable']
 case_a_partial_function_is_not_bound	['ok', 'ok', 'BAC']
 case_a_partial_function_twice_given	[{'x': 2}, "got multiple values for keyword argument 'x'", "got multiple values for keyword argument 'x'"]
+case_a_property_is_known_by_what_its_names_mean	'n'
+case_a_property_reads_another_property	'text'
 case_a_property_that_reads_an_attribute	['b', 3, 'b', True]
 case_a_queue_is_taken_from_at_its_start	[False, 1, 2, [2, 3], True, [4, 5]]
 case_a_raise_in_finally_may_come_twice	[0, 1, 5, 0, 1]
 case_a_raise_in_finally_raises_what_is_pending	['type error', 'value error', 'nothing to raise', 'runtime error']
+case_a_replacement_is_read_as_python_reads_it	['b', ['re', 'invalid group reference 3'], ['re', 'invalid group reference 10'], ['re', 'missing >, unterminated name'], ['re', "bad character in group name '1x'"], ['re', "bad character in group name '-1'"], ['re', "bad character in group name '+1'"], ['re', "bad character in group name ' 1'"], ['re', 'missing group name'], ['re', "bad character in group name 'a b'"], ['IndexError', "unknown group name 'nope'"], 'a', 'b', ['re', 'invalid group reference 3'], ['re', 'missing <'], ['re', 'bad escape \\q'], '\x00', '\x01', '\n', 'A', 'A1', ['re', 'octal escape value \\777 outside of range 0-0o377'], '\x008', '\x07\x08\x0c\x0b\n\r\t', 'x\\', ['re', 'bad escape (end of pattern)'], '\\.a', ['re', 'bad escape \\q'], '']
 case_a_replacement_names_what_was_matched	['a\\"b\\\\c', '[a|b|a] [a||a]', '<1>\n <22>\n', 'a\\b']
 case_a_span_without_an_opposite	['-999999999 days, 0:00:00', 'none']
 case_a_tee_is_asked_while_it_asks	[0, [1], [0, 1], ['cannot re-enter the tee iterator']]
@@ -21,6 +26,7 @@ case_an_alias_goes_before_what_the_slice_defines	[None, True]
 case_an_empty_match_before_characters	[['', '', '', ''], ['', 'a', '', '', 'a', ''], '---b-', ['', '', '', 'aa', '', '', 'b', '', ''], ['', '', 'b', 'x', '', 'b', ''], '-é-a-', ['', '', 'b', ''], 2000000]
 case_an_except_lets_others_pass	!ZeroDivisionError
 case_an_except_without_a_class_catches_all	['caught', 'caught', 'caught', 3]
+case_arguments_are_checked_before_anything_is_done	['TypeError', [1, 2], ['UnicodeEncodeError', "'ascii' codec can't encode characters in position 1-2: ordinal not in range(128)"], ['UnicodeEncodeError', "'ascii' codec can't encode character '\\xe9' in position 1: ordinal not in range(128)"], ['TypeError', "encode() argument 'errors' must be str, not int"], ['TypeError', "encode() argument 'encoding' must be str, not int"], 'TypeError', ['ValueError', 'embedded null character'], ['ValueError', 'embedded null character'], 'TypeError', ['TypeError', 'must be str, not int'], 'TypeError', 'TypeError']
 case_assignment_expressions	[[1, 2, 3], 'now', 1.5, 7, 4, 12, 'now', datetime.timedelta(days=3652058), 1, 2]
 case_bytes	[False, True, False]
 case_changed_while_iterating	!RuntimeError
@@ -67,6 +73,7 @@ case_defaults_of_a_nested_function	[[(0, [0, 1]), 1, (1, [1, 1]), 3, (2, [2, 1])
 case_dictionary_order_and_keys	[[('b', 4), ('a', 5), ('z', 0)], {'b': 9, 'c': 3, 'a': 5, 'z': 0, 'k': 1}, {1: 'bool'}, (3, None), None, [], True, True, {'a': 0, 'b': 0}, {1: 2, 'x': 3}]
 case_digits_of_other_scripts	[7, 12, 99, -3, 12, '0501', '99']
 case_division	[(3.5, 3, 1), (-3.5, -4, -1), (70.0, 69.0, 0.09999999999999962), (-2.121212121212121, -3.0, -2.8999999999999995), (-3.5, -4, 1), (3.5, 3, -1), (-70.0, -70.0, 3.885780586188048e-16), (2.121212121212121, 2.0, -0.40000000000000036), (3.75, 3.0, 1.5), (-3.75, -4.0, -0.5), (75.0, 74.0, 0.09999999999999959), (-2.272727272727273, -3.0, -2.3999999999999995), (-3.75, -4.0, 0.5), (3.75, 3.0, -1.5), (-75.0, -75.0, 4.163336342344337e-16), (2.272727272727273, 2.0, -0.9000000000000004), (0.0, 0, 0), (-0.0, 0, 0), (0.0, 0.0, 0.0), (-0.0, -0.0, -0.0), (0.15, 0.0, 0.3), (-0.15, -1.0, -1.7), (2.9999999999999996, 2.0, 0.09999999999999998), (-0.09090909090909091, -1.0, -3.0)]
+case_encode_checks_each_argument_in_its_turn	[['ValueError', 'embedded null character'], ['TypeError', "encode() argument 'encoding' must be str, not int"], ['ValueError', 'embedded null character']]
 case_encoded_with_a_null	!ValueError
 case_enumeration	[<Level.LOW: 0>, '2', '2', True, True, True, 3, <Level.MIDDLE: 1>, True, <Level.MIDDLE: 1>, True, 'HIGH=2', 1, False, True, ['LOW', 'MIDDLE', 'HIGH'], [<Level.LOW: 0>, <Level.MIDDLE: 1>, <Level.HIGH: 2>], {<Level.MIDDLE: 1>: 1, <Level.HIGH: 2>: 2}, 'x', True, True, 2, '[2]', <Level.HIGH: 2>, [<Level.LOW: 0>, <Level.HIGH: 2>], True, True, True]
 case_enumeration_after_the_last	!AssertionError
@@ -134,6 +141,7 @@ case_next_leaves_a_map_to_its_function	[(1, True, (2, True, (3, True, (4, True, 
 case_no_first_items_after_an_error	[[], [7]]
 case_not_implemented	[True, False, True]
 case_not_lowered_is_a_digit_after_the_number_of_a_group	True
+case_not_lowered_is_a_getter_that_the_class_renamed	'local'
 case_not_lowered_is_a_group_with_its_own_spaces	True
 case_not_lowered_is_a_large_integer_of_json	{'a': 123456789012345678901234567890}
 case_not_lowered_is_a_name_bound_twice	2
@@ -145,9 +153,11 @@ case_not_lowered_is_an_error	'n=1'
 case_not_lowered_is_an_import_for_what_is_around	True
 case_not_lowered_is_an_import_that_may_not_happen	!UnboundLocalError
 case_not_lowered_is_an_integer_that_json_has_beyond_64_bits	9223372036854775808
+case_not_lowered_is_asking_whether_a_list_is_a_queue	True
 case_not_lowered_is_not_caught	datetime.datetime(2024, 1, 1, 1, 0)
 case_not_lowered_is_not_replaced_by_an_exit	'replaced'
 case_not_lowered_is_sorting_many_nan	[1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5]
+case_not_lowered_is_the_class_of_an_error	'ValueError'
 case_object_is_only_itself	[True, False, False, True, False, True, True, False, True, 'unset', 'other', None, True, False]
 case_order_of_evaluation	[['value', 'key', 'v2', 'k2'], {'key': 'value', 'k2': 'v2'}]
 case_ordering	[[(1, 'a'), (1, 'z'), (2, 'b'), (3, 'a'), (3, 'b')], [(1, 'z'), (1, 'a'), (2, 'b'), (3, 'b'), (3, 'a')], [(3, 'b'), (3, 'a'), (2, 'b'), (1, 'z'), (1, 'a')], [(3, 'a'), (3, 'b'), (2, 'b'), (1, 'a'), (1, 'z')], (3, 'b'), (3, 'a'), 1, 'none', True, True, False]
@@ -191,6 +201,7 @@ case_strings	['Total: 5', ['Total:', '5'], ['a', 'b', '', 'c'], 'xxx', 'ABC', 'a
 case_strings_that_are_no_numbers	['no', 'no', 'no', 'no', 'no', 'no', 'no', 'no', 'no', 'no', 'no', 1.5]
 case_sum_is_compensated	[948209374.5979555, -43994.58020056962, 1.0, 0.0, 1.0, 6.5, 3]
 case_the_first_items	[[0, 1], 2, [], [], [3, 4, 5], []]
+case_the_least_time_of_day_is_shown_as_a_time	['datetime.time(0, 0)', '00:00:00', 'datetime.time(0, 0)', '23:59:59.999999', 'datetime.time(23, 59, 59, 999999)']
 case_too_many_values	!ValueError
 case_truth	[False, False, False, False, True, False, True, False, False, False, True, True, True, False, True, False, True]
 case_try	[[12, -1, 2, 'stopped', 'none'], ['else', 'not a number', 'a', 'lookup', 'again', 'try', 'outer'], 1014]

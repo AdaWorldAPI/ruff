@@ -23,3 +23,7 @@ classes = ["semantics", "collections.abc"]
 # What the slice defines and cannot lower has the meaning that is given here.
 [aliases]
 "semantics.NOT_HERE" = "None"
+
+# What Python's modules raise of their own.
+[exceptions]
+"re.error" = "Exception"

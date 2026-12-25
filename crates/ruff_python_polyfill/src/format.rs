@@ -41,6 +41,8 @@ pub fn str(value: &Value) -> String {
         Value::Span(n) => crate::date::span_str(*n),
         Value::Instance(_) => crate::class::text(value, "__str__"),
         Value::Error(e) => e.message.clone(),
+        Value::Builtin("datetime.time.min") => "00:00:00".into(),
+        Value::Builtin("datetime.time.max") => "23:59:59.999999".into(),
         value => repr(value),
     }
 }
@@ -171,6 +173,9 @@ pub fn repr(value: &Value) -> String {
         },
         Value::Func(f) => format!("<function {}>", f.name),
         Value::Builtin("NotImplemented") => "NotImplemented".into(),
+        // The two times of day that there are.
+        Value::Builtin("datetime.time.min") => "datetime.time(0, 0)".into(),
+        Value::Builtin("datetime.time.max") => "datetime.time(23, 59, 59, 999999)".into(),
         Value::Class(c) => format!("<class '{}'>", c.name),
         Value::Instance(_) => crate::class::text(value, "__repr__"),
         Value::ErrorClass(kinds) => {

@@ -488,7 +488,9 @@ impl Value {
             (Self::Tuple(a), Self::Tuple(b)) => eq_all(a, b),
             (Self::List(a), Self::List(b)) => Rc::ptr_eq(a, b) || list_eq(a, b),
             (Self::Dict(_) | Self::FrozenDict(_), Self::Dict(_) | Self::FrozenDict(_)) => {
-                self.with_dict(|a| other.with_dict(|b| dict_eq(a, b)))
+                let same =
+                    matches!((self, other), (Self::Dict(a), Self::Dict(b)) if Rc::ptr_eq(a, b));
+                same || dict_eq(self, other)
             }
             (Self::Set(_) | Self::FrozenSet(_), Self::Set(_) | Self::FrozenSet(_)) => self
                 .with_set(|a| {
@@ -507,7 +509,7 @@ impl Value {
             // Odoo keeps one environment per user, context and mode.
             (Self::Env(a), Self::Env(b)) => {
                 Rc::ptr_eq(a, b)
-                    || (a.su == b.su && a.company == b.company && dict_eq(&a.context, &b.context))
+                    || (a.su == b.su && a.company == b.company && frozen_eq(&a.context, &b.context))
             }
             (Self::Iter(a), Self::Iter(b)) => Rc::ptr_eq(a, b),
             (Self::Object(a), Self::Object(b)) => Rc::ptr_eq(a, b),
@@ -584,11 +586,28 @@ fn eq_all(a: &[Value], b: &[Value]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.py_eq(y))
 }
 
-fn dict_eq(a: &Dict, b: &Dict) -> bool {
+/// Two dictionaries that nothing changes.
+fn frozen_eq(a: &Dict, b: &Dict) -> bool {
     a.map.len() == b.map.len()
         && a.map
             .iter()
             .all(|(k, v)| b.map.get(k).is_some_and(|w| v.py_eq(w)))
+}
+
+/// Two dictionaries by what they hold at that time. Neither is borrowed while
+/// two values are compared: an object in one may change it then.
+fn dict_eq(a: &Value, b: &Value) -> bool {
+    let length = |of: &Value| of.with_dict(|d| d.map.len());
+    if length(a) != length(b) {
+        return false;
+    }
+    let items: Vec<_> =
+        a.with_dict(|a| a.map.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+    items.into_iter().all(|(key, value)| {
+        let other = b.with_dict(|b| b.map.get(&key).cloned());
+        // The same object is equal to itself, whatever it says.
+        other.is_some_and(|other| crate::ops::is(&value, &other) || value.py_eq(&other))
+    })
 }
 
 impl fmt::Debug for Value {

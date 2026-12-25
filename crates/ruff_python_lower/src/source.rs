@@ -292,7 +292,7 @@ impl Module {
                         out.members.insert(name, PlainMember { id, bind });
                     }
                     Some((name, value)) => {
-                        let bind = match getter_of(value) {
+                        let bind = match getter_of(value, self, &class.body[..stmt_at]) {
                             Some(_) => Bind::Property,
                             None => Bind::Value,
                         };
@@ -703,25 +703,42 @@ impl<'a> Visitor<'a> for ClassNames {
 /// The name and the value of a plain assignment.
 /// The attribute that `property(attrgetter("name"))` reads of the object it
 /// is asked for, when a class attribute is written so.
-pub fn getter_of(value: &Expr) -> Option<&str> {
-    fn one<'a>(call: &'a Expr, names: &[&str]) -> Option<&'a Expr> {
+pub fn getter_of<'a>(value: &'a Expr, module: &Module, earlier: &[Stmt]) -> Option<&'a str> {
+    // The name that a dotted callee starts with. One that is subscripted is
+    // another thing than the name.
+    fn start(callee: &Expr) -> Option<&str> {
+        match callee {
+            Expr::Name(n) => Some(n.id.as_str()),
+            Expr::Attribute(a) => start(&a.value),
+            _ => None,
+        }
+    }
+    // By what the names mean in the module, not by how they are spelled, and
+    // not where the class gave the name another meaning before.
+    let one = |call: &'a Expr, names: &[&str]| -> Option<&'a Expr> {
         let Expr::Call(call) = call else {
             return None;
         };
-        let named = match &*call.func {
-            Expr::Name(n) => names.contains(&n.id.as_str()),
-            Expr::Attribute(a) => {
-                matches!(&*a.value, Expr::Name(n) if n.id.as_str() == "operator")
-                    && names.contains(&a.attr.as_str())
-            }
-            _ => false,
-        };
+        let name = start(&call.func)?;
+        if earlier
+            .iter()
+            .any(|stmt| Scope::statement(stmt).binds(name))
+        {
+            return None;
+        }
+        // A module that is named has to be imported.
+        if call.func.is_attribute_expr() && !module.imports.contains_key(name) {
+            return None;
+        }
+        let named = module.qualified(&call.func);
+        let named = named.is_some_and(|named| names.contains(&&*named));
         match (&*call.arguments.args, call.arguments.keywords.is_empty()) {
             ([only], true) if named => Some(only),
             _ => None,
         }
-    }
-    match one(one(value, &["property"])?, &["attrgetter"])? {
+    };
+    let read = one(value, &["property", "builtins.property"])?;
+    match one(read, &["operator.attrgetter"])? {
         Expr::StringLiteral(name) if !name.value.to_str().contains('.') => {
             Some(name.value.to_str())
         }
@@ -1076,6 +1093,14 @@ impl Slice {
         match self.modules[id.module].ast.body.get(id.class) {
             Some(Stmt::ClassDef(class)) => class.body[id.stmt].range(),
             _ => TextRange::default(),
+        }
+    }
+
+    /// The statements of a class before the one that `id` names.
+    pub fn class_before(&self, id: MethodId) -> &[Stmt] {
+        match self.modules[id.module].ast.body.get(id.class) {
+            Some(Stmt::ClassDef(class)) => &class.body[..id.stmt.min(class.body.len())],
+            _ => &[],
         }
     }
 

@@ -23,6 +23,7 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import date, datetime, time, timedelta
 from functools import cached_property
 from itertools import zip_longest
+from operator import attrgetter as reads
 
 from dateutil.relativedelta import relativedelta
 
@@ -2465,3 +2466,127 @@ def case_a_replacement_names_what_was_matched():
 
 def case_midnight_is_the_least_time_of_day():
     return datetime.combine(date(2024, 2, 29), datetime.min.time())
+
+
+def told(run):
+    """What a call gives, or the kind of error and what it says."""
+    try:
+        return run()
+    except (re.error, IndexError, TypeError, ValueError) as e:
+        kinds = [('re', re.error), ('IndexError', IndexError), ('TypeError', TypeError), ('UnicodeEncodeError', UnicodeEncodeError)]
+        kind = next((name for name, kind in kinds if isinstance(e, kind)), 'ValueError')
+        return [kind, str(e).partition(' at position')[0]]
+
+
+def case_a_replacement_is_read_as_python_reads_it():
+    def by(template, text='ab'):
+        return told(lambda: re.sub(r'(a)(?P<n>b)?', template, text))
+
+    return [
+        by(r'\2'), by(r'\3'), by(r'\10'), by(r'\g<1'), by(r'\g<1x>'), by(r'\g<-1>'), by(r'\g<+1>'), by(r'\g< 1>'),
+        by(r'\g<>'), by(r'\g<a b>'), by(r'\g<nope>'), by(r'\g<01>'), by(r'\g<2>'), by(r'\g<3>'), by(r'\g'), by(r'\q'),
+        by(r'\0'), by(r'\01'), by(r'\012'), by(r'\101'), by(r'\1011'), by(r'\777'), by(r'\08'), by(r'\a\b\f\v\n\r\t'),
+        by(r'x\\'), by('\\'), by(r'\.\1'), by(r'\q', 'xyz'), by(r'\g<n>', 'a'),
+    ]
+
+
+class Doubling(dict):
+    def __missing__(self, key):
+        return key * 2
+
+
+class Plain(dict):
+    pass
+
+
+def case_a_dictionary_class_is_a_dictionary_in_all_it_does():
+    doubling = Doubling(a=1)
+    plain = Plain(a=1)
+    plain.__init__(b=2)
+    plain.__init__({'c': 3}, a=4)
+    return [
+        doubling[3], doubling['a'], doubling.get(3), 3 in doubling, len(doubling),
+        'x' in plain, plain, sorted(plain.items()),
+        Plain(a=1) == {'a': 1}, {'a': 1} == Plain(a=1), Plain(a=1) == Plain(a=1), Plain(a=1) != Plain(a=2),
+        Plain(a=1) == Doubling(a=1), Plain() == [], Plain() == 0,
+        told(lambda: Plain.__getitem__(Plain(a=1)))[0], told(lambda: Plain().__contains__())[0],
+        told(lambda: Plain().__len__(1))[0], told(lambda: Plain().__iter__(1))[0], told(lambda: Plain().__delitem__())[0],
+        told(lambda: Plain().__init__(1, 2))[0],
+    ]
+
+
+def case_arguments_are_checked_before_anything_is_done():
+    queue = deque([1, 2])
+    taken = told(lambda: queue.popleft(1))
+    return [
+        taken[0], list(queue),
+        told(lambda: 'h\u00e9\u00e9'.encode('ascii')), told(lambda: 'h\u00e9 \u00e9'.encode('ascii')),
+        told(lambda: 'a'.encode('ascii', 5)), told(lambda: 'a'.encode(5)), told(lambda: 'a'.encode('ascii', 'x', 3))[0],
+        told(lambda: 'a'.encode('ascii', '\0')), told(lambda: 'a'.encode('utf-8', '\0')),
+        told(lambda: 'a b'.partition(sep=' '))[0], told(lambda: 'a'.partition(1)), told(lambda: 'a'.rpartition())[0],
+        told(lambda: datetime.min.time(1))[0],
+    ]
+
+
+def case_the_least_time_of_day_is_shown_as_a_time():
+    return [repr(datetime.min.time()), str(datetime.min.time()), repr(time.min), str(time.max), repr(time.max)]
+
+
+class Headed:
+    @property
+    def title(self):
+        return 'text'
+
+    shown = property(operator.attrgetter('title'))
+
+
+def case_a_property_reads_another_property():
+    return Headed().shown
+
+
+def case_not_lowered_is_the_class_of_an_error():
+    try:
+        int('x')
+    except ValueError as e:
+        return type(e).__name__
+
+
+def case_not_lowered_is_asking_whether_a_list_is_a_queue():
+    return isinstance(deque(), deque)
+
+
+class Renamed:
+    def __init__(self):
+        self.name = 'n'
+
+    shown = property(reads('name'))
+
+
+def case_a_property_is_known_by_what_its_names_mean():
+    return Renamed().shown
+
+
+def case_a_dictionary_that_holds_itself_is_equal_to_itself():
+    holding = Plain()
+    holding['self'] = holding
+    plain = {}
+    plain['self'] = plain
+    return [holding == holding, plain == plain, Plain(a=holding) == Plain(a=holding), Doubling(a=None)['a']]
+
+
+def case_encode_checks_each_argument_in_its_turn():
+    return [told(lambda: 'x'.encode('utf-8\0', 1)), told(lambda: 'x'.encode(1, '\0')), told(lambda: 'x'.encode('utf-8', '\0'))]
+
+
+def local_reader(name):
+    return lambda obj: 'local'
+
+
+class Shadowing:
+    reads = local_reader
+    name = 'n'
+    shown = property(reads('name'))
+
+
+def case_not_lowered_is_a_getter_that_the_class_renamed():
+    return Shadowing().shown

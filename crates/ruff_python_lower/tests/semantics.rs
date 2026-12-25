@@ -100,7 +100,7 @@ fn sum_follows_the_python_version() {
 fn what_is_not_lowered_is_reported() {
     let (config, compiled) = compiled();
     let report = report::report(&config, &compiled);
-    assert_eq!(report.not_lowered, 4);
+    assert_eq!(report.not_lowered, 5);
     let slag: Vec<String> = report
         .slag
         .iter()
@@ -129,6 +129,7 @@ fn what_is_not_lowered_is_reported() {
             .filter(|l| !l.starts_with('#'))
             .collect::<Vec<_>>(),
         [
+            "BODY_NOT_STRUCTURED\tsemantics::semantics.Shadowing::shown",
             "BODY_NOT_STRUCTURED\tsemantics::semantics::case_not_lowered_is_a_name_bound_twice",
             "BODY_NOT_STRUCTURED\tsemantics::semantics::case_not_lowered_is_an_error",
             "BODY_NOT_STRUCTURED\tsemantics::semantics::case_not_lowered_is_an_import_that_may_not_happen",
