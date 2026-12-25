@@ -18,6 +18,7 @@ pub const NAMES: &[&str] = &[
     "abs",
     "all",
     "any",
+    "ast.literal_eval",
     "binascii.crc32",
     "bool",
     "bytes",
@@ -1213,6 +1214,10 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let parts = parts.into_iter().map(Some).collect();
             Iter::ZipLongest { parts, fill }.into_value()
         }
+        "ast.literal_eval" => match p.required("node_or_string")? {
+            Value::Str(text) => crate::literal::eval(&text)?,
+            _ => return Err(Exc::not_lowered("ast.literal_eval() of a node")),
+        },
         "json.loads" => match p.required("s")? {
             Value::Str(text) => crate::format::loads(&text)?,
             other => {

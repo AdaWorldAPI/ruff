@@ -107,7 +107,7 @@ fn what_is_not_lowered_is_reported() {
         .flat_map(|s| s.items.iter().map(move |i| format!("{}: {i}", s.reason)))
         .collect();
     for (reason, what) in [
-        ("syntax_not_in_subset", "a slice with a step"),
+        ("syntax_not_in_subset", "an f-string with ="),
         ("name_not_resolved", "semantics.TWICE"),
     ] {
         let found = slag

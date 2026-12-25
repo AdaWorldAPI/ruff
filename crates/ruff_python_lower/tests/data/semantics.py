@@ -3,6 +3,7 @@
 Every function named case_* takes nothing. `record.py` runs them on CPython and
 writes what they return, or the exception they raise.
 """
+import ast
 import binascii
 import calendar
 import copy
@@ -677,7 +678,36 @@ def case_too_many_values():
 
 
 def case_not_lowered_is_an_error():
-    return [1, 2, 3][::2]
+    n = 1
+    return f'{n=}'
+
+
+def case_literals_of_a_text():
+    out = []
+    for text in ('[3,0]', '[3, 2, -1]', '[]', ' (1, 2)', '()', '(1,)', '(1)', "{'a': 1, 'b': [None, True, False]}", '{1, 2}', '{}', '-1.5', '+2', '1e3', '1e-3', '.5', '"a\\n\'b"', "'x' ", '1, 2', '1,', 'None', '[1,', 'foo', '[1 2]', '', 'Truex', '[1]]', '{1: 2, 3}', '07', '00', '-  3', '1,\n2', '(1,\n2)', '1\n', '[1,\n 2]\n\n', "'a\rb'", "'a\\0'", '[' * 201 + ']' * 201, '-foo', '+None', '-True', '[foo, 1', '{foo: 1}', '{1, foo}', '- [1]', 'foo ]', '1 2', '{[]: 0', '{[1], foo}', '{foo, [1]}', '{[]: foo}', '{foo: 1, []: 2}', '-' * 5000 + '0', '--1', '+-1', '[' + '-' * 5000):
+        try:
+            out.append(ast.literal_eval(text))
+        except ValueError:
+            out.append('ValueError')
+        except SyntaxError:
+            out.append('SyntaxError')
+        except TypeError:
+            out.append('TypeError')
+    return out
+
+
+def case_slices_with_a_step():
+    values = list(range(7))
+    out = [values[::2], values[1::2], values[::-1], values[5:1:-2], values[-2::-3], values[:2:-1], values[9:-9:-1], values[::9], values[2:2:-1], values[-99:99:3]]
+    out += ['hello'[::-1], 'hello'[1:4:2], (1, 2, 3)[::-1], (1, 2, 3)[None:None:None], values[1:5:1], values[True:6:True + 1]]
+    for bad in (lambda: values[::0], lambda: values[::'a'], lambda: 5[::2], lambda: 5[::0], lambda: values[::0][::'a']):
+        try:
+            bad()
+        except ValueError:
+            out.append('ValueError')
+        except TypeError:
+            out.append('TypeError')
+    return out
 
 
 def case_dates():
