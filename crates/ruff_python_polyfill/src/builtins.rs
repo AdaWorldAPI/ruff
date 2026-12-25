@@ -795,7 +795,7 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
     if name == "odoo.translate" {
         return crate::translate::told(ctx, "", args, [const { Value::Unbound }; 3]);
     }
-    if matches!(name, "filter" | "map") && !args.kw.is_empty() {
+    if matches!(name, "filter" | "map" | "eval") && !args.kw.is_empty() {
         return Err(Exc::type_error(format!(
             "{name}() takes no keyword arguments"
         )));
@@ -1216,31 +1216,42 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             Iter::ZipLongest { parts, fill }.into_value()
         }
         "eval" => {
-            let Value::Str(text) = p.required("expression")? else {
+            // Python takes none of them by name, and no more than three.
+            let text = p.positional_only();
+            let globals = p.positional_only().filter(|given| !given.is_none());
+            let locals = p.positional_only().filter(|given| !given.is_none());
+            let text =
+                text.ok_or_else(|| Exc::type_error("eval expected at least 1 argument, got 0"))?;
+            p.finish()?;
+            let Value::Str(text) = text else {
                 return Err(Exc::not_lowered("eval() of a code object"));
             };
-            // Without globals Python reads the names of the caller, which nothing
-            // here has.
-            let globals = p.optional("globals")?.filter(|given| !given.is_none());
-            if globals.is_none() {
-                return Err(Exc::not_lowered("eval() in the names of its caller"));
-            }
-            // A local goes before a global, and each is read where it is.
-            let mut names = Vec::new();
-            for given in [p.optional("locals")?, globals] {
-                match given {
-                    None | Some(Value::None) => {}
-                    Some(given @ (Value::Dict(_) | Value::FrozenDict(_))) => {
-                        // One that makes what it does not have is asked for it.
-                        if given.with_dict(|d| d.factory.is_some()) {
-                            return Err(Exc::not_lowered("eval() in a defaultdict"));
-                        }
-                        names.push(given);
-                    }
-                    Some(_) => return Err(Exc::type_error("globals and locals are dictionaries")),
+            // One that makes what it does not have is asked for it.
+            let makes = |names: &Value| names.with_dict(|d| d.factory.is_some());
+            // Python's globals are a dictionary and nothing like one, which a
+            // frozen one may or may not be. Without any it reads the names of
+            // the caller, which nothing here has.
+            let globals = match globals {
+                None => return Err(Exc::not_lowered("eval() in the names of its caller")),
+                Some(given @ Value::Dict(_)) if !makes(&given) => given,
+                Some(Value::Dict(_)) => return Err(Exc::not_lowered("eval() in a defaultdict")),
+                Some(Value::FrozenDict(_)) => {
+                    return Err(Exc::not_lowered("eval() in globals that are frozen"));
                 }
-            }
-            crate::literal::expression(ctx, &text, &names)?
+                Some(_) => return Err(Exc::type_error("globals must be a dict")),
+            };
+            // A local goes before a global, and each is read where it is.
+            let names = match locals {
+                None => vec![globals],
+                Some(given @ (Value::Dict(_) | Value::FrozenDict(_))) if !makes(&given) => {
+                    vec![given, globals]
+                }
+                Some(Value::Dict(_) | Value::FrozenDict(_)) => {
+                    return Err(Exc::not_lowered("eval() in a defaultdict"));
+                }
+                Some(_) => return Err(Exc::type_error("locals must be a mapping")),
+            };
+            return crate::literal::expression(ctx, &text, &names);
         }
         "ast.literal_eval" => match p.required("node_or_string")? {
             Value::Str(text) => crate::literal::eval(&text)?,

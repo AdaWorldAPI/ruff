@@ -170,6 +170,13 @@ const BUILTINS: &[&str] = &[
     "zip",
 ];
 
+/// The words of the language, which are no names.
+const WORDS: &[&str] = &[
+    "not", "lambda", "await", "if", "else", "for", "in", "is", "and", "or", "yield", "async",
+    "def", "class", "import", "from", "with", "while", "return", "pass", "break", "continue",
+    "raise", "try", "except", "finally", "del", "global", "nonlocal", "assert", "as", "elif",
+];
+
 /// What Python does not parse.
 fn syntax() -> Exc {
     Exc::new("SyntaxError", "invalid syntax")
@@ -215,6 +222,10 @@ impl Node {
             Node::Malformed => Err(malformed()),
             Node::Name(name) => {
                 let (_, known) = names.ok_or_else(malformed)?;
+                // Python makes a constant of it when it compiles the text.
+                if name == "__debug__" {
+                    return Err(Exc::not_lowered("__debug__ in an expression"));
+                }
                 // Each name is read when its turn comes, as Python reads it.
                 let of = |key: &str| {
                     let key = Value::str(key);
@@ -498,14 +509,10 @@ impl Text<'_> {
                     "True" => Node::Value(Value::Bool(true)),
                     "False" => Node::Value(Value::Bool(false)),
                     // Words of the language, of which some begin an expression.
-                    "not" | "lambda" | "await" | "if" | "else" | "for" | "in" | "is" | "and"
-                    | "or" | "yield" | "async" | "def" | "class" | "import" | "from" | "with"
-                    | "while" | "return" | "pass" | "break" | "continue" | "raise" | "try"
-                    | "except" | "finally" | "del" | "global" | "nonlocal" | "assert" | "as" => {
-                        return Err(refused());
-                    }
-                    // Python reads another spelling of a letter as the letter.
-                    word if !word.is_ascii() => return Err(refused()),
+                    word if WORDS.contains(&word) => return Err(refused()),
+                    // Python reads another spelling of a letter as the letter,
+                    // which is not done here; a literal has no name anyway.
+                    word if !word.is_ascii() => Node::Malformed,
                     _ => Node::Name(word.to_owned()),
                 }
             }
@@ -521,10 +528,15 @@ impl Text<'_> {
                 .find(|c: char| !(c.is_alphanumeric() || c == '_'))
                 .unwrap_or(after.len());
             self.link()?;
-            if !after[..end].is_ascii() {
-                return Err(refused());
+            let name = &after[..end];
+            // A word of the language is no name of an attribute.
+            if WORDS.contains(&name) || matches!(name, "None" | "True" | "False") {
+                return Err(syntax());
             }
-            node = Node::Attr(Box::new(node), after[..end].to_owned());
+            node = match name.is_ascii() {
+                true => Node::Attr(Box::new(node), name.to_owned()),
+                false => Node::Malformed,
+            };
             self.rest = &after[end..];
         }
         Ok(match (&*signs, node) {
@@ -641,6 +653,36 @@ mod tests {
         for args in refused {
             let error = crate::builtins::call(&ctx, "eval", args).err().unwrap();
             assert_eq!(&*error.kind, crate::value::NOT_LOWERED, "{error:?}");
+        }
+        let mut debug = Dict::default();
+        debug
+            .insert(Value::str("__debug__"), Value::Bool(false))
+            .unwrap();
+        let frozen = Value::FrozenDict(Rc::default());
+        for args in [of("__debug__", Value::dict(debug)), of("1", frozen)] {
+            let error = crate::builtins::call(&ctx, "eval", args).err().unwrap();
+            assert_eq!(&*error.kind, crate::value::NOT_LOWERED, "{error:?}");
+        }
+        // Python's own refusals come before anything is evaluated.
+        let kind = |args| {
+            crate::builtins::call(&ctx, "eval", args)
+                .err()
+                .unwrap()
+                .kind
+        };
+        let named = Args::new()
+            .pos(Value::str("1"))
+            .pos(empty())
+            .kw("locals", empty());
+        assert_eq!(&*kind(named), "TypeError");
+        let four = of("missing", empty()).pos(Value::None).pos(Value::Int(0));
+        assert_eq!(&*kind(four), "TypeError");
+        assert_eq!(&*kind(of("1", Value::Int(1))), "TypeError");
+        assert_eq!(&*kind(of("x.if", empty())), "SyntaxError");
+        assert_eq!(&*kind(of("x.None", empty())), "SyntaxError");
+        // A literal has no name, of any spelling.
+        for text in ["\u{e9}", "a.\u{e9}"] {
+            assert_eq!(&*eval(text).err().unwrap().kind, "ValueError");
         }
         let missing = crate::builtins::call(&ctx, "eval", of("flag", empty()));
         assert_eq!(&*missing.err().unwrap().kind, "NameError");
