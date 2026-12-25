@@ -1225,13 +1225,17 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             if globals.is_none() {
                 return Err(Exc::not_lowered("eval() in the names of its caller"));
             }
-            // What is not global is local, and a local goes before.
-            let mut names = Dict::default();
-            for given in [globals, p.optional("locals")?] {
+            // A local goes before a global, and each is read where it is.
+            let mut names = Vec::new();
+            for given in [p.optional("locals")?, globals] {
                 match given {
                     None | Some(Value::None) => {}
                     Some(given @ (Value::Dict(_) | Value::FrozenDict(_))) => {
-                        crate::ops::update(&mut names, &given)?;
+                        // One that makes what it does not have is asked for it.
+                        if given.with_dict(|d| d.factory.is_some()) {
+                            return Err(Exc::not_lowered("eval() in a defaultdict"));
+                        }
+                        names.push(given);
                     }
                     Some(_) => return Err(Exc::type_error("globals and locals are dictionaries")),
                 }

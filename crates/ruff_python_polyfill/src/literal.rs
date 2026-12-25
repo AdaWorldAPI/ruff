@@ -17,6 +17,159 @@ const DEPTH: usize = 200;
 /// few thousand and then raises `RecursionError`.
 const LINKS: usize = 1000;
 
+/// The names that Python has without anybody defining them.
+const BUILTINS: &[&str] = &[
+    "ArithmeticError",
+    "AssertionError",
+    "AttributeError",
+    "BaseException",
+    "BaseExceptionGroup",
+    "BlockingIOError",
+    "BrokenPipeError",
+    "BufferError",
+    "BytesWarning",
+    "ChildProcessError",
+    "ConnectionAbortedError",
+    "ConnectionError",
+    "ConnectionRefusedError",
+    "ConnectionResetError",
+    "DeprecationWarning",
+    "EOFError",
+    "Ellipsis",
+    "EncodingWarning",
+    "EnvironmentError",
+    "Exception",
+    "ExceptionGroup",
+    "FileExistsError",
+    "FileNotFoundError",
+    "FloatingPointError",
+    "FutureWarning",
+    "GeneratorExit",
+    "IOError",
+    "ImportError",
+    "ImportWarning",
+    "IndentationError",
+    "IndexError",
+    "InterruptedError",
+    "IsADirectoryError",
+    "KeyError",
+    "KeyboardInterrupt",
+    "LookupError",
+    "MemoryError",
+    "ModuleNotFoundError",
+    "NameError",
+    "NotADirectoryError",
+    "NotImplemented",
+    "NotImplementedError",
+    "OSError",
+    "OverflowError",
+    "PendingDeprecationWarning",
+    "PermissionError",
+    "ProcessLookupError",
+    "RecursionError",
+    "ReferenceError",
+    "ResourceWarning",
+    "RuntimeError",
+    "RuntimeWarning",
+    "StopAsyncIteration",
+    "StopIteration",
+    "SyntaxError",
+    "SyntaxWarning",
+    "SystemError",
+    "SystemExit",
+    "TabError",
+    "TimeoutError",
+    "TypeError",
+    "UnboundLocalError",
+    "UnicodeDecodeError",
+    "UnicodeEncodeError",
+    "UnicodeError",
+    "UnicodeTranslateError",
+    "UnicodeWarning",
+    "UserWarning",
+    "ValueError",
+    "Warning",
+    "ZeroDivisionError",
+    "__build_class__",
+    "__debug__",
+    "__import__",
+    "abs",
+    "aiter",
+    "all",
+    "anext",
+    "any",
+    "ascii",
+    "bin",
+    "bool",
+    "breakpoint",
+    "bytearray",
+    "bytes",
+    "callable",
+    "chr",
+    "classmethod",
+    "compile",
+    "complex",
+    "copyright",
+    "credits",
+    "delattr",
+    "dict",
+    "dir",
+    "divmod",
+    "enumerate",
+    "eval",
+    "exec",
+    "exit",
+    "filter",
+    "float",
+    "format",
+    "frozenset",
+    "getattr",
+    "globals",
+    "hasattr",
+    "hash",
+    "help",
+    "hex",
+    "id",
+    "input",
+    "int",
+    "isinstance",
+    "issubclass",
+    "iter",
+    "len",
+    "license",
+    "list",
+    "locals",
+    "map",
+    "max",
+    "memoryview",
+    "min",
+    "next",
+    "object",
+    "oct",
+    "open",
+    "ord",
+    "pow",
+    "print",
+    "property",
+    "quit",
+    "range",
+    "repr",
+    "reversed",
+    "round",
+    "set",
+    "setattr",
+    "slice",
+    "sorted",
+    "staticmethod",
+    "str",
+    "sum",
+    "super",
+    "tuple",
+    "type",
+    "vars",
+    "zip",
+];
+
 /// What Python does not parse.
 fn syntax() -> Exc {
     Exc::new("SyntaxError", "invalid syntax")
@@ -48,7 +201,7 @@ enum Node {
 impl Node {
     /// The value of a literal, or with `names` that of an expression of
     /// literals, names, their attributes and sums.
-    fn value(self, names: Option<(&Ctx, &Dict)>) -> R {
+    fn value(self, names: Option<(&Ctx, &[Value])>) -> R {
         let all = |items: Vec<Node>| {
             let values = items.into_iter().map(|item| item.value(names));
             values.collect::<R<Vec<_>>>()
@@ -62,8 +215,25 @@ impl Node {
             Node::Malformed => Err(malformed()),
             Node::Name(name) => {
                 let (_, known) = names.ok_or_else(malformed)?;
-                let value = known.get(&Value::str(name.as_str())).cloned();
-                value.ok_or_else(|| Exc::new("NameError", format!("name '{name}' is not defined")))
+                // Each name is read when its turn comes, as Python reads it.
+                let of = |key: &str| {
+                    let key = Value::str(key);
+                    let read = |names: &Value| names.with_dict(|d| d.get(&key).cloned());
+                    known.iter().find_map(read)
+                };
+                if let Some(value) = of(&name) {
+                    return Ok(value);
+                }
+                // Python then looks among its builtins, or those it is given.
+                if of("__builtins__").is_some() || BUILTINS.contains(&&*name) {
+                    return Err(Exc::not_lowered(format!(
+                        "the builtin {name} in an expression"
+                    )));
+                }
+                Err(Exc::new(
+                    "NameError",
+                    format!("name '{name}' is not defined"),
+                ))
             }
             Node::Attr(of, name) => {
                 let (ctx, _) = names.ok_or_else(malformed)?;
@@ -334,6 +504,8 @@ impl Text<'_> {
                     | "except" | "finally" | "del" | "global" | "nonlocal" | "assert" | "as" => {
                         return Err(refused());
                     }
+                    // Python reads another spelling of a letter as the letter.
+                    word if !word.is_ascii() => return Err(refused()),
                     _ => Node::Name(word.to_owned()),
                 }
             }
@@ -349,6 +521,9 @@ impl Text<'_> {
                 .find(|c: char| !(c.is_alphanumeric() || c == '_'))
                 .unwrap_or(after.len());
             self.link()?;
+            if !after[..end].is_ascii() {
+                return Err(refused());
+            }
             node = Node::Attr(Box::new(node), after[..end].to_owned());
             self.rest = &after[end..];
         }
@@ -370,7 +545,9 @@ pub(crate) fn eval(text: &str) -> R {
 /// `eval(text, names)` of an expression of literals, names, their attributes
 /// and sums, as a domain that is kept as a text has them. Anything else is
 /// refused by name.
-pub(crate) fn expression(ctx: &Ctx, text: &str, names: &Dict) -> R {
+///
+/// `names` are the dictionaries that a name is looked for in, in their order.
+pub(crate) fn expression(ctx: &Ctx, text: &str, names: &[Value]) -> R {
     parsed(text)?.value(Some((ctx, names)))
 }
 
@@ -416,7 +593,7 @@ mod tests {
     fn an_expression_is_as_long_as_it_may_be() {
         let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), &[], 12);
         let sum = |terms: usize| vec!["1"; terms].join("+");
-        let read = |text: &str| expression(&ctx, text, &Dict::default());
+        let read = |text: &str| expression(&ctx, text, &[]);
         let all = read(&sum(LINKS + 1)).unwrap();
         assert!(all.py_eq(&Value::Int(1001)));
         let refused = |e: Exc| assert_eq!(&*e.kind, crate::value::NOT_LOWERED, "{e:?}");
@@ -438,9 +615,42 @@ mod tests {
         let read = crate::builtins::call(&ctx, "eval", given).unwrap();
         assert!(read.py_eq(&Value::Int(3)));
         let locals = text().pos(Value::None).pos(Value::dict(names));
-        for args in [text(), text().pos(Value::None), locals] {
+        // Nor are Python's builtins, another spelling of a letter, or a
+        // dictionary that makes what it does not have.
+        let of = |text: &str, names: Value| Args::new().pos(Value::str(text)).pos(names);
+        let empty = || Value::dict(Dict::default());
+        let mut own = Dict::default();
+        own.insert(Value::str("__builtins__"), empty()).unwrap();
+        let made = crate::builtins::call(
+            &ctx,
+            "collections.defaultdict",
+            Args::new().pos(Value::Builtin("int")),
+        )
+        .unwrap();
+        let refused = [
+            text(),
+            text().pos(Value::None),
+            locals,
+            of("len", empty()),
+            of("flag", Value::dict(own)),
+            of("\u{212a}", empty()),
+            of("word.\u{212a}", empty()),
+            of("word", empty()).pos(made.clone()),
+            of("word", made),
+        ];
+        for args in refused {
             let error = crate::builtins::call(&ctx, "eval", args).err().unwrap();
-            assert_eq!(&*error.kind, crate::value::NOT_LOWERED);
+            assert_eq!(&*error.kind, crate::value::NOT_LOWERED, "{error:?}");
         }
+        let missing = crate::builtins::call(&ctx, "eval", of("flag", empty()));
+        assert_eq!(&*missing.err().unwrap().kind, "NameError");
+        // A name is read when its turn comes: a local goes before a global.
+        let (mut local, mut global) = (Dict::default(), Dict::default());
+        local.insert(Value::str("a"), Value::Int(1)).unwrap();
+        global.insert(Value::str("a"), Value::Int(2)).unwrap();
+        global.insert(Value::str("b"), Value::Int(3)).unwrap();
+        let both = of("(a, b)", Value::dict(global)).pos(Value::dict(local));
+        let read = crate::builtins::call(&ctx, "eval", both).unwrap();
+        assert_eq!(crate::format::repr(&read), "(1, 3)");
     }
 }
