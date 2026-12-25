@@ -6,6 +6,7 @@
 //! name in a text that parses is a `ValueError`. What is neither a literal nor
 //! plainly one of the two is refused by name.
 
+use crate::call::Ctx;
 use crate::value::{Dict, Exc, R, Set, Value};
 
 /// As many brackets as CPython's tokenizer lets one stand in another.
@@ -24,8 +25,15 @@ fn refused() -> Exc {
 /// of a text first, and makes its values in their order then.
 enum Node {
     Value(Value),
-    /// What is no literal: a name, or a sign before what is no number.
+    /// What is no literal and no expression that is evaluated here: a sign
+    /// before what is no number.
     Malformed,
+    /// A name, which only an expression may have.
+    Name(String),
+    /// An attribute of what stands before the dot.
+    Attr(Box<Node>, String),
+    /// A sum.
+    Add(Box<Node>, Box<Node>),
     List(Vec<Node>),
     Tuple(Vec<Node>),
     Set(Vec<Node>),
@@ -33,17 +41,43 @@ enum Node {
 }
 
 impl Node {
-    fn value(self) -> R {
-        let all = |items: Vec<Node>| items.into_iter().map(Node::value).collect::<R<Vec<_>>>();
+    /// The value of a literal, or with `names` that of an expression of
+    /// literals, names, their attributes and sums.
+    fn value(self, names: Option<(&Ctx, &Dict)>) -> R {
+        let all = |items: Vec<Node>| {
+            let values = items.into_iter().map(|item| item.value(names));
+            values.collect::<R<Vec<_>>>()
+        };
+        let malformed = || match names {
+            None => Exc::new("ValueError", "malformed node or string"),
+            Some(_) => refused(),
+        };
         match self {
             Node::Value(value) => Ok(value),
-            Node::Malformed => Err(Exc::new("ValueError", "malformed node or string")),
+            Node::Malformed => Err(malformed()),
+            Node::Name(name) => {
+                let (_, known) = names.ok_or_else(malformed)?;
+                let value = known.get(&Value::str(name.as_str())).cloned();
+                value.ok_or_else(|| Exc::new("NameError", format!("name '{name}' is not defined")))
+            }
+            Node::Attr(of, name) => {
+                let (ctx, _) = names.ok_or_else(malformed)?;
+                let given = crate::call::Args::new()
+                    .pos(of.value(names)?)
+                    .pos(Value::str(name.as_str()));
+                crate::builtins::call(ctx, "getattr", given)
+            }
+            Node::Add(one, other) => {
+                names.ok_or_else(malformed)?;
+                let (one, other) = (one.value(names)?, other.value(names)?);
+                crate::ops::binary(crate::ops::Op::Add, &one, &other)
+            }
             Node::List(items) => Ok(Value::list(all(items)?)),
             Node::Tuple(items) => Ok(Value::tuple(all(items)?)),
             Node::Set(items) => {
                 let mut set = Vec::new();
                 for item in items {
-                    let item = item.value()?;
+                    let item = item.value(names)?;
                     // What cannot be in a set is refused where it stands.
                     Set::collect([item.clone()])?;
                     set.push(item);
@@ -53,7 +87,7 @@ impl Node {
             Node::Dict(pairs) => {
                 let mut dict = Dict::default();
                 for (key, value) in pairs {
-                    let (key, value) = (key.value()?, value.value()?);
+                    let (key, value) = (key.value(names)?, value.value(names)?);
                     dict.insert(key, value)?;
                 }
                 Ok(Value::dict(dict))
@@ -176,17 +210,24 @@ impl Text<'_> {
     /// A value, and nothing after it that would make it a part of an
     /// expression.
     fn value(&mut self) -> R<Node> {
-        let value = self.term()?;
-        self.space();
-        match self.rest.chars().next() {
-            Some(c)
-                if c.is_alphabetic()
-                    || matches!(c, '_' | '\'' | '"' | '(' | '[' | '.')
-                    || "+-*/%@&|^<>=!~".contains(c) =>
-            {
-                Err(refused())
+        let mut value = self.term()?;
+        loop {
+            self.space();
+            match self.rest.chars().next() {
+                // A sum, of which only an expression has the value.
+                Some('+') if !self.rest.starts_with("+=") => {
+                    self.rest = &self.rest[1..];
+                    value = Node::Add(Box::new(value), Box::new(self.term()?));
+                }
+                Some(c)
+                    if c.is_alphabetic()
+                        || matches!(c, '_' | '\'' | '"' | '(' | '[' | '.')
+                        || "+-*/%@&|^<>=!~".contains(c) =>
+                {
+                    return Err(refused());
+                }
+                _ => return Ok(value),
             }
-            _ => Ok(value),
         }
     }
 
@@ -274,11 +315,23 @@ impl Text<'_> {
                     | "except" | "finally" | "del" | "global" | "nonlocal" | "assert" | "as" => {
                         return Err(refused());
                     }
-                    _ => Node::Malformed,
+                    _ => Node::Name(word.to_owned()),
                 }
             }
             _ => return Err(syntax()),
         };
+        // What follows a dot is an attribute.
+        let mut node = node;
+        while let Some(after) = self.rest.strip_prefix('.')
+            && after.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            && !number
+        {
+            let end = after
+                .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .unwrap_or(after.len());
+            node = Node::Attr(Box::new(node), after[..end].to_owned());
+            self.rest = &after[end..];
+        }
         Ok(match (&*signs, node) {
             ([], node) => node,
             (['-'], Node::Value(Value::Int(i))) if number => Node::Value(Value::Int(-i)),
@@ -291,6 +344,17 @@ impl Text<'_> {
 
 /// `ast.literal_eval(text)`.
 pub(crate) fn eval(text: &str) -> R {
+    parsed(text)?.value(None)
+}
+
+/// `eval(text, names)` of an expression of literals, names, their attributes
+/// and sums, as a domain that is kept as a text has them. Anything else is
+/// refused by name.
+pub(crate) fn expression(ctx: &Ctx, text: &str, names: &Dict) -> R {
+    parsed(text)?.value(Some((ctx, names)))
+}
+
+fn parsed(text: &str) -> R<Node> {
     // As Python's: blanks and tabs in front are dropped, what follows is not.
     let mut text = Text {
         rest: text.trim_start_matches([' ', '\t']),
@@ -314,5 +378,5 @@ pub(crate) fn eval(text: &str) -> R {
     if !text.rest.trim_start_matches(lines).is_empty() {
         return Err(syntax());
     }
-    node.value()
+    Ok(node)
 }

@@ -47,6 +47,7 @@ pub const NAMES: &[&str] = &[
     "dict",
     "dict.fromkeys",
     "enumerate",
+    "eval",
     "filter",
     "float",
     "frozenset",
@@ -1213,6 +1214,23 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 .collect::<R<Vec<_>>>()?;
             let parts = parts.into_iter().map(Some).collect();
             Iter::ZipLongest { parts, fill }.into_value()
+        }
+        "eval" => {
+            let Value::Str(text) = p.required("expression")? else {
+                return Err(Exc::not_lowered("eval() of a code object"));
+            };
+            // What is not global is local, and a local goes before.
+            let mut names = Dict::default();
+            for given in [p.optional("globals")?, p.optional("locals")?] {
+                match given {
+                    None | Some(Value::None) => {}
+                    Some(given @ (Value::Dict(_) | Value::FrozenDict(_))) => {
+                        crate::ops::update(&mut names, &given)?;
+                    }
+                    Some(_) => return Err(Exc::type_error("globals and locals are dictionaries")),
+                }
+            }
+            crate::literal::expression(ctx, &text, &names)?
         }
         "ast.literal_eval" => match p.required("node_or_string")? {
             Value::Str(text) => crate::literal::eval(&text)?,
