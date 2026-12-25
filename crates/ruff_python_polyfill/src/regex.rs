@@ -402,15 +402,13 @@ pub(crate) fn method(ctx: &Ctx, given: &str, name: &str, p: &mut Params) -> R<Op
                 Some(Value::Int(n)) => usize::try_from(n).unwrap_or(0),
                 _ => return Err(Exc::type_error("count must be an integer")),
             };
-            if matches!(&by, Value::Str(by) if by.contains('\\')) {
-                return Err(Exc::not_lowered("a replacement with a backslash"));
-            }
             let (mut out, mut done) = (String::new(), 0);
             for found in Match::all(given, &whole)?.into_iter().take(count) {
                 let (start, end) = found.span();
                 out.push_str(&whole[done..start]);
                 done = end;
                 out.push_str(&match &by {
+                    Value::Str(by) if by.contains('\\') => expand(by, &found)?.into(),
                     Value::Str(by) => Rc::clone(by),
                     by => {
                         let found = Value::Match(Rc::new(found));
@@ -423,4 +421,59 @@ pub(crate) fn method(ctx: &Ctx, given: &str, name: &str, p: &mut Params) -> R<Op
         }
         _ => return Ok(None),
     }))
+}
+
+/// A replacement as `re.sub` writes it for one match: `\\g<group>` and
+/// `\\1` are what the group matched, and an escape is its character.
+fn expand(template: &str, found: &Match) -> R<String> {
+    let bad = |what: &str| Exc::new("re.error", format!("bad escape \\{what}"));
+    let group = |of: Value| -> R<String> {
+        match found.group(&of)? {
+            Value::None => Ok(String::new()),
+            matched => text(&matched).map(|matched| matched.to_string()),
+        }
+    };
+    let mut out = String::new();
+    let mut rest = template.chars().peekable();
+    while let Some(c) = rest.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match rest.next() {
+            Some('g') => {
+                if rest.next() != Some('<') {
+                    return Err(Exc::new("re.error", "missing <"));
+                }
+                let name: String = rest.by_ref().take_while(|c| *c != '>').collect();
+                let of = match name.parse::<i64>() {
+                    Ok(number) => Value::Int(number),
+                    Err(_) => Value::str(name),
+                };
+                out.push_str(&group(of)?);
+            }
+            Some(digit @ '0'..='9') => {
+                let mut number = i64::from(digit.to_digit(10).unwrap_or(0));
+                if let Some(next) = rest.peek().and_then(|c| c.to_digit(10)) {
+                    number = number * 10 + i64::from(next);
+                    rest.next();
+                }
+                if number == 0 {
+                    return Err(Exc::not_lowered("an octal escape in a replacement"));
+                }
+                out.push_str(&group(Value::Int(number))?);
+            }
+            Some('\\') => out.push('\\'),
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some(other) if other.is_ascii_alphabetic() => return Err(bad(&other.to_string())),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => return Err(bad("at end of pattern")),
+        }
+    }
+    Ok(out)
 }

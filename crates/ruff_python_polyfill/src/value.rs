@@ -114,7 +114,7 @@ pub enum Value {
     Records(Rc<Records>),
     Env(Rc<Env>),
     /// `Model._fields`.
-    Fields(Rc<str>),
+    Fields(Rc<str>, Option<Rc<[Rc<str>]>>),
     /// `Model._fields[name]`: the model and the name.
     Field(Rc<(Rc<str>, Rc<str>)>),
     Func(Func),
@@ -380,7 +380,7 @@ impl Value {
             Self::View(..) => "dict_view",
             Self::Records(_) => "Model",
             Self::Env(_) => "Environment",
-            Self::Fields(_) => "fields",
+            Self::Fields(..) => "fields",
             Self::Field(_) => "Field",
             Self::Func(_) => "function",
             Self::Builtin("NotImplemented") => "NotImplementedType",
@@ -426,7 +426,7 @@ impl Value {
             | Self::DateTime(_)
             | Self::Digest(_)
             | Self::Env(_)
-            | Self::Fields(_)
+            | Self::Fields(..)
             | Self::Field(_)
             | Self::Func(_)
             | Self::Builtin(_)
@@ -511,7 +511,7 @@ impl Value {
             }
             (Self::Iter(a), Self::Iter(b)) => Rc::ptr_eq(a, b),
             (Self::Object(a), Self::Object(b)) => Rc::ptr_eq(a, b),
-            (Self::Fields(a), Self::Fields(b)) => a == b,
+            (Self::Fields(a, _), Self::Fields(b, _)) => a == b,
             // Keys and items compare as sets. `d.values()` is a new object each
             // time and equals no other.
             (Self::View(_, Part::Keys | Part::Items), _)

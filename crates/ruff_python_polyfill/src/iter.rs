@@ -385,6 +385,13 @@ pub fn iter(value: &Value) -> R<Iter> {
                 .with_set(|s| s.values().collect::<Vec<_>>())
                 .into_iter(),
         ),
+        Value::Fields(model, names) => {
+            let names = names
+                .as_ref()
+                .ok_or_else(|| Exc::not_lowered(format!("the fields of {model}")))?;
+            let names = names.iter().cloned().map(Value::Str);
+            Iter::Fixed(names.collect::<Vec<_>>().into_iter())
+        }
         Value::Str(s) => Iter::Fixed(
             s.chars()
                 .map(|c| Value::str(c.to_string()))

@@ -201,6 +201,8 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("SyntaxError", "Exception"),
     ("TypeError", "Exception"),
     ("UnboundLocalError", "NameError"),
+    ("UnicodeEncodeError", "UnicodeError"),
+    ("UnicodeError", "ValueError"),
     ("UserWarning", "Warning"),
     ("ValueError", "Exception"),
     ("Warning", "Exception"),
@@ -1057,6 +1059,14 @@ impl<'l, 'a> Body<'l, 'a> {
         let Some((value, taken)) = slice.class_value(id) else {
             return self.syntax(&range, "this class attribute");
         };
+        // `property(attrgetter("x"))` reads `x` of the object it is asked for.
+        if self.within.is_some()
+            && let Some(read) = crate::source::getter_of(value)
+        {
+            return Ok(format!(
+                "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\nmatch args.pos.first() {{\nSome(this) => rt::ops::attr(ctx, this, {read:?}),\nNone => Err(rt::Exc::type_error(\"a property is read of an object\")),\n}}\n}}\n"
+            ));
+        }
         self.frames.push(Frame::plain());
         let mut code = String::new();
         for (name, model, nth) in taken {
@@ -2412,11 +2422,15 @@ impl<'l, 'a> Body<'l, 'a> {
     /// `NotLoweredError` above all, is never among them.
     fn caught(&self, handler: &ExceptHandlerExceptHandler) -> R {
         let classes = match handler.type_.as_deref() {
-            None => return self.syntax(handler, "an except that names no class"),
+            // `except:` catches what `except BaseException:` does.
+            None => Vec::new(),
             Some(Expr::Tuple(t)) => t.elts.iter().collect(),
             Some(class) => vec![class],
         };
         let mut wanted = Vec::new();
+        if handler.type_.is_none() {
+            wanted.push("BaseException".to_owned());
+        }
         for class in classes {
             match self.dotted(class) {
                 Some(name) if self.l.parent(&name).is_some() => wanted.push(name),

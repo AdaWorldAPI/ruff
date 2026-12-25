@@ -1,19 +1,26 @@
+case_a_class_that_is_a_dictionary	[False, True, True, 1, 2, ['b', 'c'], True, False, [1], [True, False], 0, ['b', 'c'], 1, [2]]
 case_a_lambda_is_a_default	[True, [(1, [1, 1]), (2, [2])], [(1, [1, 3]), (0, [2])], [('1', [1]), ('2', [2])]]
 case_a_loop_sees_what_it_appends	[[1, 2, 3, 4, 5, 'completed'], 5, 8]
 case_a_module_is_imported_before_its_function_is_called	['touched', ['hooked']]
 case_a_partial_function	[[1, 2, (), {'x': 3, 'y': 4}], [1, 5, (6,), {'x': 3, 'y': 7, 'z': 8}], [1, 9, (), {'x': 3, 'y': 4}], 3, 'DOUBLE P', 'DOUBLE Q', 'r', "type 'partial' takes at least one argument", 'the first argument must be callable']
 case_a_partial_function_is_not_bound	['ok', 'ok', 'BAC']
 case_a_partial_function_twice_given	[{'x': 2}, "got multiple values for keyword argument 'x'", "got multiple values for keyword argument 'x'"]
+case_a_property_that_reads_an_attribute	['b', 3, 'b', True]
+case_a_queue_is_taken_from_at_its_start	[False, 1, 2, [2, 3], True, [4, 5]]
 case_a_raise_in_finally_may_come_twice	[0, 1, 5, 0, 1]
 case_a_raise_in_finally_raises_what_is_pending	['type error', 'value error', 'nothing to raise', 'runtime error']
+case_a_replacement_names_what_was_matched	['a\\"b\\\\c', '[a|b|a] [a||a]', '<1>\n <22>\n', 'a\\b']
 case_a_span_without_an_opposite	['-999999999 days, 0:00:00', 'none']
 case_a_tee_is_asked_while_it_asks	[0, [1], [0, 1], ['cannot re-enter the tee iterator']]
 case_a_tee_that_is_far_ahead	[19999900000, 0, 1]
+case_a_text_is_parted_at_a_separator	[('a', '@', 'b@c'), ('a@b', '@', 'c'), ('abc', '', ''), ('', '', 'abc'), ('a', '--', 'b'), ('', '@', '')]
+case_a_text_that_is_not_ascii_cannot_be_written_as_ascii	[b'plain', "'ascii' codec can't encode character '\\xef' in position 2: ordinal not in range(128)", b'', 'a ValueError too']
 case_a_time_after_the_last	'date value out of range'
 case_aliasing	[[1, 2, 3], True, [1, 2, 3, 4], {'x': {'n': 1.5, 'items': ['i']}, 'y': {'n': 0.0, 'items': []}}, [[0, 7], [0, 7]], (1,), (1, 2)]
 case_an_alias_goes_before_what_the_slice_defines	[None, True]
 case_an_empty_match_before_characters	[['', '', '', ''], ['', 'a', '', '', 'a', ''], '---b-', ['', '', '', 'aa', '', '', 'b', '', ''], ['', '', 'b', 'x', '', 'b', ''], '-é-a-', ['', '', 'b', ''], 2000000]
 case_an_except_lets_others_pass	!ZeroDivisionError
+case_an_except_without_a_class_catches_all	['caught', 'caught', 'caught', 3]
 case_assignment_expressions	[[1, 2, 3], 'now', 1.5, 7, 4, 12, 'now', datetime.timedelta(days=3652058), 1, 2]
 case_bytes	[False, True, False]
 case_changed_while_iterating	!RuntimeError
@@ -114,6 +121,7 @@ case_map_ends_where_its_function_stops	[[1], 3, [(1, 2), 3], 'none', True, False
 case_map_is_lazy	[[], 1, [1], [4], [1, 2], [7, 8], None]
 case_map_raises_when_it_gets_there	[1, 'refused']
 case_match	['bit', 'bit', 'bit', 'none', 'letter', 'else', 'else']
+case_midnight_is_the_least_time_of_day	datetime.datetime(2024, 2, 29, 0, 0)
 case_missing_argument	!TypeError
 case_module_names	[0.1, 3, [('high', 9.5), ('low', 0.1)], 3]
 case_module_state_is_shared	[[1, 2], True, False, True]

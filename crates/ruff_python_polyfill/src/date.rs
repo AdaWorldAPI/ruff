@@ -796,6 +796,8 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
             let zone = p.optional("tz")?.filter(|zone| !zone.is_none());
             Value::DateTime(Rc::new(ctx.host.now(zone.as_ref())?))
         }
+        // Midnight, which is the least time of day.
+        "datetime.datetime.min.time" => Value::Builtin("datetime.time.min"),
         "datetime.datetime.combine" => {
             let (date, time) = (p.required("date")?, p.required("time")?);
             let date = match date {

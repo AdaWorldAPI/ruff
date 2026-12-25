@@ -175,7 +175,10 @@ pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
         }
         // Ids here are of stored records, so a record is its own origin.
         "_origin" => return Ok(Value::Records(Rc::clone(r))),
-        "_fields" => return Ok(Value::Fields(Rc::clone(&r.model))),
+        "_fields" => {
+            let names = ctx.host.field_names(&r.model);
+            return Ok(Value::Fields(Rc::clone(&r.model), names));
+        }
         "pool" => return ctx.host.env_attr(&r.env, "registry"),
         _ => {}
     }
@@ -244,6 +247,9 @@ pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -
                     .iter()
                     .map(|v| match v {
                         Value::Int(i) => Ok(*i),
+                        // `browse([False])`: one record that is none of the
+                        // database, whose identifier is as false as 0.
+                        Value::Bool(false) => Ok(0),
                         _ => Err(Exc::type_error("browse() takes integers")),
                     })
                     .collect::<R<_>>()?,
@@ -558,6 +564,10 @@ mod tests {
             Err(Exc::not_lowered(name))
         }
 
+        fn field_names(&self, model: &str) -> Option<Rc<[Rc<str>]>> {
+            (model == "m").then(|| ["id", "a", "b"].map(Rc::from).into())
+        }
+
         fn set_field(&self, _: &Ctx, records: &Records, name: &str, _: Value) -> R<()> {
             let what = format!("{name} of {:?}", records.ids);
             self.0.borrow_mut().push(what);
@@ -590,6 +600,59 @@ mod tests {
         assert!(get(crate::Args::new().pos(Value::str("c"))).is_none());
         let args = crate::Args::new().pos(Value::str("c")).pos(Value::Int(0));
         assert!(get(args).py_eq(&Value::Int(0)));
+    }
+
+    #[test]
+    fn the_fields_of_a_model_are_listed_where_the_host_lists_them() {
+        let ctx = Ctx::new(Rc::new(Written::default()), &[], 12);
+        let fields = |model| {
+            let records = Value::records(model, vec![], Rc::new(Env::default()));
+            crate::ops::attr(&ctx, &records, "_fields").unwrap()
+        };
+        let shown = |value: &Value| crate::format::repr(value);
+        let names = crate::iter(&fields("m")).unwrap().collect().unwrap();
+        assert_eq!(shown(&Value::list(names)), "['id', 'a', 'b']");
+        let all = |part| crate::ops::call_method(&ctx, &fields("m"), part, crate::Args::new());
+        assert_eq!(shown(&all("keys").unwrap()), "['id', 'a', 'b']");
+        let Value::List(items) = all("items").unwrap() else {
+            panic!("no list");
+        };
+        let items = items.borrow();
+        let is = |item: &Value, name: &str| match item {
+            Value::Tuple(pair) => {
+                pair[0].py_eq(&Value::str(name))
+                    && matches!(&pair[1], Value::Field(f) if *f.1 == *name)
+            }
+            _ => false,
+        };
+        assert!(items.len() == 3 && is(&items[0], "id") && is(&items[2], "b"));
+        let Value::List(values) = all("values").unwrap() else {
+            panic!("no list");
+        };
+        assert!(matches!(&values.borrow()[1], Value::Field(f) if &*f.1 == "a"));
+        // Of another model the host says nothing, and nothing is made up.
+        let unknown = crate::iter(&fields("n")).map(|_| ()).unwrap_err();
+        assert_eq!(&*unknown.kind, "NotLoweredError");
+        let unknown = crate::ops::call_method(&ctx, &fields("n"), "items", crate::Args::new());
+        assert_eq!(&*unknown.unwrap_err().kind, "NotLoweredError");
+    }
+
+    #[test]
+    fn a_record_that_is_none_of_the_database_is_browsed() {
+        let ctx = Ctx::new(Rc::new(Written::default()), &[], 12);
+        let records = Value::records("m", vec![7], Rc::new(Env::default()));
+        let browse = |ids| {
+            let args = crate::Args::new().pos(Value::list(ids));
+            crate::ops::call_method(&ctx, &records, "browse", args)
+        };
+        let Value::Records(none) = browse(vec![Value::Bool(false)]).unwrap() else {
+            panic!("no records");
+        };
+        assert_eq!(*none.ids, [0]);
+        assert_eq!(
+            &*browse(vec![Value::Bool(true)]).unwrap_err().kind,
+            "TypeError"
+        );
     }
 
     #[test]

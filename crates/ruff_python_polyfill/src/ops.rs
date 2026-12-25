@@ -654,7 +654,7 @@ fn has_item(ctx: &Ctx, container: &Value, item: &Value) -> R<bool> {
             Value::Str(model) => ctx.host.has_model(model),
             _ => Ok(false),
         },
-        Value::Fields(model) => match item {
+        Value::Fields(model, _) => match item {
             Value::Str(name) => Ok(&**name == "id" || ctx.host.field_type(model, name).is_some()),
             _ => Ok(false),
         },
@@ -747,7 +747,7 @@ pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
                 vec![r.ids[index(r.ids.len(), key)?]],
             )),
         },
-        Value::Fields(model) => match key {
+        Value::Fields(model, _) => match key {
             Value::Str(name) if contains(ctx, value, key)? => {
                 Ok(Value::Field(Rc::new((Rc::clone(model), Rc::clone(name)))))
             }

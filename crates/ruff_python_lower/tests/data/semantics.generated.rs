@@ -122,6 +122,40 @@ Ok(rt::Flow::Next)
     rt::call::left(run(ctx, args), "semantics.branching")
 }
 
+/// `semantics.case_a_class_that_is_a_dictionary`, semantics.py:2387-2398
+pub fn semantics__case_a_class_that_is_a_dictionary(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_class_that_is_a_dictionary", args);
+p.finish()?;
+let mut l_again = rt::Value::Unbound;
+let mut l_empty = rt::Value::Unbound;
+let mut l_inner = rt::Value::Unbound;
+let mut l_tree = rt::Value::Unbound;
+l_tree = rt::call::call(ctx, &rt::class::named(ctx, "semantics.Tree")?, rt::Args::new())?;
+l_empty = rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::call::load(&l_tree, "tree")?))?;
+{
+let v1 = rt::Value::list(vec![rt::Value::Int(1)]);
+rt::ops::setattr(ctx, &rt::ops::call_method(ctx, &rt::ops::call_method(ctx, &rt::call::load(&l_tree, "tree")?, "increase", rt::Args::new().pos(rt::Value::str("a")))?, "increase", rt::Args::new().pos(rt::Value::str("b")))?, "root", v1.clone())?;
+}
+rt::ops::call_method(ctx, &rt::ops::call_method(ctx, &rt::call::load(&l_tree, "tree")?, "increase", rt::Args::new().pos(rt::Value::str("a")))?, "increase", rt::Args::new().pos(rt::Value::str("c")))?;
+l_again = rt::Value::Bool({ let c2 = rt::ops::call_method(ctx, &rt::call::load(&l_tree, "tree")?, "increase", rt::Args::new().pos(rt::Value::str("a")))?; let c3 = rt::ops::getitem(ctx, &rt::call::load(&l_tree, "tree")?, &rt::Value::str("a"))?; rt::ops::is(&c2, &c3) });
+l_inner = rt::ops::getitem(ctx, &rt::call::load(&l_tree, "tree")?, &rt::Value::str("a"))?;
+return Ok(rt::Value::list(vec![rt::call::load(&l_empty, "empty")?, rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::call::load(&l_tree, "tree")?))?, rt::call::load(&l_again, "again")?, rt::builtins::call(ctx, "len", rt::Args::new().pos(rt::call::load(&l_tree, "tree")?))?, rt::builtins::call(ctx, "len", rt::Args::new().pos(rt::call::load(&l_inner, "inner")?))?, rt::builtins::call(ctx, "sorted", rt::Args::new().pos(rt::call::load(&l_inner, "inner")?))?, rt::Value::Bool({ let c4 = rt::Value::str("b"); let c5 = rt::call::load(&l_inner, "inner")?; rt::ops::contains(ctx, &c5, &c4)? }), rt::Value::Bool({ let c6 = rt::Value::str("x"); let c7 = rt::call::load(&l_inner, "inner")?; rt::ops::contains(ctx, &c7, &c6)? }), rt::ops::attr(ctx, &rt::ops::getitem(ctx, &rt::call::load(&l_inner, "inner")?, &rt::Value::str("b"))?, "root")?, { let mut x8: Vec<rt::Value> = Vec::new(); let mut it9 = rt::builtins::iterate(ctx, &rt::ops::call_method(ctx, &rt::call::load(&l_inner, "inner")?, "values", rt::Args::new())?)?; let mut l_sub = rt::Value::Unbound;
+while let Some(v10) = it9.next()? { l_sub = v10;
+x8.push(rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::call::load(&l_sub, "sub")?))?); } rt::Value::list(x8) }, rt::ops::call_method(ctx, &rt::call::load(&l_inner, "inner")?, "get", rt::Args::new().pos(rt::Value::str("x")).pos(rt::Value::Int(0)))?, rt::builtins::call(ctx, "sorted", rt::Args::new().pos({ let mut x12: Vec<rt::Value> = Vec::new(); let mut it13 = rt::builtins::iterate(ctx, &rt::ops::call_method(ctx, &rt::call::load(&l_inner, "inner")?, "items", rt::Args::new())?)?; let mut l__ = rt::Value::Unbound;
+let mut l_key = rt::Value::Unbound;
+while let Some(v14) = it13.next()? { let mut u15 = rt::ops::unpack(&v14, 2)?;
+let i16 = u15.next().unwrap_or(rt::Value::None);
+l_key = i16;
+let i17 = u15.next().unwrap_or(rt::Value::None);
+l__ = i17;
+x12.push(rt::call::load(&l_key, "key")?); } rt::Value::list(x12) }))?, rt::ops::getitem(ctx, &rt::call::call(ctx, &rt::class::named(ctx, "semantics.Tree")?, rt::Args::new().pos(rt::Value::list(vec![rt::Value::Int(2)])).pos({ let mut d18 = rt::Dict::default(); d18.insert(rt::Value::str("k"), rt::Value::Int(1))?; rt::Value::dict(d18) }))?, &rt::Value::str("k"))?, rt::ops::attr(ctx, &rt::call::call(ctx, &rt::class::named(ctx, "semantics.Tree")?, rt::Args::new().pos(rt::Value::list(vec![rt::Value::Int(2)])))?, "root")?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_class_that_is_a_dictionary")
+}
+
 /// `semantics.case_a_lambda_is_a_default`, semantics.py:403-404
 pub fn semantics__case_a_lambda_is_a_default(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -393,6 +427,45 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_a_partial_function_twice_given")
 }
 
+/// `semantics.case_a_property_that_reads_an_attribute`, semantics.py:2451-2454
+pub fn semantics__case_a_property_that_reads_an_attribute(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_property_that_reads_an_attribute", args);
+p.finish()?;
+let mut l_one = rt::Value::Unbound;
+l_one = rt::call::call(ctx, &rt::class::named(ctx, "semantics.Titled")?, rt::Args::new().pos(rt::Value::str("a")).pos(rt::Value::Int(3)))?;
+{
+let v1 = rt::Value::str("b");
+rt::ops::setattr(ctx, &rt::call::load(&l_one, "one")?, "name", v1.clone())?;
+}
+return Ok(rt::Value::list(vec![rt::ops::attr(ctx, &rt::call::load(&l_one, "one")?, "shown")?, rt::ops::attr(ctx, &rt::call::load(&l_one, "one")?, "_kind")?, rt::builtins::call(ctx, "getattr", rt::Args::new().pos(rt::call::load(&l_one, "one")?).pos(rt::Value::str("shown")))?, rt::builtins::call(ctx, "hasattr", rt::Args::new().pos(rt::call::load(&l_one, "one")?).pos(rt::Value::str("shown")))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_property_that_reads_an_attribute")
+}
+
+/// `semantics.case_a_queue_is_taken_from_at_its_start`, semantics.py:2401-2408
+pub fn semantics__case_a_queue_is_taken_from_at_its_start(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_queue_is_taken_from_at_its_start", args);
+p.finish()?;
+let mut l_empty = rt::Value::Unbound;
+let mut l_first = rt::Value::Unbound;
+let mut l_queue = rt::Value::Unbound;
+l_queue = rt::builtins::call(ctx, "collections.deque", rt::Args::new())?;
+l_empty = rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::call::load(&l_queue, "queue")?))?;
+rt::ops::call_method(ctx, &rt::call::load(&l_queue, "queue")?, "append", rt::Args::new().pos(rt::Value::Int(1)))?;
+rt::ops::call_method(ctx, &rt::call::load(&l_queue, "queue")?, "append", rt::Args::new().pos(rt::Value::Int(2)))?;
+rt::ops::call_method(ctx, &rt::call::load(&l_queue, "queue")?, "append", rt::Args::new().pos(rt::Value::Int(3)))?;
+l_first = rt::ops::call_method(ctx, &rt::call::load(&l_queue, "queue")?, "popleft", rt::Args::new())?;
+return Ok(rt::Value::list(vec![rt::call::load(&l_empty, "empty")?, rt::call::load(&l_first, "first")?, rt::builtins::call(ctx, "len", rt::Args::new().pos(rt::call::load(&l_queue, "queue")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_queue, "queue")?))?, rt::builtins::call(ctx, "bool", rt::Args::new().pos(rt::call::load(&l_queue, "queue")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::builtins::call(ctx, "collections.deque", rt::Args::new().pos(rt::Value::list(vec![rt::Value::Int(4), rt::Value::Int(5)])))?))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_queue_is_taken_from_at_its_start")
+}
+
 /// `semantics.case_a_raise_in_finally_may_come_twice`, semantics.py:1306-1329
 pub fn semantics__case_a_raise_in_finally_may_come_twice(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -481,7 +554,7 @@ Ok(rt::Flow::Return(v17)) => {
 return Ok(v17);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e18) if matches!(&*e18.kind, "ValueError") => {
+Err(e18) if matches!(&*e18.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 {
 let mut it19 = rt::builtins::iterate(ctx, &rt::builtins::call(ctx, "range", rt::Args::new().pos(rt::Value::Int(2)))?)?;
 while let Some(v20) = it19.next()? {
@@ -503,7 +576,7 @@ break;
 Ok(rt::Flow::Continue) => {
 continue;
 }
-Err(e23) if matches!(&*e23.kind, "ValueError") => {
+Err(e23) if matches!(&*e23.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::call::load(&l_i, "i")?))?;
 }
 Err(e23) => return Err(e23),
@@ -554,7 +627,7 @@ return Ok(rt::Flow::Break);
 Ok(rt::Flow::Continue) => {
 return Ok(rt::Flow::Continue);
 }
-Err(e5) if matches!(&*e5.kind, "ValueError") => {
+Err(e5) if matches!(&*e5.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 {
 let flow6: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
 if rt::ops::truth(&rt::call::load(&l_inner, "inner")?)? {
@@ -604,7 +677,7 @@ continue;
 Err(e12) if matches!(&*e12.kind, "TypeError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("type error")))?;
 }
-Err(e12) if matches!(&*e12.kind, "ValueError") => {
+Err(e12) if matches!(&*e12.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("value error")))?;
 }
 Err(e12) => return Err(e12),
@@ -654,6 +727,18 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "semantics.case_a_raise_in_finally_raises_what_is_pending")
+}
+
+/// `semantics.case_a_replacement_names_what_was_matched`, semantics.py:2457-2463
+pub fn semantics__case_a_replacement_names_what_was_matched(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_replacement_names_what_was_matched", args);
+p.finish()?;
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "re.sub", rt::Args::new().pos(rt::Value::str("[\\\\\"]")).pos(rt::Value::str("\\\\\\g<0>")).pos(rt::Value::str("a\"b\\c")))?, rt::builtins::call(ctx, "re.sub", rt::Args::new().pos(rt::Value::str("(a)(b)?")).pos(rt::Value::str("[\\1|\\2|\\g<1>]")).pos(rt::Value::str("ab a")))?, rt::builtins::call(ctx, "re.sub", rt::Args::new().pos(rt::Value::str("(?P<x>\\d+)")).pos(rt::Value::str("<\\g<x>>\\n")).pos(rt::Value::str("1 22")))?, rt::ops::call_method(ctx, &rt::builtins::call(ctx, "re.compile", rt::Args::new().pos(rt::Value::str("x")))?, "sub", rt::Args::new().pos(rt::Value::str("\\\\")).pos(rt::Value::str("axb")))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_replacement_names_what_was_matched")
 }
 
 /// `semantics.case_a_span_without_an_opposite`, semantics.py:2328-2334
@@ -781,6 +866,100 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "semantics.case_a_tee_that_is_far_ahead")
+}
+
+/// `semantics.case_a_text_is_parted_at_a_separator`, semantics.py:2411-2415
+pub fn semantics__case_a_text_is_parted_at_a_separator(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_text_is_parted_at_a_separator", args);
+p.finish()?;
+return Ok(rt::Value::list(vec![rt::ops::call_method(ctx, &rt::Value::str("a@b@c"), "partition", rt::Args::new().pos(rt::Value::str("@")))?, rt::ops::call_method(ctx, &rt::Value::str("a@b@c"), "rpartition", rt::Args::new().pos(rt::Value::str("@")))?, rt::ops::call_method(ctx, &rt::Value::str("abc"), "partition", rt::Args::new().pos(rt::Value::str("@")))?, rt::ops::call_method(ctx, &rt::Value::str("abc"), "rpartition", rt::Args::new().pos(rt::Value::str("@")))?, rt::ops::call_method(ctx, &rt::Value::str("a--b"), "partition", rt::Args::new().pos(rt::Value::str("--")))?, rt::ops::call_method(ctx, &rt::Value::str("@"), "rpartition", rt::Args::new().pos(rt::Value::str("@")))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_text_is_parted_at_a_separator")
+}
+
+/// `semantics.case_a_text_that_is_not_ascii_cannot_be_written_as_ascii`, semantics.py:2418-2429
+pub fn semantics__case_a_text_that_is_not_ascii_cannot_be_written_as_ascii(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_text_that_is_not_ascii_cannot_be_written_as_ascii", args);
+p.finish()?;
+let mut l_e = rt::Value::Unbound;
+let mut l_out = rt::Value::Unbound;
+let mut l_text = rt::Value::Unbound;
+l_out = rt::Value::list(vec![rt::ops::call_method(ctx, &rt::Value::str("plain"), "encode", rt::Args::new().pos(rt::Value::str("ascii")))?]);
+{
+let mut it1 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::str("naïve"), rt::Value::str("")]))?;
+while let Some(v2) = it1.next()? {
+l_text = v2;
+{
+let flow3: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::call::load(&l_text, "text")?, "encode", rt::Args::new().pos(rt::Value::str("ascii")))?))?;
+Ok(rt::Flow::Next)
+})()) };
+match flow3 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v4)) => {
+return Ok(v4);
+}
+Ok(rt::Flow::Break) => {
+break;
+}
+Ok(rt::Flow::Continue) => {
+continue;
+}
+Err(e5) if matches!(&*e5.kind, "UnicodeEncodeError") => {
+l_e = rt::Value::Error(std::rc::Rc::new(e5.clone()));
+let flow6: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?))?;
+Ok(rt::Flow::Next)
+})()) };
+l_e = rt::Value::Unbound;
+match flow6 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v7)) => {
+return Ok(v7);
+}
+Ok(rt::Flow::Break) => {
+break;
+}
+Ok(rt::Flow::Continue) => {
+continue;
+}
+Err(e8) => return Err(e8),
+}
+}
+Err(e5) => return Err(e5),
+}
+}
+}
+}
+{
+let flow9: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::call_method(ctx, &rt::Value::str("é"), "encode", rt::Args::new().pos(rt::Value::str("ascii")))?;
+Ok(rt::Flow::Next)
+})()) };
+match flow9 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v10)) => {
+return Ok(v10);
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e11) if matches!(&*e11.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("a ValueError too")))?;
+}
+Err(e11) => return Err(e11),
+}
+}
+return Ok(rt::call::load(&l_out, "out")?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_text_that_is_not_ascii_cannot_be_written_as_ascii")
 }
 
 /// `semantics.case_a_time_after_the_last`, semantics.py:2337-2341
@@ -914,7 +1093,7 @@ Ok(rt::Flow::Return(v2)) => {
 return Ok(v2);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e3) if matches!(&*e3.kind, "KeyError" | "ValueError") => {
+Err(e3) if matches!(&*e3.kind, "KeyError" | "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 return Ok(rt::Value::str("caught"));
 }
 Err(e3) => return Err(e3),
@@ -924,6 +1103,74 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "semantics.case_an_except_lets_others_pass")
+}
+
+/// `semantics.case_an_except_without_a_class_catches_all`, semantics.py:2432-2439
+pub fn semantics__case_an_except_without_a_class_catches_all(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_an_except_without_a_class_catches_all", args);
+p.finish()?;
+let mut l_failing = rt::Value::Unbound;
+let mut l_out = rt::Value::Unbound;
+l_out = rt::Value::list(vec![]);
+{
+let mut it1 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![{
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::ops::getitem(ctx, &{ let mut d2 = rt::Dict::default(); rt::Value::dict(d2) }, &rt::Value::str("a"))?)
+})
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::ops::binary(rt::ops::Op::Div, &rt::Value::Int(1), &rt::Value::Int(0))?)
+})
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::builtins::call(ctx, "int", rt::Args::new().pos(rt::Value::str("x")))?)
+})
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::Value::Int(3))
+})
+}]))?;
+while let Some(v3) = it1.next()? {
+l_failing = v3;
+{
+let flow4: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::call::call(ctx, &rt::call::load(&l_failing, "failing")?, rt::Args::new())?))?;
+Ok(rt::Flow::Next)
+})()) };
+match flow4 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v5)) => {
+return Ok(v5);
+}
+Ok(rt::Flow::Break) => {
+break;
+}
+Ok(rt::Flow::Continue) => {
+continue;
+}
+Err(e6) if matches!(&*e6.kind, "Exception" | "ArithmeticError" | "AssertionError" | "AttributeError" | "DeprecationWarning" | "IndexError" | "KeyError" | "LookupError" | "NameError" | "NotImplementedError" | "OverflowError" | "RecursionError" | "RuntimeError" | "StopIteration" | "SyntaxError" | "TypeError" | "UnboundLocalError" | "UnicodeEncodeError" | "UnicodeError" | "UserWarning" | "ValueError" | "Warning" | "ZeroDivisionError") => {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("caught")))?;
+}
+Err(e6) => return Err(e6),
+}
+}
+}
+}
+return Ok(rt::call::load(&l_out, "out")?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_an_except_without_a_class_catches_all")
 }
 
 /// `semantics.case_assignment_expressions`, semantics.py:209-216
@@ -1051,7 +1298,7 @@ Ok(rt::Flow::Break | rt::Flow::Continue) => {}
 Err(e4) if matches!(&*e4.kind, "TypeError") => {
 l_e = rt::Value::Error(std::rc::Rc::new(e4.clone()));
 let flow5: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
-return Ok(rt::Flow::Return(rt::Value::list(vec![rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?, rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?, rt::builtins::call(ctx, "isinstance", rt::Args::new().pos(rt::call::load(&l_e, "e")?).pos(rt::Value::ErrorClass(&["TypeError"])))?, rt::builtins::call(ctx, "isinstance", rt::Args::new().pos(rt::call::load(&l_e, "e")?).pos(rt::Value::tuple(vec![rt::Value::ErrorClass(&["ValueError"]), rt::Value::ErrorClass(&["Exception", "ArithmeticError", "AssertionError", "AttributeError", "DeprecationWarning", "IndexError", "KeyError", "LookupError", "NameError", "NotImplementedError", "OverflowError", "RecursionError", "RuntimeError", "StopIteration", "SyntaxError", "TypeError", "UnboundLocalError", "UserWarning", "ValueError", "Warning", "ZeroDivisionError"])])))?, rt::builtins::call(ctx, "isinstance", rt::Args::new().pos(rt::call::load(&l_e, "e")?).pos(rt::Value::ErrorClass(&["ValueError"])))?])));
+return Ok(rt::Flow::Return(rt::Value::list(vec![rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?, rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?, rt::builtins::call(ctx, "isinstance", rt::Args::new().pos(rt::call::load(&l_e, "e")?).pos(rt::Value::ErrorClass(&["TypeError"])))?, rt::builtins::call(ctx, "isinstance", rt::Args::new().pos(rt::call::load(&l_e, "e")?).pos(rt::Value::tuple(vec![rt::Value::ErrorClass(&["ValueError", "UnicodeEncodeError", "UnicodeError"]), rt::Value::ErrorClass(&["Exception", "ArithmeticError", "AssertionError", "AttributeError", "DeprecationWarning", "IndexError", "KeyError", "LookupError", "NameError", "NotImplementedError", "OverflowError", "RecursionError", "RuntimeError", "StopIteration", "SyntaxError", "TypeError", "UnboundLocalError", "UnicodeEncodeError", "UnicodeError", "UserWarning", "ValueError", "Warning", "ZeroDivisionError"])])))?, rt::builtins::call(ctx, "isinstance", rt::Args::new().pos(rt::call::load(&l_e, "e")?).pos(rt::Value::ErrorClass(&["ValueError", "UnicodeEncodeError", "UnicodeError"])))?])));
 Ok(rt::Flow::Next)
 })()) };
 l_e = rt::Value::Unbound;
@@ -1138,7 +1385,7 @@ Ok(rt::Flow::Return(v4)) => {
 return Ok(v4);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e5) if matches!(&*e5.kind, "ValueError") => {
+Err(e5) if matches!(&*e5.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 l_e = rt::Value::Error(std::rc::Rc::new(e5.clone()));
 let flow6: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
 return Ok(rt::Flow::Return(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?));
@@ -1199,7 +1446,7 @@ Ok(rt::Flow::Return(v2)) => {
 return Ok(v2);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e3) if matches!(&*e3.kind, "ValueError") => {
+Err(e3) if matches!(&*e3.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 return Ok(rt::Value::str("caught what is not its own"));
 }
 Err(e3) => return Err(e3),
@@ -1221,7 +1468,7 @@ Ok(rt::Flow::Return(v7)) => {
 return Ok(v7);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e8) if matches!(&*e8.kind, "ValueError") => {
+Err(e8) if matches!(&*e8.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 return Ok(rt::Value::str("caught what came before"));
 }
 Err(e8) => return Err(e8),
@@ -1290,7 +1537,7 @@ Ok(rt::Flow::Return(v4)) => {
 return Ok(v4);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e5) if matches!(&*e5.kind, "ValueError") => {
+Err(e5) if matches!(&*e5.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_events, "events")?, "append", rt::Args::new().pos(rt::Value::str("caught")))?;
 }
 Err(e5) => return Err(e5),
@@ -1308,7 +1555,7 @@ Ok(rt::Flow::Return(v9)) => {
 return Ok(v9);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e10) if matches!(&*e10.kind, "ValueError") => {
+Err(e10) if matches!(&*e10.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_events, "events")?, "append", rt::Args::new().pos(rt::Value::str("caught again")))?;
 }
 Err(e10) => return Err(e10),
@@ -1848,7 +2095,7 @@ break;
 Ok(rt::Flow::Continue) => {
 continue;
 }
-Err(e11) if matches!(&*e11.kind, "OverflowError" | "ValueError") => {
+Err(e11) if matches!(&*e11.kind, "OverflowError" | "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::None))?;
 }
 Err(e11) => return Err(e11),
@@ -2284,7 +2531,7 @@ Ok(rt::Flow::Return(v2)) => {
 return Ok(v2);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e3) if matches!(&*e3.kind, "ValueError") => {
+Err(e3) if matches!(&*e3.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 l_e = rt::Value::Error(std::rc::Rc::new(e3.clone()));
 let flow4: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
 Ok(rt::Flow::Next)
@@ -2339,7 +2586,7 @@ break;
 Ok(rt::Flow::Continue) => {
 continue;
 }
-Err(e5) if matches!(&*e5.kind, "ValueError") => {
+Err(e5) if matches!(&*e5.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 l_e = rt::Value::Error(std::rc::Rc::new(e5.clone()));
 let flow6: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
 return Ok(rt::Flow::Break);
@@ -2400,7 +2647,7 @@ Ok(rt::Flow::Return(v2)) => {
 return Ok(v2);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e3) if matches!(&*e3.kind, "KeyError" | "ValueError") => {
+Err(e3) if matches!(&*e3.kind, "KeyError" | "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 l_e = rt::Value::Error(std::rc::Rc::new(e3.clone()));
 let flow4: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
 l_found = rt::call::load(&l_e, "e")?;
@@ -2434,7 +2681,7 @@ Ok(rt::Flow::Return(v8)) => {
 return Ok(rt::Flow::Return(v8));
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e9) if matches!(&*e9.kind, "ValueError") => {
+Err(e9) if matches!(&*e9.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 l_e = rt::Value::Error(std::rc::Rc::new(e9.clone()));
 let flow10: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
 l_found = rt::call::load(&l_e, "e")?;
@@ -2475,7 +2722,7 @@ Ok(rt::Value::None)
 })
 };
 l_kept = rt::call::call(ctx, &rt::call::load(&l_attempt, "attempt")?, rt::Args::new().pos(rt::Value::Error(std::rc::Rc::new(rt::call::exception("ValueError", &rt::Args::new().pos(rt::Value::str("one")))))))?;
-return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_kept, "kept")?))?, rt::Value::Bool({ let c16 = rt::call::load(&l_kept, "kept")?; let c17 = rt::call::load(&l_kept, "kept")?; rt::ops::eq(&c16, &c17)? }), rt::Value::Bool({ let c18 = rt::call::load(&l_kept, "kept")?; let c19 = rt::Value::Error(std::rc::Rc::new(rt::call::exception("ValueError", &rt::Args::new().pos(rt::Value::str("one"))))); rt::ops::eq(&c18, &c19)? }), rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::call(ctx, &rt::call::load(&l_attempt, "attempt")?, rt::Args::new().pos(rt::Value::ErrorClass(&["ZeroDivisionError"])))?))?, rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::call::call(ctx, &rt::call::load(&l_attempt, "attempt")?, rt::Args::new().pos(rt::Value::ErrorClass(&["KeyError"])))?))?, rt::builtins::call(ctx, "isinstance", rt::Args::new().pos(rt::call::load(&l_kept, "kept")?).pos(rt::Value::ErrorClass(&["ValueError"])))?, rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::call(ctx, &rt::call::load(&l_attempt, "attempt")?, rt::Args::new().pos(rt::Value::ErrorClass(&["ValueError"])))?))?]));
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_kept, "kept")?))?, rt::Value::Bool({ let c16 = rt::call::load(&l_kept, "kept")?; let c17 = rt::call::load(&l_kept, "kept")?; rt::ops::eq(&c16, &c17)? }), rt::Value::Bool({ let c18 = rt::call::load(&l_kept, "kept")?; let c19 = rt::Value::Error(std::rc::Rc::new(rt::call::exception("ValueError", &rt::Args::new().pos(rt::Value::str("one"))))); rt::ops::eq(&c18, &c19)? }), rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::call(ctx, &rt::call::load(&l_attempt, "attempt")?, rt::Args::new().pos(rt::Value::ErrorClass(&["ZeroDivisionError"])))?))?, rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::call::call(ctx, &rt::call::load(&l_attempt, "attempt")?, rt::Args::new().pos(rt::Value::ErrorClass(&["KeyError"])))?))?, rt::builtins::call(ctx, "isinstance", rt::Args::new().pos(rt::call::load(&l_kept, "kept")?).pos(rt::Value::ErrorClass(&["ValueError", "UnicodeEncodeError", "UnicodeError"])))?, rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::call(ctx, &rt::call::load(&l_attempt, "attempt")?, rt::Args::new().pos(rt::Value::ErrorClass(&["ValueError", "UnicodeEncodeError", "UnicodeError"])))?))?]));
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
@@ -2780,7 +3027,7 @@ Ok(rt::Flow::Return(v26)) => {
 return Ok(v26);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e27) if matches!(&*e27.kind, "ValueError") => {
+Err(e27) if matches!(&*e27.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("raised")))?;
 }
 Err(e27) => return Err(e27),
@@ -2908,7 +3155,7 @@ Ok(rt::Flow::Return(v7)) => {
 return Ok(v7);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e8) if matches!(&*e8.kind, "ValueError") => {
+Err(e8) if matches!(&*e8.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 l_e = rt::Value::Error(std::rc::Rc::new(e8.clone()));
 let flow9: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
 rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?))?;
@@ -3422,7 +3669,7 @@ break;
 Ok(rt::Flow::Continue) => {
 continue;
 }
-Err(e5) if matches!(&*e5.kind, "ValueError") => {
+Err(e5) if matches!(&*e5.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 l_e = rt::Value::Error(std::rc::Rc::new(e5.clone()));
 let flow6: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
 rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?))?;
@@ -3535,7 +3782,7 @@ break;
 Ok(rt::Flow::Continue) => {
 continue;
 }
-Err(e5) if matches!(&*e5.kind, "ValueError") => {
+Err(e5) if matches!(&*e5.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("ValueError")))?;
 }
 Err(e5) if matches!(&*e5.kind, "SyntaxError") => {
@@ -3675,7 +3922,7 @@ Ok(rt::Flow::Return(v2)) => {
 return Ok(v2);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e3) if matches!(&*e3.kind, "ValueError") => {
+Err(e3) if matches!(&*e3.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_got, "got")?, "append", rt::Args::new().pos(rt::Value::str("refused")))?;
 }
 Err(e3) => return Err(e3),
@@ -3724,6 +3971,18 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "semantics.case_match")
+}
+
+/// `semantics.case_midnight_is_the_least_time_of_day`, semantics.py:2466-2467
+pub fn semantics__case_midnight_is_the_least_time_of_day(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_midnight_is_the_least_time_of_day", args);
+p.finish()?;
+return Ok(rt::builtins::call(ctx, "datetime.datetime.combine", rt::Args::new().pos(rt::builtins::call(ctx, "datetime.date", rt::Args::new().pos(rt::Value::Int(2024)).pos(rt::Value::Int(2)).pos(rt::Value::Int(29)))?).pos(rt::builtins::call(ctx, "datetime.datetime.min.time", rt::Args::new())?))?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_midnight_is_the_least_time_of_day")
 }
 
 /// `semantics.case_missing_argument`, semantics.py:662-663
@@ -3858,7 +4117,7 @@ break;
 Ok(rt::Flow::Continue) => {
 continue;
 }
-Err(e8) if matches!(&*e8.kind, "ValueError") => {
+Err(e8) if matches!(&*e8.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 l_e = rt::Value::Error(std::rc::Rc::new(e8.clone()));
 let flow9: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
 rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?))?;
@@ -3971,7 +4230,7 @@ Ok(rt::Flow::Return(v2)) => {
 return Ok(v2);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e3) if matches!(&*e3.kind, "ValueError") => {
+Err(e3) if matches!(&*e3.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_some, "some")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_items, "items")?))?]));
 }
 Err(e3) => return Err(e3),
@@ -4147,7 +4406,7 @@ Ok(rt::Flow::Return(v2)) => {
 return Ok(v2);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e3) if matches!(&*e3.kind, "Exception" | "ArithmeticError" | "AssertionError" | "AttributeError" | "DeprecationWarning" | "IndexError" | "KeyError" | "LookupError" | "NameError" | "NotImplementedError" | "OverflowError" | "RecursionError" | "RuntimeError" | "StopIteration" | "SyntaxError" | "TypeError" | "UnboundLocalError" | "UserWarning" | "ValueError" | "Warning" | "ZeroDivisionError") => {
+Err(e3) if matches!(&*e3.kind, "Exception" | "ArithmeticError" | "AssertionError" | "AttributeError" | "DeprecationWarning" | "IndexError" | "KeyError" | "LookupError" | "NameError" | "NotImplementedError" | "OverflowError" | "RecursionError" | "RuntimeError" | "StopIteration" | "SyntaxError" | "TypeError" | "UnboundLocalError" | "UnicodeEncodeError" | "UnicodeError" | "UserWarning" | "ValueError" | "Warning" | "ZeroDivisionError") => {
 return Ok(rt::Value::str("caught"));
 }
 Err(e3) => return Err(e3),
@@ -4191,7 +4450,7 @@ Ok(rt::Flow::Return(v7)) => {
 return Ok(v7);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e8) if matches!(&*e8.kind, "ValueError") => {
+Err(e8) if matches!(&*e8.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 return Ok(rt::Value::str("replaced"));
 }
 Err(e8) => return Err(e8),
@@ -4351,7 +4610,7 @@ break;
 Ok(rt::Flow::Continue) => {
 continue;
 }
-Err(e5) if matches!(&*e5.kind, "ValueError") => {
+Err(e5) if matches!(&*e5.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 l_e = rt::Value::Error(std::rc::Rc::new(e5.clone()));
 let flow6: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
 rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?))?;
@@ -4828,7 +5087,7 @@ break;
 Ok(rt::Flow::Continue) => {
 continue;
 }
-Err(e5) if matches!(&*e5.kind, "ValueError") => {
+Err(e5) if matches!(&*e5.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("ValueError")))?;
 }
 Err(e5) if matches!(&*e5.kind, "TypeError") => {
@@ -5224,7 +5483,7 @@ break;
 Ok(rt::Flow::Continue) => {
 continue;
 }
-Err(e5) if matches!(&*e5.kind, "ValueError") => {
+Err(e5) if matches!(&*e5.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("no")))?;
 }
 Err(e5) => return Err(e5),
@@ -5247,7 +5506,7 @@ break;
 Ok(rt::Flow::Continue) => {
 continue;
 }
-Err(e8) if matches!(&*e8.kind, "ValueError") => {
+Err(e8) if matches!(&*e8.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("no")))?;
 }
 Err(e8) => return Err(e8),
@@ -5363,7 +5622,7 @@ Ok(rt::Flow::Return(v2)) => {
 return Ok(v2);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e3) if matches!(&*e3.kind, "ValueError") => {
+Err(e3) if matches!(&*e3.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("not a number")))?;
 return Ok(rt::ops::neg(&rt::Value::Int(1))?);
 }
@@ -5483,7 +5742,7 @@ Ok(rt::Flow::Return(v24)) => {
 return Ok(rt::Flow::Return(v24));
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e25) if matches!(&*e25.kind, "Exception" | "ArithmeticError" | "AssertionError" | "AttributeError" | "DeprecationWarning" | "IndexError" | "KeyError" | "LookupError" | "NameError" | "NotImplementedError" | "OverflowError" | "RecursionError" | "RuntimeError" | "StopIteration" | "SyntaxError" | "TypeError" | "UnboundLocalError" | "UserWarning" | "ValueError" | "Warning" | "ZeroDivisionError") => {
+Err(e25) if matches!(&*e25.kind, "Exception" | "ArithmeticError" | "AssertionError" | "AttributeError" | "DeprecationWarning" | "IndexError" | "KeyError" | "LookupError" | "NameError" | "NotImplementedError" | "OverflowError" | "RecursionError" | "RuntimeError" | "StopIteration" | "SyntaxError" | "TypeError" | "UnboundLocalError" | "UnicodeEncodeError" | "UnicodeError" | "UserWarning" | "ValueError" | "Warning" | "ZeroDivisionError") => {
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("never")))?;
 }
 Err(e25) => return Err(e25),
@@ -5498,7 +5757,7 @@ Ok(rt::Flow::Return(v27)) => {
 return Ok(v27);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e28) if matches!(&*e28.kind, "Exception" | "ArithmeticError" | "AssertionError" | "AttributeError" | "DeprecationWarning" | "IndexError" | "KeyError" | "LookupError" | "NameError" | "NotImplementedError" | "OverflowError" | "RecursionError" | "RuntimeError" | "StopIteration" | "SyntaxError" | "TypeError" | "UnboundLocalError" | "UserWarning" | "ValueError" | "Warning" | "ZeroDivisionError") => {
+Err(e28) if matches!(&*e28.kind, "Exception" | "ArithmeticError" | "AssertionError" | "AttributeError" | "DeprecationWarning" | "IndexError" | "KeyError" | "LookupError" | "NameError" | "NotImplementedError" | "OverflowError" | "RecursionError" | "RuntimeError" | "StopIteration" | "SyntaxError" | "TypeError" | "UnboundLocalError" | "UnicodeEncodeError" | "UnicodeError" | "UserWarning" | "ValueError" | "Warning" | "ZeroDivisionError") => {
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("outer")))?;
 }
 Err(e28) => return Err(e28),
@@ -5672,7 +5931,7 @@ pub fn semantics__case_what_can_be_called(ctx: &rt::Ctx, args: rt::Args) -> rt::
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_what_can_be_called", args);
 p.finish()?;
-return Ok({ let mut x1: Vec<rt::Value> = Vec::new(); let mut it2 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::Builtin("len"), rt::Value::Builtin("str"), rt::class::named(ctx, "semantics.Answering")?, rt::call::call(ctx, &rt::class::named(ctx, "semantics.Answering")?, rt::Args::new())?, rt::call::call(ctx, &rt::class::named(ctx, "semantics.Countdown")?, rt::Args::new().pos(rt::Value::Int(1)))?, rt::Value::ErrorClass(&["ValueError"]), {
+return Ok({ let mut x1: Vec<rt::Value> = Vec::new(); let mut it2 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::Builtin("len"), rt::Value::Builtin("str"), rt::class::named(ctx, "semantics.Answering")?, rt::call::call(ctx, &rt::class::named(ctx, "semantics.Answering")?, rt::Args::new())?, rt::call::call(ctx, &rt::class::named(ctx, "semantics.Countdown")?, rt::Args::new().pos(rt::Value::Int(1)))?, rt::Value::ErrorClass(&["ValueError", "UnicodeEncodeError", "UnicodeError"]), {
 rt::func("<lambda>", move |ctx, args| {
 let mut p = rt::Params::new("<lambda>", args);
 p.finish()?;
@@ -5755,7 +6014,7 @@ Ok(rt::Flow::Return(v14)) => {
 return Ok(v14);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e15) if matches!(&*e15.kind, "ValueError") => {
+Err(e15) if matches!(&*e15.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_log, "log")?, "append", rt::Args::new().pos(rt::Value::str("never")))?;
 }
 Err(e15) => return Err(e15),
@@ -5903,7 +6162,7 @@ Ok(rt::Flow::Return(v22)) => {
 return Ok(v22);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e23) if matches!(&*e23.kind, "ValueError") => {
+Err(e23) if matches!(&*e23.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_log, "log")?, "append", rt::Args::new().pos(rt::Value::str("through both")))?;
 }
 Err(e23) => return Err(e23),
@@ -6257,7 +6516,7 @@ continue;
 Err(e10) if matches!(&*e10.kind, "KeyError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_log, "log")?, "append", rt::Args::new().pos(rt::Value::str("key error")))?;
 }
-Err(e10) if matches!(&*e10.kind, "ValueError") => {
+Err(e10) if matches!(&*e10.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_log, "log")?, "append", rt::Args::new().pos(rt::Value::str("value error")))?;
 }
 Err(e10) => return Err(e10),
@@ -6357,7 +6616,7 @@ Ok(rt::Flow::Return(v7)) => {
 return Ok(v7);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e8) if matches!(&*e8.kind, "ValueError") => {
+Err(e8) if matches!(&*e8.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 rt::ops::call_method(ctx, &rt::call::load(&l_log, "log")?, "append", rt::Args::new().pos(rt::Value::str("raised")))?;
 }
 Err(e8) => return Err(e8),
@@ -6616,7 +6875,7 @@ Ok(rt::Value::None)
 pub fn semantics__default_itself(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("default_itself", args);
-let mut l_value = p.optional("value")?.unwrap_or(ctx.global("semantics#60884", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), ctx.global("semantics#60888", |ctx| Ok(rt::Value::tuple(vec![rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
+let mut l_value = p.optional("value")?.unwrap_or(ctx.global("semantics#60891", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), ctx.global("semantics#60895", |ctx| Ok(rt::Value::tuple(vec![rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
 p.finish()?;
 return Ok(rt::call::load(&l_value, "value")?);
 Ok(rt::Value::None)
@@ -6732,7 +6991,7 @@ done => {
 let done = done.map(rt::context::Entry::left);
 let flow2: rt::R<rt::Flow> = done;
 let flow2 = match flow2 {
-Err(e3) if matches!(&*e3.kind, "ValueError") => { rt::call::pending()?; rt::call::settled((|| {
+Err(e3) if matches!(&*e3.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => { rt::call::pending()?; rt::call::settled((|| {
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::tuple(vec![rt::Value::str("caught"), l_kind.get("kind")?])))?;
 if { let c4 = l_kind.get("kind")?; let c5 = rt::Value::str("other"); rt::ops::eq(&c4, &c5)? } {
 let e = rt::call::exception("KeyError", &rt::Args::new().pos(l_kind.get("kind")?));
@@ -6766,7 +7025,7 @@ let l_log = l_log.clone();
 rt::Suspended::new(value, move |ctx, thrown| {
 let flow10: rt::R<rt::Flow> = at1.resume(ctx, thrown);
 let flow10 = match flow10 {
-Err(e11) if matches!(&*e11.kind, "ValueError") => { rt::call::pending()?; rt::call::settled((|| {
+Err(e11) if matches!(&*e11.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => { rt::call::pending()?; rt::call::settled((|| {
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::tuple(vec![rt::Value::str("caught"), l_kind.get("kind")?])))?;
 if { let c12 = l_kind.get("kind")?; let c13 = rt::Value::str("other"); rt::ops::eq(&c12, &c13)? } {
 let e = rt::call::exception("KeyError", &rt::Args::new().pos(l_kind.get("kind")?));
@@ -7012,7 +7271,7 @@ done => {
 let done = done.map(rt::context::Entry::left);
 let flow6: rt::R<rt::Flow> = done;
 let flow6 = match flow6 {
-Err(e7) if matches!(&*e7.kind, "ValueError") => { rt::call::pending()?; rt::call::settled((|| {
+Err(e7) if matches!(&*e7.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => { rt::call::pending()?; rt::call::settled((|| {
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("handled")))?;
 Ok(rt::Flow::Next)
 })()) },
@@ -7094,7 +7353,7 @@ let l_log = l_log.clone();
 rt::Suspended::new(value, move |ctx, thrown| {
 let flow20: rt::R<rt::Flow> = at5.resume(ctx, thrown);
 let flow20 = match flow20 {
-Err(e21) if matches!(&*e21.kind, "ValueError") => { rt::call::pending()?; rt::call::settled((|| {
+Err(e21) if matches!(&*e21.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => { rt::call::pending()?; rt::call::settled((|| {
 rt::ops::call_method(ctx, &l_log.get("log")?, "append", rt::Args::new().pos(rt::Value::str("handled")))?;
 Ok(rt::Flow::Next)
 })()) },
@@ -7437,8 +7696,8 @@ pub fn semantics__with_tuple_defaults(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("with_tuple_defaults", args);
 let mut l_given = p.required("given")?;
-let mut l_among = p.optional("among")?.unwrap_or(ctx.global("semantics#60773", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::str("a"), ctx.global("semantics#60782", |ctx| Ok(rt::Value::tuple(vec![rt::Value::None, rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
-let mut l_also = p.keyword_only("also").unwrap_or(ctx.global("semantics#60803", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Bool(true)])))?);
+let mut l_among = p.optional("among")?.unwrap_or(ctx.global("semantics#60780", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::str("a"), ctx.global("semantics#60789", |ctx| Ok(rt::Value::tuple(vec![rt::Value::None, rt::ops::neg(&rt::Value::Int(2))?])))?])))?);
+let mut l_also = p.keyword_only("also").unwrap_or(ctx.global("semantics#60810", |ctx| Ok(rt::Value::tuple(vec![rt::Value::Bool(true)])))?);
 p.finish()?;
 return Ok(rt::Value::list(vec![rt::Value::Bool({ let c1 = rt::call::load(&l_given, "given")?; let c2 = rt::call::load(&l_among, "among")?; rt::ops::contains(ctx, &c2, &c1)? }), rt::ops::getitem(ctx, &rt::call::load(&l_among, "among")?, &rt::Value::Int(2))?, rt::call::load(&l_also, "also")?]));
 Ok(rt::Value::None)
@@ -7648,7 +7907,7 @@ pub fn semantics_Bag____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("__init__", args);
 let mut l_self = p.required("self")?;
-let mut l_items = p.optional("items")?.unwrap_or(ctx.global("semantics#45659", |ctx| Ok(rt::Value::tuple(vec![])))?);
+let mut l_items = p.optional("items")?.unwrap_or(ctx.global("semantics#45666", |ctx| Ok(rt::Value::tuple(vec![])))?);
 let mut l_level = p.optional("level")?.unwrap_or(rt::ops::attr(ctx, &rt::class::named(ctx, "semantics.Level")?, "LOW")?);
 let mut l_error = p.optional("error")?.unwrap_or(rt::Value::ErrorClass(&["KeyError"]));
 p.finish()?;
@@ -7705,7 +7964,7 @@ Ok(rt::Value::None)
 
 /// `semantics.Bag.size`, semantics.py:1566-1566
 pub fn semantics_Bag__size(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Bag.size#0.45620", |ctx| {
+ctx.global("semantics.Bag.size#0.45627", |ctx| {
 Ok(rt::Value::Int(2))
 })
 }
@@ -7799,14 +8058,14 @@ Ok(rt::Value::None)
 
 /// `semantics.Defaults.LIMIT`, semantics.py:1606-1606
 pub fn semantics_Defaults__LIMIT(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Defaults.LIMIT#0.46480", |ctx| {
+ctx.global("semantics.Defaults.LIMIT#0.46487", |ctx| {
 Ok(rt::Value::Int(3))
 })
 }
 
 /// `semantics.Defaults._Defaults__unset`, semantics.py:1605-1605
 pub fn semantics_Defaults___Defaults__unset(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Defaults._Defaults__unset#0.46457", |ctx| {
+ctx.global("semantics.Defaults._Defaults__unset#0.46464", |ctx| {
 Ok(rt::builtins::call(ctx, "object", rt::Args::new())?)
 })
 }
@@ -7845,14 +8104,14 @@ Ok(rt::Value::None)
 
 /// `semantics.Holding.part`, semantics.py:1818-1818
 pub fn semantics_Holding__part(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Holding.part#0.52959", |ctx| {
+ctx.global("semantics.Holding.part#0.52966", |ctx| {
 Ok(rt::builtins::call(ctx, "functools.partial", rt::Args::new().pos(rt::Value::Builtin("str")).pos(rt::Value::str("ok")))?)
 })
 }
 
 /// `semantics.Holding.whole`, semantics.py:1819-1819
 pub fn semantics_Holding__whole(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Holding.whole#0.52999", |ctx| {
+ctx.global("semantics.Holding.whole#0.53006", |ctx| {
 Ok({ self::semantics__import(ctx)?; ctx.global("semantics.shouting", |_| Ok(rt::func("semantics.shouting", self::semantics__shouting)))? })
 })
 }
@@ -8038,7 +8297,7 @@ Ok(rt::Value::None)
 
 /// `semantics.Named.KIND`, semantics.py:1536-1536
 pub fn semantics_Named__KIND(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Named.KIND#0.45009", |ctx| {
+ctx.global("semantics.Named.KIND#0.45016", |ctx| {
 Ok(rt::Value::str("named"))
 })
 }
@@ -8076,7 +8335,7 @@ Ok(rt::Value::None)
 
 /// `semantics.NoLongerIterable.__iter__`, semantics.py:2119-2119
 pub fn semantics_NoLongerIterable____iter__(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.NoLongerIterable.__iter__#0.60416", |ctx| {
+ctx.global("semantics.NoLongerIterable.__iter__#0.60423", |ctx| {
 Ok(rt::Value::None)
 })
 }
@@ -8096,7 +8355,7 @@ Ok(rt::Value::None)
 
 /// `semantics.NoNext.__next__`, semantics.py:2123-2123
 pub fn semantics_NoNext____next__(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.NoNext.__next__#0.60452", |ctx| {
+ctx.global("semantics.NoNext.__next__#0.60459", |ctx| {
 Ok(rt::Value::None)
 })
 }
@@ -8224,7 +8483,7 @@ Ok(rt::Value::None)
 
 /// `semantics.Rebinding.LIMIT`, semantics.py:2021-2021
 pub fn semantics_Rebinding__LIMIT(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Rebinding.LIMIT#0.58365", |ctx| {
+ctx.global("semantics.Rebinding.LIMIT#0.58372", |ctx| {
 Ok(rt::Value::Int(2))
 })
 }
@@ -8373,14 +8632,14 @@ Ok(rt::Value::None)
 
 /// `semantics.Shape.KIND`, semantics.py:1453-1453
 pub fn semantics_Shape__KIND(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Shape.KIND#0.43047", |ctx| {
+ctx.global("semantics.Shape.KIND#0.43054", |ctx| {
 Ok(rt::Value::str("shape"))
 })
 }
 
 /// `semantics.Shape.KINDS`, semantics.py:1454-1454
 pub fn semantics_Shape__KINDS(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Shape.KINDS#0.43066", |ctx| {
+ctx.global("semantics.Shape.KINDS#0.43073", |ctx| {
 let l_KIND = self::semantics_Shape__KIND(ctx, rt::Args::new())?;
 Ok(rt::Value::tuple(vec![rt::call::load(&l_KIND, "KIND")?, rt::Value::str("other")]))
 })
@@ -8616,7 +8875,7 @@ Ok(rt::Value::None)
 
 /// `semantics.Shape.made`, semantics.py:1455-1455
 pub fn semantics_Shape__made(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Shape.made#0.43094", |ctx| {
+ctx.global("semantics.Shape.made#0.43101", |ctx| {
 Ok(rt::Value::list(vec![]))
 })
 }
@@ -8695,7 +8954,7 @@ Ok(rt::Value::None)
 
 /// `semantics.Square.KIND`, semantics.py:1548-1548
 pub fn semantics_Square__KIND(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
-ctx.global("semantics.Square.KIND#0.45267", |ctx| {
+ctx.global("semantics.Square.KIND#0.45274", |ctx| {
 Ok(rt::ops::binary(rt::ops::Op::Add, &rt::ops::attr(ctx, &rt::class::named(ctx, "semantics.Shape")?, "KIND")?, &rt::Value::str(" of four"))?)
 })
 }
@@ -8740,6 +8999,114 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Square._describe")
 }
 
+/// `semantics.Titled.__init__`, semantics.py:2443-2445
+pub fn semantics_Titled____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("__init__", args);
+let mut l_self = p.required("self")?;
+let mut l_name = p.required("name")?;
+let mut l_kind = p.required("kind")?;
+p.finish()?;
+{
+let v1 = rt::call::load(&l_name, "name")?;
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "name", v1.clone())?;
+}
+{
+let v2 = rt::call::load(&l_kind, "kind")?;
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "kind", v2.clone())?;
+}
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.Titled.__init__")
+}
+
+/// `semantics.Titled._kind`, semantics.py:2448-2448
+pub fn semantics_Titled___kind(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+match args.pos.first() {
+Some(this) => rt::ops::attr(ctx, this, "kind"),
+None => Err(rt::Exc::type_error("a property is read of an object")),
+}
+}
+
+/// `semantics.Titled.shown`, semantics.py:2447-2447
+pub fn semantics_Titled__shown(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+match args.pos.first() {
+Some(this) => rt::ops::attr(ctx, this, "name"),
+None => Err(rt::Exc::type_error("a property is read of an object")),
+}
+}
+
+/// `semantics.Tree.__bool__`, semantics.py:2376-2377
+pub fn semantics_Tree____bool__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("__bool__", args);
+let mut l_self = p.required("self")?;
+p.finish()?;
+return Ok(rt::builtins::call(ctx, "bool", rt::Args::new().pos({ let b1 = rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "root")?; if rt::ops::truth(&b1)? { b1 } else { rt::builtins::call(ctx, "len", rt::Args::new().pos(rt::call::load(&l_self, "self")?))? } }))?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.Tree.__bool__")
+}
+
+/// `semantics.Tree.__init__`, semantics.py:2372-2374
+pub fn semantics_Tree____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("__init__", args);
+let mut l_self = p.required("self")?;
+let mut l_root = p.optional("root")?.unwrap_or(ctx.global("semantics#68958", |ctx| Ok(rt::Value::tuple(vec![])))?);
+let mut l_args = p.varargs();
+let mut l_kwargs = p.kwargs()?;
+p.finish()?;
+rt::class::super_call(ctx, "semantics.Tree", &rt::call::load(&l_self, "self")?, "__init__", rt::Args::new().star(&rt::call::load(&l_args, "args")?)?.star_kw(&rt::call::load(&l_kwargs, "kwargs")?)?)?;
+{
+let v1 = rt::call::load(&l_root, "root")?;
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "root", v1.clone())?;
+}
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.Tree.__init__")
+}
+
+/// `semantics.Tree.increase`, semantics.py:2379-2384
+pub fn semantics_Tree__increase(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("increase", args);
+let mut l_self = p.required("self")?;
+let mut l_key = p.required("key")?;
+p.finish()?;
+let mut l_subtree = rt::Value::Unbound;
+{
+let flow1: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+return Ok(rt::Flow::Return(rt::ops::getitem(ctx, &rt::call::load(&l_self, "self")?, &rt::call::load(&l_key, "key")?)?));
+Ok(rt::Flow::Next)
+})()) };
+match flow1 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v2)) => {
+return Ok(v2);
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e3) if matches!(&*e3.kind, "KeyError") => {
+{
+let v4 = rt::call::call(ctx, &rt::class::named(ctx, "semantics.Tree")?, rt::Args::new())?;
+l_subtree = v4.clone();
+rt::ops::setitem(ctx, &rt::call::load(&l_self, "self")?, rt::call::load(&l_key, "key")?, v4.clone())?;
+}
+return Ok(rt::call::load(&l_subtree, "subtree")?);
+}
+Err(e3) => return Err(e3),
+}
+}
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.Tree.increase")
+}
+
 /// The overriding definition of every method compiled, sorted by model and name.
 pub static METHODS: &[rt::Method] = &[
 ];
@@ -8747,22 +9114,29 @@ pub static METHODS: &[rt::Method] = &[
 /// Every module function compiled, by qualified name.
 pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.branching", semantics__branching),
+    ("semantics.case_a_class_that_is_a_dictionary", semantics__case_a_class_that_is_a_dictionary),
     ("semantics.case_a_lambda_is_a_default", semantics__case_a_lambda_is_a_default),
     ("semantics.case_a_loop_sees_what_it_appends", semantics__case_a_loop_sees_what_it_appends),
     ("semantics.case_a_module_is_imported_before_its_function_is_called", semantics__case_a_module_is_imported_before_its_function_is_called),
     ("semantics.case_a_partial_function", semantics__case_a_partial_function),
     ("semantics.case_a_partial_function_is_not_bound", semantics__case_a_partial_function_is_not_bound),
     ("semantics.case_a_partial_function_twice_given", semantics__case_a_partial_function_twice_given),
+    ("semantics.case_a_property_that_reads_an_attribute", semantics__case_a_property_that_reads_an_attribute),
+    ("semantics.case_a_queue_is_taken_from_at_its_start", semantics__case_a_queue_is_taken_from_at_its_start),
     ("semantics.case_a_raise_in_finally_may_come_twice", semantics__case_a_raise_in_finally_may_come_twice),
     ("semantics.case_a_raise_in_finally_raises_what_is_pending", semantics__case_a_raise_in_finally_raises_what_is_pending),
+    ("semantics.case_a_replacement_names_what_was_matched", semantics__case_a_replacement_names_what_was_matched),
     ("semantics.case_a_span_without_an_opposite", semantics__case_a_span_without_an_opposite),
     ("semantics.case_a_tee_is_asked_while_it_asks", semantics__case_a_tee_is_asked_while_it_asks),
     ("semantics.case_a_tee_that_is_far_ahead", semantics__case_a_tee_that_is_far_ahead),
+    ("semantics.case_a_text_is_parted_at_a_separator", semantics__case_a_text_is_parted_at_a_separator),
+    ("semantics.case_a_text_that_is_not_ascii_cannot_be_written_as_ascii", semantics__case_a_text_that_is_not_ascii_cannot_be_written_as_ascii),
     ("semantics.case_a_time_after_the_last", semantics__case_a_time_after_the_last),
     ("semantics.case_aliasing", semantics__case_aliasing),
     ("semantics.case_an_alias_goes_before_what_the_slice_defines", semantics__case_an_alias_goes_before_what_the_slice_defines),
     ("semantics.case_an_empty_match_before_characters", semantics__case_an_empty_match_before_characters),
     ("semantics.case_an_except_lets_others_pass", semantics__case_an_except_lets_others_pass),
+    ("semantics.case_an_except_without_a_class_catches_all", semantics__case_an_except_without_a_class_catches_all),
     ("semantics.case_assignment_expressions", semantics__case_assignment_expressions),
     ("semantics.case_bytes", semantics__case_bytes),
     ("semantics.case_changed_while_iterating", semantics__case_changed_while_iterating),
@@ -8863,6 +9237,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_map_is_lazy", semantics__case_map_is_lazy),
     ("semantics.case_map_raises_when_it_gets_there", semantics__case_map_raises_when_it_gets_there),
     ("semantics.case_match", semantics__case_match),
+    ("semantics.case_midnight_is_the_least_time_of_day", semantics__case_midnight_is_the_least_time_of_day),
     ("semantics.case_missing_argument", semantics__case_missing_argument),
     ("semantics.case_module_names", semantics__case_module_names),
     ("semantics.case_module_state_is_shared", semantics__case_module_state_is_shared),
@@ -9122,5 +9497,15 @@ pub static CLASSES: &[rt::Class] = &[
         rt::Member { name: "__radd__", bind: rt::Bind::Method, f: semantics_Square____radd__ },
         rt::Member { name: "__str__", bind: rt::Bind::Method, f: semantics_Square____str__ },
         rt::Member { name: "_describe", bind: rt::Bind::Method, f: semantics_Square___describe },
+    ] },
+    rt::Class { name: "semantics.Titled", mro: &["semantics.Titled"], root: rt::Root::Object, missing: &[], items: &[], members: &[
+        rt::Member { name: "__init__", bind: rt::Bind::Method, f: semantics_Titled____init__ },
+        rt::Member { name: "_kind", bind: rt::Bind::Property, f: semantics_Titled___kind },
+        rt::Member { name: "shown", bind: rt::Bind::Property, f: semantics_Titled__shown },
+    ] },
+    rt::Class { name: "semantics.Tree", mro: &["semantics.Tree"], root: rt::Root::Dict, missing: &[], items: &[], members: &[
+        rt::Member { name: "__bool__", bind: rt::Bind::Method, f: semantics_Tree____bool__ },
+        rt::Member { name: "__init__", bind: rt::Bind::Method, f: semantics_Tree____init__ },
+        rt::Member { name: "increase", bind: rt::Bind::Method, f: semantics_Tree__increase },
     ] },
 ];

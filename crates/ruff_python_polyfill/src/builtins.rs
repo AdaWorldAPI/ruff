@@ -29,6 +29,7 @@ pub const NAMES: &[&str] = &[
     "collections.Counter",
     "collections.OrderedDict",
     "collections.defaultdict",
+    "collections.deque",
     "contextlib.ExitStack",
     "contextlib.nullcontext",
     "copy.deepcopy",
@@ -37,6 +38,7 @@ pub const NAMES: &[&str] = &[
     "datetime.date.today",
     "datetime.datetime",
     "datetime.datetime.combine",
+    "datetime.datetime.min.time",
     "datetime.datetime.fromisoformat",
     "datetime.datetime.now",
     "datetime.datetime.strptime",
@@ -1073,7 +1075,8 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
         }
         "iter" => iterate(ctx, &p.required("iterable")?)?.into_value(),
         "len" => Value::Int(len(&p.required("obj")?)?),
-        "list" => Value::list(
+        // A queue is a list that is also taken from at its start.
+        "list" | "collections.deque" => Value::list(
             p.optional("iterable")?
                 .map_or_else(|| Ok(Vec::new()), |v| items(&v))?,
         ),
@@ -1466,12 +1469,11 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
                 _ => Err(Exc::not_lowered(format!("getattr({of}, '__iter__')"))),
             }
         }
-        Value::Env(_) | Value::Field(_) | Value::Fields(_) | Value::Func(_) | Value::Builtin(_) => {
-            Err(Exc::not_lowered(format!(
-                "getattr({}, '{name}')",
-                value.type_name()
-            )))
-        }
+        Value::Field(field) => crate::class::field_named(ctx, value, field, name)?
+            .ok_or_else(|| ops::no_attribute(value, name)),
+        Value::Env(_) | Value::Fields(..) | Value::Func(_) | Value::Builtin(_) => Err(
+            Exc::not_lowered(format!("getattr({}, '{name}')", value.type_name())),
+        ),
         Value::Sql(_) if &**name == "join" => method(),
         Value::Sql(sql) => sql.attr(name),
         _ => match crate::date::attr(value, name) {
