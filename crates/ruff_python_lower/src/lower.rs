@@ -580,13 +580,60 @@ impl<'a> Lowerer<'a> {
     ///
     /// Below the first definition of a model is what the model inherits. A
     /// method that nothing below defines is a method of the part alone, which
-    /// nobody calls where the part is not; it has no check.
-    fn where_installed(&mut self, model: &str, method: &str, nth: usize) -> Option<(String, Unit)> {
+    /// nobody calls where the part is not; it has no check. Neither has a
+    /// method of a model that the part makes.
+    ///
+    /// A name that is a method in one place and a class attribute in another
+    /// has two lists of definitions, and which of the two is below is not
+    /// decided here: that is an error, which says the name.
+    fn where_installed(
+        &mut self,
+        model: &str,
+        method: &str,
+        nth: usize,
+    ) -> Result<Option<(String, Unit)>, String> {
         let slice = self.slice;
         let definitions = self.definitions(model, method);
         let parts = &self.config.slice;
         let part = |id: &MethodId| parts.part(&slice.modules[id.module].name);
-        let here = part(&definitions[nth])?;
+        let Some(here) = part(&definitions[nth]) else {
+            return Ok(None);
+        };
+        // A model that the part itself makes has no records where the part is
+        // not.
+        let makes = slice.made_in.get(model);
+        if makes.is_some_and(|module| parts.part(&slice.modules[*module].name) == Some(here)) {
+            return Ok(None);
+        }
+        let other = match method.strip_suffix(GETTER) {
+            Some(plain) => plain.to_owned(),
+            None => format!("{method}{GETTER}"),
+        };
+        let mixed = slice.heirs(model).iter().any(|heir| {
+            let lineage = slice.lineage(heir).unwrap_or_default();
+            lineage
+                .iter()
+                .any(|m| slice.methods.contains_key(&(m.clone(), other.clone())))
+        });
+        if mixed {
+            let plain = method.trim_end_matches(GETTER);
+            return Err(format!(
+                "{model}.{plain} of {here}, a method and a class attribute"
+            ));
+        }
+        Ok(self.below_installed(model, method, nth, here))
+    }
+
+    fn below_installed(
+        &mut self,
+        model: &str,
+        method: &str,
+        nth: usize,
+        here: &str,
+    ) -> Option<(String, Unit)> {
+        let slice = self.slice;
+        let parts = &self.config.slice;
+        let part = |id: &MethodId| parts.part(&slice.modules[id.module].name);
         let (below, nth) = match nth.checked_sub(1) {
             Some(nth) => (model.to_owned(), nth),
             None => {
@@ -639,7 +686,8 @@ impl<'a> Lowerer<'a> {
                 let slice = self.slice;
                 let qualified = format!("{model}.{}", method.trim_end_matches(GETTER));
                 let below = self.where_installed(model, method, *nth);
-                let below = below.map(|(code, below)| {
+                let mixed = below.as_ref().err().cloned();
+                let below = below.ok().flatten().map(|(code, below)| {
                     installed = code;
                     let symbol = self.symbol(&below);
                     self.enqueue(below);
@@ -660,6 +708,14 @@ impl<'a> Lowerer<'a> {
                 // The check comes first in whatever the method is: a function or
                 // the value of a class attribute.
                 let code = code.map(|code| code.replacen(OPENS, &format!("{OPENS}{installed}"), 1));
+                let code = match mixed {
+                    Some(what) => Err(Residual {
+                        reason: Reason::Syntax,
+                        what,
+                        at: slice.modules[id.module].loc(&range),
+                    }),
+                    None => code,
+                };
                 let calls = body.calls;
                 (id.module, qualified, range, (code, calls))
             }

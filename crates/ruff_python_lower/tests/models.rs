@@ -1776,8 +1776,9 @@ fn a_part_that_is_not_lowered_leaves_the_method_below() {
 
 /// A part can be the first to define a method on a model that inherits it from
 /// another model, and can give a method as a class attribute. Both leave what
-/// is below them where the part is not installed, and a method that nothing
-/// below defines has nothing to leave.
+/// is below them where the part is not installed. A method that nothing below
+/// defines has nothing to leave, and neither has one of a model that the part
+/// makes.
 #[test]
 fn a_part_leaves_what_a_model_inherits() {
     const BELOW: &str = "
@@ -1804,8 +1805,13 @@ class M(Model):
         return 2
     def g(self):
         return 3
+class N(Model):
+    _name = 'n'
+    _inherit = ['mixin']
+    def f(self):
+        return 4
 ";
-    let config = config(&["m.f", "m.g", "m.h"], "parts = ''");
+    let config = config(&["m.f", "m.g", "m.h", "n.f"], "parts = ''");
     let read = |p: &str| Ok(if p == "base.py" { BELOW } else { ABOVE }.to_owned());
     let compiled = compile(&config, &read).unwrap();
     let code = emit::lib_rs(&config, &compiled);
@@ -1820,6 +1826,44 @@ class M(Model):
     assert!(f.contains(&leaves("mixin__f")), "{f}");
     let wide = body("m__wide_get");
     assert!(wide.contains(&leaves("m__wide_get__0")), "{wide}");
-    let g = body("m__g");
-    assert!(!g.contains("rt::call::installed"), "{g}");
+    // Nothing below defines `g`, and `n` has no records without the part.
+    for alone in ["m__g", "n__f"] {
+        let alone = body(alone);
+        assert!(!alone.contains("rt::call::installed"), "{alone}");
+    }
+}
+
+/// A part that gives a class attribute the name of a method below it is not
+/// lowered, and neither is the reverse: which of the two is below is not known.
+#[test]
+fn a_part_that_mixes_a_method_and_an_attribute_is_not_lowered() {
+    const BELOW: &str = "
+def widened(self):
+    return 1
+class M(Model):
+    _name = 'm'
+    wide = widened
+    def f(self):
+        return 1
+    def h(self):
+        return [self.wide(), self.f()]
+";
+    const ABOVE: &str = "
+def other(self):
+    return 2
+class M(Model):
+    _inherit = 'm'
+    f = other
+    def wide(self):
+        return 2
+";
+    let config = config(&["m.h"], "parts = ''");
+    let read = |p: &str| Ok(if p == "base.py" { BELOW } else { ABOVE }.to_owned());
+    let compiled = compile(&config, &read).unwrap();
+    let code = emit::lib_rs(&config, &compiled);
+    for name in ["m.f", "m.wide"] {
+        let refused = format!("{name} of ext, a method and a class attribute");
+        assert!(code.contains(&refused), "no {refused} in {code}");
+    }
+    assert!(!code.contains("rt::call::installed"), "{code}");
 }

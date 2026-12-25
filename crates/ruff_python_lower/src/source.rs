@@ -545,6 +545,9 @@ pub struct Slice {
     pub base: Option<String>,
     /// The models that a class of the slice makes, and not only extends.
     made: BTreeSet<String>,
+    /// The module of the class that makes each of them: the first, where
+    /// several do.
+    pub made_in: BTreeMap<String, usize>,
     /// What the class of that defines and records have from the runtime: the
     /// name and `path:line`.
     pub by_runtime: Vec<(String, String)>,
@@ -860,6 +863,7 @@ impl Slice {
             classes: BTreeMap::new(),
             base: config.slice.base.as_ref().map(|base| base.model.clone()),
             made: BTreeSet::new(),
+            made_in: BTreeMap::new(),
             by_runtime: Vec::new(),
             cut: Vec::new(),
             intake: Vec::new(),
@@ -895,6 +899,7 @@ impl Slice {
                 };
                 if !inherited(&class.body).contains(&Some(model.clone())) {
                     slice.made.insert(model.clone());
+                    slice.made_in.entry(model.clone()).or_insert(at);
                 }
                 let known = slice.parents.entry(model.clone()).or_default();
                 for (at, other) in inherited(&class.body).into_iter().enumerate() {
