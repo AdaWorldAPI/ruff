@@ -2446,14 +2446,17 @@ impl<'l, 'a> Body<'l, 'a> {
             Expr::Subscript(s) => {
                 let value = self.expr(&s.value)?;
                 if let Expr::Slice(slice) = &*s.slice {
-                    if slice.step.is_some() {
-                        return self.syntax(e, "a slice with a step");
-                    }
                     let mut bound = |b: &Option<Box<Expr>>| {
                         b.as_deref()
                             .map_or_else(|| Ok(NONE.into()), |b| self.expr(b))
                     };
                     let (lower, upper) = (bound(&slice.lower)?, bound(&slice.upper)?);
+                    if slice.step.is_some() {
+                        let step = bound(&slice.step)?;
+                        return Ok(format!(
+                            "rt::ops::slice_step(&{value}, &{lower}, &{upper}, &{step})?"
+                        ));
+                    }
                     return Ok(format!("rt::ops::slice(&{value}, &{lower}, &{upper})?"));
                 }
                 format!(

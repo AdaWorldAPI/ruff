@@ -797,6 +797,74 @@ pub fn slice(value: &Value, lower: &Value, upper: &Value) -> R {
     }
 }
 
+/// `value[lower:upper:step]`.
+pub fn slice_step(value: &Value, lower: &Value, upper: &Value, step: &Value) -> R {
+    let int = |v: &Value| match v {
+        Value::None => Ok(None),
+        v => match num(v) {
+            Some(Num::Int(i)) => Ok(Some(i)),
+            _ => Err(Exc::type_error("slice indices must be integers or None")),
+        },
+    };
+    let step = int(step)?.unwrap_or(1);
+    if step == 1 {
+        return slice(value, lower, upper);
+    }
+    if step == 0 {
+        return Err(Exc::new("ValueError", "slice step cannot be zero"));
+    }
+    let (lower, upper) = (int(lower)?, int(upper)?);
+    // CPython's `PySlice_AdjustIndices`.
+    let picked = |len: usize| -> Vec<usize> {
+        let len = i64::try_from(len).unwrap_or(i64::MAX);
+        let (first, last) = if step < 0 { (-1, len - 1) } else { (0, len) };
+        let clamp = |bound: Option<i64>, default: i64| match bound {
+            None => default,
+            Some(i) if i < 0 => i.saturating_add(len).max(first),
+            Some(i) => i.min(last),
+        };
+        let mut at = clamp(lower, if step < 0 { last } else { first });
+        let end = clamp(upper, if step < 0 { first } else { last });
+        let mut out = Vec::new();
+        while (step > 0 && at < end) || (step < 0 && at > end) {
+            out.push(usize::try_from(at).unwrap_or(0));
+            match at.checked_add(step) {
+                Some(next) => at = next,
+                None => break,
+            }
+        }
+        out
+    };
+    match value {
+        Value::List(l) => {
+            let l = l.borrow();
+            Ok(Value::list(
+                picked(l.len()).into_iter().map(|i| l[i].clone()).collect(),
+            ))
+        }
+        Value::Tuple(t) => Ok(Value::tuple(
+            picked(t.len()).into_iter().map(|i| t[i].clone()).collect(),
+        )),
+        Value::Str(s) => {
+            let chars: Vec<char> = s.chars().collect();
+            Ok(Value::str(
+                picked(chars.len())
+                    .into_iter()
+                    .map(|i| chars[i])
+                    .collect::<String>(),
+            ))
+        }
+        Value::Records(r) => Ok(crate::recordset::with_ids(
+            r,
+            picked(r.ids.len()).into_iter().map(|i| r.ids[i]).collect(),
+        )),
+        other => Err(Exc::type_error(format!(
+            "'{}' object is not subscriptable",
+            other.type_name()
+        ))),
+    }
+}
+
 /// `target[key] = value`.
 pub fn setitem(ctx: &Ctx, target: &Value, key: Value, value: Value) -> R<()> {
     if class::special(target, "__setitem__", &[&key, &value])?.is_some() {
