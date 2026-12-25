@@ -104,6 +104,7 @@ pub const NAMES: &[&str] = &[
     "odoo.fields.Date.to_string",
     "odoo.fields.Date.today",
     "odoo.frozendict",
+    "odoo.tools.config",
     "odoo.tools.misc.StackMap",
     "odoo.translate",
     "odoo.translate.module",

@@ -713,6 +713,11 @@ pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
             }
         }
         Value::Match(found) => found.group(key),
+        // An option of the server, which the host has.
+        Value::Builtin("odoo.tools.config") => match key {
+            Value::Str(option) => ctx.host.option(option),
+            _ => Err(key_error(key)),
+        },
         Value::StackMap(maps) => {
             for map in maps.borrow().iter().rev() {
                 if contains(ctx, map, key)? {
@@ -1193,6 +1198,10 @@ mod tests {
             };
             attr(&ctx, &Value::Env(Rc::new(env)), name)
         };
+        // An option of the server is the host's to say.
+        let config = Value::Builtin("odoo.tools.config");
+        let option = getitem(&ctx, &config, &Value::str("test_enable"));
+        assert_eq!(&*option.err().unwrap().kind, crate::value::NOT_LOWERED);
         // A model is in an environment when the host has it.
         let env = Value::Env(Rc::default());
         assert!(!contains(&ctx, &env, &Value::str("res.users")).unwrap());
