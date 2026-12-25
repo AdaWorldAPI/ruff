@@ -1219,9 +1219,15 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let Value::Str(text) = p.required("expression")? else {
                 return Err(Exc::not_lowered("eval() of a code object"));
             };
+            // Without globals Python reads the names of the caller, which nothing
+            // here has.
+            let globals = p.optional("globals")?.filter(|given| !given.is_none());
+            if globals.is_none() {
+                return Err(Exc::not_lowered("eval() in the names of its caller"));
+            }
             // What is not global is local, and a local goes before.
             let mut names = Dict::default();
-            for given in [p.optional("globals")?, p.optional("locals")?] {
+            for given in [globals, p.optional("locals")?] {
                 match given {
                     None | Some(Value::None) => {}
                     Some(given @ (Value::Dict(_) | Value::FrozenDict(_))) => {

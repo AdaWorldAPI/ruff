@@ -12,6 +12,11 @@ use crate::value::{Dict, Exc, R, Set, Value};
 /// As many brackets as CPython's tokenizer lets one stand in another.
 const DEPTH: usize = 200;
 
+/// As many sums and attributes as one expression may have. Each of them is one
+/// level of what is evaluated, which CPython too stops at a depth: it reads a
+/// few thousand and then raises `RecursionError`.
+const LINKS: usize = 1000;
+
 /// What Python does not parse.
 fn syntax() -> Exc {
     Exc::new("SyntaxError", "invalid syntax")
@@ -100,6 +105,8 @@ struct Text<'a> {
     rest: &'a str,
     /// In how many brackets the reader stands, where a line may end.
     depth: usize,
+    /// How many sums and attributes the expression has so far.
+    links: usize,
 }
 
 impl Text<'_> {
@@ -128,6 +135,17 @@ impl Text<'_> {
         self.depth += 1;
         if self.depth > DEPTH {
             return Err(syntax());
+        }
+        Ok(())
+    }
+
+    /// One more sum or attribute.
+    fn link(&mut self) -> R<()> {
+        self.links += 1;
+        if self.links > LINKS {
+            return Err(Exc::not_lowered(format!(
+                "an expression of more than {LINKS} sums and attributes"
+            )));
         }
         Ok(())
     }
@@ -217,6 +235,7 @@ impl Text<'_> {
                 // A sum, of which only an expression has the value.
                 Some('+') if !self.rest.starts_with("+=") => {
                     self.rest = &self.rest[1..];
+                    self.link()?;
                     value = Node::Add(Box::new(value), Box::new(self.term()?));
                 }
                 Some(c)
@@ -329,6 +348,7 @@ impl Text<'_> {
             let end = after
                 .find(|c: char| !(c.is_alphanumeric() || c == '_'))
                 .unwrap_or(after.len());
+            self.link()?;
             node = Node::Attr(Box::new(node), after[..end].to_owned());
             self.rest = &after[end..];
         }
@@ -359,6 +379,7 @@ fn parsed(text: &str) -> R<Node> {
     let mut text = Text {
         rest: text.trim_start_matches([' ', '\t']),
         depth: 0,
+        links: 0,
     };
     let mut node = text.value()?;
     // A tuple without brackets.
@@ -379,4 +400,47 @@ fn parsed(text: &str) -> R<Node> {
         return Err(syntax());
     }
     Ok(node)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::{LINKS, eval, expression};
+    use crate::call::{Args, Ctx};
+    use crate::value::{Dict, Exc, Value};
+
+    /// A sum or a chain of attributes that is too long is refused, and is not
+    /// evaluated as deep as it is long.
+    #[test]
+    fn an_expression_is_as_long_as_it_may_be() {
+        let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), &[], 12);
+        let sum = |terms: usize| vec!["1"; terms].join("+");
+        let read = |text: &str| expression(&ctx, text, &Dict::default());
+        let all = read(&sum(LINKS + 1)).unwrap();
+        assert!(all.py_eq(&Value::Int(1001)));
+        let refused = |e: Exc| assert_eq!(&*e.kind, crate::value::NOT_LOWERED, "{e:?}");
+        refused(read(&sum(LINKS + 2)).err().unwrap());
+        refused(read(&sum(100_000)).err().unwrap());
+        refused(eval(&sum(100_000)).err().unwrap());
+        let chain = format!("a{}", ".a".repeat(100_000));
+        refused(read(&chain).err().unwrap());
+    }
+
+    /// Without globals `eval` reads the names of its caller, which are not here.
+    #[test]
+    fn eval_is_given_its_names() {
+        let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), &[], 12);
+        let mut names = Dict::default();
+        names.insert(Value::str("word"), Value::Int(3)).unwrap();
+        let text = || Args::new().pos(Value::str("word"));
+        let given = text().pos(Value::dict(names.clone()));
+        let read = crate::builtins::call(&ctx, "eval", given).unwrap();
+        assert!(read.py_eq(&Value::Int(3)));
+        let locals = text().pos(Value::None).pos(Value::dict(names));
+        for args in [text(), text().pos(Value::None), locals] {
+            let error = crate::builtins::call(&ctx, "eval", args).err().unwrap();
+            assert_eq!(&*error.kind, crate::value::NOT_LOWERED);
+        }
+    }
 }
