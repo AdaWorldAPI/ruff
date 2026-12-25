@@ -86,6 +86,16 @@ pub trait Host {
         Err(Exc::not_lowered(format!("{}.{name}()", records.model)))
     }
 
+    /// `model in env`: whether there is such a model.
+    fn has_model(&self, model: &str) -> R<bool> {
+        Err(Exc::not_lowered(format!("whether {model} is a model")))
+    }
+
+    /// `odoo.tools.config[name]`: an option that the server was started with.
+    fn option(&self, name: &str) -> R {
+        Err(Exc::not_lowered(format!("the option {name} of the server")))
+    }
+
     /// The language of the user, for a text that nothing else says it of. `None`
     /// is English.
     fn language(&self) -> R<Option<Rc<str>>> {

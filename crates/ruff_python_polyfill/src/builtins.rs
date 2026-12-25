@@ -104,8 +104,12 @@ pub const NAMES: &[&str] = &[
     "odoo.fields.Date.to_string",
     "odoo.fields.Date.today",
     "odoo.frozendict",
+    "odoo.tools.config",
     "odoo.tools.misc.StackMap",
     "odoo.translate",
+    "odoo.translate.module",
+    "odoo.translate.source",
+    "odoo.translate.text",
     "operator.add",
     "operator.and_",
     "operator.eq",
@@ -1256,6 +1260,19 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 Some(_) => return Err(Exc::type_error("locals must be a mapping")),
             };
             return crate::literal::expression(ctx, &text, &names);
+        }
+        "odoo.translate.module" => Value::str(crate::translate::module(&p.required("arg")?)?),
+        "odoo.translate.source" => {
+            p.required("stack_level")?;
+            let mut named = |name| Ok::<_, Exc>(p.optional(name)?.filter(Value::truthy));
+            let (module, lang) = (named("module")?, named("lang")?);
+            let default = named("default_lang")?;
+            crate::translate::source(ctx, module, lang, default)?
+        }
+        "odoo.translate.text" => {
+            let (module, lang) = (p.required("module")?, p.required("lang")?);
+            let (source, args) = (p.required("source")?, p.required("args")?);
+            crate::translate::formatted(ctx, &module, &lang, source, &args)?
         }
         "ast.literal_eval" => match p.required("node_or_string")? {
             Value::Str(text) => crate::literal::eval(&text)?,

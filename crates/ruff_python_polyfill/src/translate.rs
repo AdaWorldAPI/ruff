@@ -63,6 +63,76 @@ pub fn by(ctx: &Ctx, module: &str, of: &Value, args: Args) -> R {
     text(ctx, module, language.as_deref().unwrap_or(ENGLISH), args)
 }
 
+/// Odoo's `get_translated_module` of a name: the addon that a module is of,
+/// and `base` for what is in none.
+pub(crate) fn module(name: &Value) -> R<Rc<str>> {
+    let Value::Str(name) = name else {
+        return Err(Exc::not_lowered("the module of a frame"));
+    };
+    Ok(match name.strip_prefix("odoo.addons.") {
+        Some(rest) => rest.split('.').next().unwrap_or_default().into(),
+        None if name.contains('.') || name.is_empty() => "base".into(),
+        None => Rc::clone(name),
+    })
+}
+
+/// Odoo's `_get_translation_source`: the module and the language of a text.
+/// Without a language Odoo looks at the locals of a caller, which nothing here
+/// keeps, so it is the language of the user, and then the default one.
+pub(crate) fn source(
+    ctx: &Ctx,
+    of: Option<Value>,
+    language: Option<Value>,
+    default: Option<Value>,
+) -> R {
+    let language = match language {
+        Some(language) => Some(language),
+        None => ctx.host.language()?.map(Value::Str).or(default),
+    };
+    let base = || Value::str("base");
+    Ok(Value::tuple(match language {
+        Some(language) if !language.py_eq(&Value::str(ENGLISH)) => {
+            let of = of.map_or_else(|| Ok(base()), |of| module(&of).map(Value::Str))?;
+            vec![of, language]
+        }
+        _ => vec![of.unwrap_or_else(base), Value::str(ENGLISH)],
+    }))
+}
+
+/// Odoo's `get_translation`: a term of an addon in a language, formatted with a
+/// tuple or a dictionary of arguments.
+pub(crate) fn formatted(ctx: &Ctx, addon: &Value, language: &Value, term: Value, of: &Value) -> R {
+    let (Value::Str(addon), Value::Str(language)) = (addon, language) else {
+        return Err(Exc::type_error("a module and a language are names"));
+    };
+    if language.is_empty() {
+        return Err(Exc::new(
+            "AssertionError",
+            "missing language for translation",
+        ));
+    }
+    let mut args = Args::new().pos(term);
+    match of {
+        Value::Tuple(all) => args.pos.extend(all.iter().cloned()),
+        Value::Dict(_) | Value::FrozenDict(_) => {
+            for (name, value) in &of.with_dict(Dict::clone).map {
+                let Value::Str(name) = &name.0 else {
+                    return Err(Exc::type_error("an argument of a text has a name"));
+                };
+                args.kw.push((Rc::clone(name), value.clone()));
+            }
+        }
+        other if !other.truthy() => {}
+        _ => return Err(Exc::type_error("a text has a tuple or a dict of arguments")),
+    }
+    // The host knows a module by its full name.
+    let of_addon = match &**addon {
+        "base" => "base".to_owned(),
+        addon => format!("odoo.addons.{addon}"),
+    };
+    text(ctx, &of_addon, language, args)
+}
+
 /// The term of a module in a language, with its arguments.
 pub(crate) fn text(ctx: &Ctx, module: &str, language: &str, args: Args) -> R {
     let mut args = args;
@@ -278,5 +348,62 @@ mod tests {
             term(None, [none(), Value::dict(kwargs), own("en_US")]),
             "Alles"
         );
+    }
+
+    /// A text that is translated when it is read, as Odoo's `LazyGettext` asks
+    /// for it.
+    #[test]
+    fn a_text_of_a_module_in_a_language() {
+        struct French;
+        impl Host for French {
+            fn field_type(&self, _: &str, _: &str) -> Option<FieldType> {
+                None
+            }
+            fn field(&self, _: &Ctx, _: &Records, name: &str) -> R {
+                Err(Exc::not_lowered(name))
+            }
+            fn language(&self) -> R<Option<Rc<str>>> {
+                Ok(Some("fr_FR".into()))
+            }
+            fn translation(&self, module: &str, _: &str, term: &str) -> R<Option<Rc<str>>> {
+                Ok((term == "%(n)s of %(m)s").then(|| format!("%(n)s de %(m)s [{module}]").into()))
+            }
+        }
+        let ctx = Ctx::new(Rc::new(French), &[], 12);
+        let call = |name, args| crate::builtins::call(&ctx, name, args).unwrap();
+        let of = |name| {
+            str(&call(
+                "odoo.translate.module",
+                Args::new().pos(Value::str(name)),
+            ))
+        };
+        assert_eq!(of("odoo.addons.account.models.move"), "account");
+        assert_eq!(of("odoo.tools.misc"), "base");
+        assert_eq!(of(""), "base");
+        assert_eq!(of("sale"), "sale");
+        let source = |args| repr(&call("odoo.translate.source", args));
+        let level = || Args::new().pos(Value::Int(2));
+        assert_eq!(source(level()), "('base', 'fr_FR')");
+        let named = level().pos(Value::str("odoo.addons.sale.x"));
+        assert_eq!(source(named), "('sale', 'fr_FR')");
+        let english = level().pos(Value::str("m")).pos(Value::str("en_US"));
+        assert_eq!(source(english), "('m', 'en_US')");
+        let mut given = Dict::default();
+        given.insert(Value::str("n"), Value::Int(1)).unwrap();
+        given.insert(Value::str("m"), Value::Int(2)).unwrap();
+        let text = |addon, language| {
+            let args = Args::new().pos(Value::str(addon)).pos(Value::str(language));
+            let args = args.pos(Value::str("%(n)s of %(m)s"));
+            str(&call(
+                "odoo.translate.text",
+                args.pos(Value::dict(given.clone())),
+            ))
+        };
+        assert_eq!(text("sale", "fr_FR"), "1 de 2 [odoo.addons.sale]");
+        assert_eq!(text("base", "fr_FR"), "1 de 2 [base]");
+        assert_eq!(text("sale", "en_US"), "1 of 2");
+        let plain = Args::new().pos(Value::str("base")).pos(Value::str("en_US"));
+        let plain = plain.pos(Value::str("100%")).pos(Value::tuple(Vec::new()));
+        assert_eq!(str(&call("odoo.translate.text", plain)), "100%");
     }
 }

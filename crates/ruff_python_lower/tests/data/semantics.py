@@ -718,6 +718,32 @@ def case_expressions_of_a_text():
     return out
 
 
+def case_defaults_of_a_nested_function():
+    out, made = [], []
+    for i in range(3):
+        def of(n, i=i, seen=[i]):
+            seen.append(n)
+            return (i, list(seen))
+        made.append(of)
+        made.append(lambda n, twice=i * 2: n + twice)
+    i = 9
+    out.append([f(1) for f in made])
+    out.append(made[0](2))
+    out.append(made[0](3, i=7))
+    # A default of a lambda reads what is outside of the function that makes it.
+    value = 1
+    def middle():
+        return lambda saved=value: saved
+    value = 2
+    out.append(middle()())
+    def late(n, *, limit=len(made), word='w'):
+        return (n, limit, word)
+    made.clear()
+    out.append(late(1))
+    out.append(late(1, limit=0))
+    return out
+
+
 def case_slices_with_a_step():
     values = list(range(7))
     out = [values[::2], values[1::2], values[::-1], values[5:1:-2], values[-2::-3], values[:2:-1], values[9:-9:-1], values[::9], values[2:2:-1], values[-99:99:3]]

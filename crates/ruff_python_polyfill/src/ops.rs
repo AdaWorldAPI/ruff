@@ -649,6 +649,11 @@ fn has_item(ctx: &Ctx, container: &Value, item: &Value) -> R<bool> {
         {
             truth(&has)
         }
+        // `model in env`: the models that the host has.
+        Value::Env(_) => match item {
+            Value::Str(model) => ctx.host.has_model(model),
+            _ => Ok(false),
+        },
         Value::Fields(model) => match item {
             Value::Str(name) => Ok(&**name == "id" || ctx.host.field_type(model, name).is_some()),
             _ => Ok(false),
@@ -708,6 +713,11 @@ pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
             }
         }
         Value::Match(found) => found.group(key),
+        // An option of the server, which the host has.
+        Value::Builtin("odoo.tools.config") => match key {
+            Value::Str(option) => ctx.host.option(option),
+            _ => Err(key_error(key)),
+        },
         Value::StackMap(maps) => {
             for map in maps.borrow().iter().rev() {
                 if contains(ctx, map, key)? {
@@ -941,6 +951,11 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
             Ok(Value::str(f.name.rsplit('.').next().unwrap_or(&f.name)))
         }
         Value::Records(r) => crate::recordset::attr(ctx, r, name),
+        Value::Error(e) if e.given.borrow().iter().any(|(known, _)| **known == *name) => {
+            let given = e.given.borrow();
+            let found = given.iter().find(|(known, _)| **known == *name);
+            Ok(found.map_or(Value::None, |(_, value)| value.clone()))
+        }
         Value::Field(field) => match class::field_member(ctx, value, field, name)? {
             Some(value) => Ok(value),
             None => ctx.host.field_attr(&field.0, &field.1, name),
@@ -949,6 +964,10 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
             "context" => Ok(Value::FrozenDict(Rc::clone(&env.context))),
             "su" => Ok(Value::Bool(env.su)),
             "_" => Ok(Value::Builtin("odoo.translate")),
+            "company" | "companies" => {
+                check_companies(ctx, env)?;
+                ctx.host.env_attr(env, name)
+            }
             _ => ctx.host.env_attr(env, name),
         },
         Value::Date(_) | Value::DateTime(_) | Value::Span(_) | Value::Delta(_)
@@ -995,6 +1014,13 @@ pub fn setattr(ctx: &Ctx, target: &Value, name: &str, value: Value) -> R<()> {
     let r = match target {
         Value::Records(r) => r,
         Value::Class(_) | Value::Instance(_) => return class::setattr(ctx, target, name, value),
+        // An exception keeps what it is given.
+        Value::Error(e) => {
+            let mut given = e.given.borrow_mut();
+            given.retain(|(known, _)| **known != *name);
+            given.push((name.into(), value));
+            return Ok(());
+        }
         _ => return Err(no_attribute(target, name)),
     };
     if r.ids.is_empty() {
@@ -1116,6 +1142,33 @@ pub fn update(dict: &mut Dict, value: &Value) -> R<()> {
     Ok(())
 }
 
+/// The check that Odoo's `Environment.company` and `Environment.companies` make
+/// before they answer: the companies that the context allows are all companies
+/// of the user. A superuser is not checked, and neither is a context that names
+/// no company.
+fn check_companies(ctx: &Ctx, env: &Rc<crate::Env>) -> R<()> {
+    let allowed = env.context.get(&Value::str("allowed_company_ids"));
+    let Some(allowed) = allowed.filter(|ids| !env.su && ids.truthy()) else {
+        return Ok(());
+    };
+    // Odoo's `env.user` is the user as a superuser, who may read its companies.
+    let user = ctx.host.env_attr(env, "user")?;
+    let user = call_method(ctx, &user, "sudo", Args::new())?;
+    let of_user = call_method(ctx, &user, "_get_company_ids", Args::new())?;
+    let set = |ids: Value| crate::builtins::call(ctx, "set", Args::new().pos(ids));
+    let others = binary(Op::Sub, &set(allowed.clone())?, &set(of_user)?)?;
+    if !others.truthy() {
+        return Ok(());
+    }
+    let text = Value::str("Access to unauthorized or invalid companies.");
+    let of = Value::Env(Rc::clone(env));
+    let text = crate::translate::by(ctx, "odoo.orm.environments", &of, Args::new().pos(text))?;
+    Err(Exc::new(
+        "odoo.exceptions.AccessError",
+        crate::format::text(&text)?,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1126,6 +1179,80 @@ mod tests {
             &Value::FrozenSet(Rc::new(set(a)?)),
             &Value::FrozenSet(Rc::new(set(b)?)),
         )
+    }
+
+    /// Only a superuser reads the company of a context that allows a company
+    /// which is not one of the user's.
+    #[test]
+    fn companies_of_the_context_are_those_of_the_user() {
+        const METHODS: &[crate::Method] = &[crate::Method {
+            model: "res.users",
+            name: "_get_company_ids",
+            f: |_, _| Ok(Value::tuple(vec![Value::Int(1), Value::Int(2)])),
+        }];
+        let mut host = crate::MemoryHost::default();
+        let user = Value::records("res.users", vec![7], Rc::default());
+        host.env.insert("user".into(), user);
+        host.env.insert("company".into(), Value::Int(1));
+        host.env.insert("companies".into(), Value::Int(2));
+        let ctx = Ctx::new(Rc::new(host), METHODS, 12);
+        let read = |su, allowed: &[i64], name| {
+            let mut context = Dict::default();
+            if !allowed.is_empty() {
+                let ids = allowed.iter().map(|id| Value::Int(*id)).collect();
+                let key = Value::str("allowed_company_ids");
+                context.insert(key, Value::list(ids)).unwrap();
+            }
+            let env = crate::Env {
+                su,
+                context: Rc::new(context),
+                ..crate::Env::default()
+            };
+            attr(&ctx, &Value::Env(Rc::new(env)), name)
+        };
+        // An option of the server is the host's to say.
+        let config = Value::Builtin("odoo.tools.config");
+        let option = getitem(&ctx, &config, &Value::str("test_enable"));
+        assert_eq!(&*option.err().unwrap().kind, crate::value::NOT_LOWERED);
+        // What is no name is no model, and whether a name is one is the
+        // host's to say.
+        let env = Value::Env(Rc::default());
+        let asked = contains(&ctx, &env, &Value::str("res.users"));
+        assert_eq!(&*asked.err().unwrap().kind, crate::value::NOT_LOWERED);
+        assert!(!contains(&ctx, &env, &Value::Int(1)).unwrap());
+        assert!(
+            read(false, &[2, 1], "company")
+                .unwrap()
+                .py_eq(&Value::Int(1))
+        );
+        assert!(read(false, &[], "companies").unwrap().py_eq(&Value::Int(2)));
+        assert!(read(true, &[3], "company").unwrap().py_eq(&Value::Int(1)));
+        for name in ["company", "companies"] {
+            let error = read(false, &[1, 3], name).err().unwrap();
+            assert_eq!(&*error.kind, "odoo.exceptions.AccessError");
+            assert_eq!(
+                error.message,
+                "Access to unauthorized or invalid companies."
+            );
+        }
+    }
+
+    /// An exception keeps what a program gives it by name, also once it is
+    /// raised, and it says the same with or without.
+    #[test]
+    fn an_exception_keeps_what_it_is_given() {
+        let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), &[], 12);
+        let plain = Exc::new("odoo.exceptions.AccessError", "no");
+        let error = Value::Error(Rc::new(Exc::new("odoo.exceptions.AccessError", "no")));
+        assert!(attr(&ctx, &error, "context").is_err());
+        setattr(&ctx, &error, "context", Value::Int(1)).unwrap();
+        setattr(&ctx, &error, "context", Value::Int(2)).unwrap();
+        assert!(attr(&ctx, &error, "context").unwrap().py_eq(&Value::Int(2)));
+        let raised = crate::call::raise(&ctx, &error);
+        assert_eq!(raised, plain);
+        assert!(plain.given.borrow().is_empty());
+        let given = raised.given.borrow();
+        assert!(matches!(&given[..], [(name, Value::Int(2))] if &**name == "context"));
     }
 
     /// A call by name reads a property first, and neither a method nor what
