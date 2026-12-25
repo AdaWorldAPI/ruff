@@ -802,6 +802,9 @@ struct Body<'l, 'a> {
     /// By what the results of the function are kept, if they are: expressions
     /// over its arguments.
     kept: Option<Vec<Expr>>,
+    /// The defaults of a nested function that are evaluated where it is defined,
+    /// by where they stand, and the variable that has each.
+    defaults: BTreeMap<u32, String>,
     /// Which part of a context manager is lowered.
     part: Part,
     /// The name of the receiver parameter, while nothing rebinds it.
@@ -840,6 +843,7 @@ impl<'l, 'a> Body<'l, 'a> {
             within: None,
             bound: false,
             context_manager: false,
+            defaults: BTreeMap::new(),
             kept: None,
             part: Part::Whole,
             receiver: None,
@@ -1219,7 +1223,13 @@ impl<'l, 'a> Body<'l, 'a> {
                         only: bool|
          -> R<()> {
             let n = p.name().as_str();
-            let default = p.default().map(|d| body.literal(d)).transpose()?;
+            let default =
+                p.default()
+                    .map(|d| match body.defaults.get(&d.range().start().to_u32()) {
+                        Some(made) => Ok(format!("{made}.clone()")),
+                        None => body.literal(d),
+                    });
+            let default = default.transpose()?;
             let get = match (only, default) {
                 (false, None) => format!("p.required({n:?})?"),
                 (false, Some(d)) => format!("p.optional({n:?})?.unwrap_or({d})"),
@@ -1269,6 +1279,38 @@ impl<'l, 'a> Body<'l, 'a> {
             function: true,
             imports: self.imported_names(scope),
         });
+        Ok(code)
+    }
+
+    /// The defaults of a nested function that are no literals, evaluated here,
+    /// where Python evaluates them: once, when the function is defined. Each
+    /// call that leaves the parameter out gets that value.
+    fn defaults_here(&mut self, parameters: &Parameters) -> R {
+        // A function of a module or a class is defined once, by nothing that
+        // runs, so its defaults stay literals.
+        if self.frames.is_empty() {
+            return Ok(String::new());
+        }
+        let mut code = String::new();
+        let all = parameters.posonlyargs.iter().chain(&parameters.args);
+        for parameter in all.chain(&parameters.kwonlyargs) {
+            let Some(default) = parameter.default() else {
+                continue;
+            };
+            let plain = matches!(
+                default,
+                Expr::NoneLiteral(_)
+                    | Expr::BooleanLiteral(_)
+                    | Expr::NumberLiteral(_)
+                    | Expr::StringLiteral(_)
+            );
+            if plain {
+                continue;
+            }
+            let made = self.temp("default");
+            let _ = writeln!(code, "let {made} = {};", self.expr(default)?);
+            self.defaults.insert(default.range().start().to_u32(), made);
+        }
         Ok(code)
     }
 
@@ -1814,6 +1856,7 @@ impl<'l, 'a> Body<'l, 'a> {
                     let _ = writeln!(code, "let {by} = {};", self.expr(&decorator.expression)?);
                     made.push(by);
                 }
+                code.push_str(&self.defaults_here(&f.parameters)?);
                 let scope = Scope::function(&f.parameters, &f.body);
                 self.path.push(f.name.to_string());
                 let body = self.function_body(&f.parameters, &f.body, &scope, f.name.as_str());
@@ -1824,7 +1867,7 @@ impl<'l, 'a> Body<'l, 'a> {
                         format!("rt::call::call(ctx, &{by}, rt::Args::new().pos({closure}))?");
                 }
                 let store = self.store_name(f.name.as_str(), &closure);
-                if made.is_empty() {
+                if code.is_empty() {
                     store
                 } else {
                     format!("{{\n{code}{store}}}\n")
@@ -2561,11 +2604,17 @@ impl<'l, 'a> Body<'l, 'a> {
                 let scope = Scope::lambda(l.parameters.as_deref(), &l.body);
                 let empty = Parameters::default();
                 let parameters = l.parameters.as_deref().unwrap_or(&empty);
+                let defaults = self.defaults_here(parameters)?;
                 let mut code = self.enter(parameters, &scope, "<lambda>")?;
                 let value = self.expr(&l.body);
                 self.frames.pop();
                 let _ = writeln!(code, "Ok({})", value?);
-                self.closure("<lambda>", &scope, Ok(code))?
+                let closure = self.closure("<lambda>", &scope, Ok(code))?;
+                if defaults.is_empty() {
+                    closure
+                } else {
+                    format!("{{\n{defaults}{closure}}}")
+                }
             }
             Expr::FString(f) => {
                 let mut parts = Vec::new();
