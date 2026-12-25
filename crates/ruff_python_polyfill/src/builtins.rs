@@ -1249,6 +1249,10 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 Some(Value::Dict(_) | Value::FrozenDict(_)) => {
                     return Err(Exc::not_lowered("eval() in a defaultdict"));
                 }
+                // Something else that Python may read as a mapping.
+                Some(Value::Instance(_) | Value::StackMap(_)) => {
+                    return Err(Exc::not_lowered("eval() in locals that are no dictionary"));
+                }
                 Some(_) => return Err(Exc::type_error("locals must be a mapping")),
             };
             return crate::literal::expression(ctx, &text, &names);

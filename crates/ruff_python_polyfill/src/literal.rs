@@ -248,6 +248,12 @@ impl Node {
             }
             Node::Attr(of, name) => {
                 let (ctx, _) = names.ok_or_else(malformed)?;
+                // What Python itself gives every object, like its class.
+                if name.starts_with("__") {
+                    return Err(Exc::not_lowered(format!(
+                        "the attribute {name} in an expression"
+                    )));
+                }
                 let given = crate::call::Args::new()
                     .pos(of.value(names)?)
                     .pos(Value::str(name.as_str()));
@@ -660,7 +666,16 @@ mod tests {
             .insert(Value::str("__debug__"), Value::Bool(false))
             .unwrap();
         let frozen = Value::FrozenDict(Rc::default());
-        for args in [of("__debug__", Value::dict(debug)), of("1", frozen)] {
+        let stack = crate::builtins::call(&ctx, "odoo.tools.misc.StackMap", Args::new()).unwrap();
+        let mut one = Dict::default();
+        one.insert(Value::str("x"), Value::Int(1)).unwrap();
+        let refused = [
+            of("__debug__", Value::dict(debug)),
+            of("1", frozen),
+            of("1", empty()).pos(stack),
+            of("x.__class__", Value::dict(one)),
+        ];
+        for args in refused {
             let error = crate::builtins::call(&ctx, "eval", args).err().unwrap();
             assert_eq!(&*error.kind, crate::value::NOT_LOWERED, "{error:?}");
         }
