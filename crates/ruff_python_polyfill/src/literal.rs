@@ -20,13 +20,52 @@ fn refused() -> Exc {
     Exc::not_lowered("this expression in a literal")
 }
 
+/// What a text parsed to, before any of it is made a value: Python reads all
+/// of a text first, and makes its values in their order then.
+enum Node {
+    Value(Value),
+    /// What is no literal: a name, or a sign before what is no number.
+    Malformed,
+    List(Vec<Node>),
+    Tuple(Vec<Node>),
+    Set(Vec<Node>),
+    Dict(Vec<(Node, Node)>),
+}
+
+impl Node {
+    fn value(self) -> R {
+        let all = |items: Vec<Node>| items.into_iter().map(Node::value).collect::<R<Vec<_>>>();
+        match self {
+            Node::Value(value) => Ok(value),
+            Node::Malformed => Err(Exc::new("ValueError", "malformed node or string")),
+            Node::List(items) => Ok(Value::list(all(items)?)),
+            Node::Tuple(items) => Ok(Value::tuple(all(items)?)),
+            Node::Set(items) => {
+                let mut set = Vec::new();
+                for item in items {
+                    let item = item.value()?;
+                    // What cannot be in a set is refused where it stands.
+                    Set::collect([item.clone()])?;
+                    set.push(item);
+                }
+                Ok(Value::set(Set::collect(set)?))
+            }
+            Node::Dict(pairs) => {
+                let mut dict = Dict::default();
+                for (key, value) in pairs {
+                    let (key, value) = (key.value()?, value.value()?);
+                    dict.insert(key, value)?;
+                }
+                Ok(Value::dict(dict))
+            }
+        }
+    }
+}
+
 struct Text<'a> {
     rest: &'a str,
     /// In how many brackets the reader stands, where a line may end.
     depth: usize,
-    /// It parsed something that is no literal: a name, or a sign before what
-    /// is no number.
-    malformed: bool,
 }
 
 impl Text<'_> {
@@ -60,7 +99,7 @@ impl Text<'_> {
     }
 
     /// Values up to `close`, and whether a comma came last.
-    fn items(&mut self, close: char) -> R<(Vec<Value>, bool)> {
+    fn items(&mut self, close: char) -> R<(Vec<Node>, bool)> {
         let (mut out, mut comma) = (Vec::new(), false);
         while !self.eat(close) {
             if !out.is_empty() && !comma {
@@ -73,14 +112,14 @@ impl Text<'_> {
         Ok((out, comma))
     }
 
-    fn string(&mut self, quote: char) -> R<Value> {
+    fn string(&mut self, quote: char) -> R<Node> {
         let mut out = String::new();
         let mut chars = self.rest.char_indices().peekable();
         while let Some((at, c)) = chars.next() {
             match c {
                 c if c == quote => {
                     self.rest = &self.rest[at + 1..];
-                    return Ok(Value::str(out));
+                    return Ok(Node::Value(Value::str(out)));
                 }
                 '\n' | '\r' => return Err(syntax()),
                 '\\' => match chars.next().map(|(_, c)| c) {
@@ -100,7 +139,7 @@ impl Text<'_> {
         Err(syntax())
     }
 
-    fn number(&mut self) -> R<Value> {
+    fn number(&mut self) -> R<Node> {
         let digits = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_');
         let mut end = self.rest.find(|c| !digits(c)).unwrap_or(self.rest.len());
         // The sign of an exponent belongs to the number.
@@ -131,12 +170,12 @@ impl Text<'_> {
             return Err(Exc::not_lowered("this number in a literal"));
         };
         self.rest = &self.rest[end..];
-        Ok(value)
+        Ok(Node::Value(value))
     }
 
     /// A value, and nothing after it that would make it a part of an
     /// expression.
-    fn value(&mut self) -> R<Value> {
+    fn value(&mut self) -> R<Node> {
         let value = self.term()?;
         self.space();
         match self.rest.chars().next() {
@@ -151,53 +190,62 @@ impl Text<'_> {
         }
     }
 
-    fn term(&mut self) -> R<Value> {
+    fn term(&mut self) -> R<Node> {
         self.space();
+        // Signs one after another are read here, however many they are.
+        let mut signs = Vec::new();
+        while let Some(sign) = self.rest.chars().next().filter(|c| matches!(c, '+' | '-')) {
+            signs.push(sign);
+            self.rest = &self.rest[1..];
+            self.space();
+        }
         let Some(first) = self.rest.chars().next() else {
             return Err(syntax());
         };
         let rest = &self.rest[first.len_utf8()..];
-        match first {
+        let number = first.is_ascii_digit() || first == '.';
+        let node = match first {
             '[' => {
                 self.open(1)?;
-                Ok(Value::list(self.items(']')?.0))
+                Node::List(self.items(']')?.0)
             }
             '(' => {
                 self.open(1)?;
                 let (mut items, comma) = self.items(')')?;
                 if items.len() == 1 && !comma {
-                    return Ok(items.remove(0));
+                    // A sign before a number in brackets is one too.
+                    if !signs.is_empty() {
+                        return Err(refused());
+                    }
+                    items.remove(0)
+                } else {
+                    Node::Tuple(items)
                 }
-                Ok(Value::tuple(items))
             }
             '{' => {
                 self.open(1)?;
-                let mut dict = Dict::default();
-                let (mut set, mut comma) = (Vec::new(), false);
-                let mut pairs = None;
+                let (mut pairs, mut set, mut comma) = (Vec::new(), Vec::new(), false);
+                let mut paired = None;
                 while !self.eat('}') {
-                    if pairs.is_some() && !comma {
+                    if paired.is_some() && !comma {
                         return Err(syntax());
                     }
                     let key = self.value()?;
                     let pair = self.eat(':');
-                    if *pairs.get_or_insert(pair) != pair {
+                    if *paired.get_or_insert(pair) != pair {
                         return Err(syntax());
                     }
                     if pair {
-                        let value = self.value()?;
-                        if !self.malformed {
-                            dict.insert(key, value)?;
-                        }
+                        pairs.push((key, self.value()?));
                     } else {
                         set.push(key);
                     }
                     comma = self.eat(',');
                 }
                 self.depth -= 1;
-                match pairs {
-                    Some(false) if !self.malformed => Ok(Value::set(Set::collect(set)?)),
-                    _ => Ok(Value::dict(dict)),
+                match paired {
+                    Some(false) => Node::Set(set),
+                    _ => Node::Dict(pairs),
                 }
             }
             '\'' | '"' => {
@@ -205,28 +253,9 @@ impl Text<'_> {
                     return Err(Exc::not_lowered("a text in three quotes in a literal"));
                 }
                 self.rest = rest;
-                self.string(first)
+                self.string(first)?
             }
-            '+' | '-' => {
-                self.rest = rest;
-                self.space();
-                let signed = self
-                    .rest
-                    .starts_with(|c: char| c.is_ascii_digit() || c == '.');
-                match (first, self.term()?) {
-                    ('-', Value::Int(i)) if signed => Ok(Value::Int(-i)),
-                    ('-', Value::Float(f)) if signed => Ok(Value::Float(-f)),
-                    ('+', number @ (Value::Int(_) | Value::Float(_))) if signed => Ok(number),
-                    // A sign before a number in brackets is one too, and before
-                    // anything else it is none.
-                    (_, Value::Int(_) | Value::Float(_)) => Err(refused()),
-                    _ => {
-                        self.malformed = true;
-                        Ok(Value::None)
-                    }
-                }
-            }
-            c if c.is_ascii_digit() || c == '.' => self.number(),
+            _ if number => self.number()?,
             c if c.is_alphabetic() || c == '_' => {
                 let end = self
                     .rest
@@ -234,10 +263,10 @@ impl Text<'_> {
                     .unwrap_or(self.rest.len());
                 let (word, after) = self.rest.split_at(end);
                 self.rest = after;
-                Ok(match word {
-                    "None" => Value::None,
-                    "True" => Value::Bool(true),
-                    "False" => Value::Bool(false),
+                match word {
+                    "None" => Node::Value(Value::None),
+                    "True" => Node::Value(Value::Bool(true)),
+                    "False" => Node::Value(Value::Bool(false)),
                     // Words of the language, of which some begin an expression.
                     "not" | "lambda" | "await" | "if" | "else" | "for" | "in" | "is" | "and"
                     | "or" | "yield" | "async" | "def" | "class" | "import" | "from" | "with"
@@ -245,14 +274,18 @@ impl Text<'_> {
                     | "except" | "finally" | "del" | "global" | "nonlocal" | "assert" | "as" => {
                         return Err(refused());
                     }
-                    _ => {
-                        self.malformed = true;
-                        Value::None
-                    }
-                })
+                    _ => Node::Malformed,
+                }
             }
-            _ => Err(syntax()),
-        }
+            _ => return Err(syntax()),
+        };
+        Ok(match (&*signs, node) {
+            ([], node) => node,
+            (['-'], Node::Value(Value::Int(i))) if number => Node::Value(Value::Int(-i)),
+            (['-'], Node::Value(Value::Float(f))) if number => Node::Value(Value::Float(-f)),
+            (['+'], node @ Node::Value(Value::Int(_) | Value::Float(_))) if number => node,
+            _ => Node::Malformed,
+        })
     }
 }
 
@@ -262,12 +295,11 @@ pub(crate) fn eval(text: &str) -> R {
     let mut text = Text {
         rest: text.trim_start_matches([' ', '\t']),
         depth: 0,
-        malformed: false,
     };
-    let mut value = text.value()?;
+    let mut node = text.value()?;
     // A tuple without brackets.
     if text.rest.starts_with(',') {
-        let mut items = vec![value];
+        let mut items = vec![node];
         while text.eat(',') {
             text.space();
             if text.rest.is_empty() || text.rest.starts_with(['\n', '\r']) {
@@ -275,18 +307,12 @@ pub(crate) fn eval(text: &str) -> R {
             }
             items.push(text.value()?);
         }
-        value = Value::tuple(items);
+        node = Node::Tuple(items);
     }
     // Lines may follow that have nothing.
-    if !text
-        .rest
-        .trim_start_matches([' ', '\t', '\n', '\r'])
-        .is_empty()
-    {
+    let lines: &[char] = &[' ', '\t', '\n', '\r'];
+    if !text.rest.trim_start_matches(lines).is_empty() {
         return Err(syntax());
     }
-    if text.malformed {
-        return Err(Exc::new("ValueError", "malformed node or string"));
-    }
-    Ok(value)
+    node.value()
 }

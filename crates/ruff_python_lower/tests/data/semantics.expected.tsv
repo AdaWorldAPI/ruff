@@ -104,7 +104,7 @@ case_json_without_an_end	['Circular reference detected', 'Circular reference det
 case_key_error	!KeyError
 case_keyword_twice	!TypeError
 case_keywords_named_like_parameters	[{'iterable': 5}, {'other': 1, 'key': 2}, 1]
-case_literals_of_a_text	[[3, 0], [3, 2, -1], [], (1, 2), (), (1,), 1, {'a': 1, 'b': [None, True, False]}, {1, 2}, {}, -1.5, 2, 1000.0, 0.001, 0.5, "a\n'b", 'x', (1, 2), (1,), None, 'SyntaxError', 'ValueError', 'SyntaxError', 'SyntaxError', 'ValueError', 'SyntaxError', 'SyntaxError', 'SyntaxError', 0, -3, 'SyntaxError', (1, 2), 1, [1, 2], 'SyntaxError', 'a\x00', 'SyntaxError', 'ValueError', 'ValueError', 'ValueError', 'SyntaxError', 'ValueError', 'ValueError', 'ValueError', 'SyntaxError', 'SyntaxError']
+case_literals_of_a_text	[[3, 0], [3, 2, -1], [], (1, 2), (), (1,), 1, {'a': 1, 'b': [None, True, False]}, {1, 2}, {}, -1.5, 2, 1000.0, 0.001, 0.5, "a\n'b", 'x', (1, 2), (1,), None, 'SyntaxError', 'ValueError', 'SyntaxError', 'SyntaxError', 'ValueError', 'SyntaxError', 'SyntaxError', 'SyntaxError', 0, -3, 'SyntaxError', (1, 2), 1, [1, 2], 'SyntaxError', 'a\x00', 'SyntaxError', 'ValueError', 'ValueError', 'ValueError', 'SyntaxError', 'ValueError', 'ValueError', 'ValueError', 'SyntaxError', 'SyntaxError', 'SyntaxError', 'TypeError', 'ValueError', 'ValueError', 'ValueError', 'ValueError', 'ValueError', 'ValueError', 'SyntaxError']
 case_logging_returns_nothing	[None, None, 'semantics']
 case_managers_are_equal_to_themselves	[True, False, 1, True, True, False, False, True, False]
 case_map_ends_where_its_function_stops	[[1], 3, [(1, 2), 3], 'none', True, False]

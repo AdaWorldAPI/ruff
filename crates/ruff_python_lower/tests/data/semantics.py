@@ -684,13 +684,15 @@ def case_not_lowered_is_an_error():
 
 def case_literals_of_a_text():
     out = []
-    for text in ('[3,0]', '[3, 2, -1]', '[]', ' (1, 2)', '()', '(1,)', '(1)', "{'a': 1, 'b': [None, True, False]}", '{1, 2}', '{}', '-1.5', '+2', '1e3', '1e-3', '.5', '"a\\n\'b"', "'x' ", '1, 2', '1,', 'None', '[1,', 'foo', '[1 2]', '', 'Truex', '[1]]', '{1: 2, 3}', '07', '00', '-  3', '1,\n2', '(1,\n2)', '1\n', '[1,\n 2]\n\n', "'a\rb'", "'a\\0'", '[' * 201 + ']' * 201, '-foo', '+None', '-True', '[foo, 1', '{foo: 1}', '{1, foo}', '- [1]', 'foo ]', '1 2'):
+    for text in ('[3,0]', '[3, 2, -1]', '[]', ' (1, 2)', '()', '(1,)', '(1)', "{'a': 1, 'b': [None, True, False]}", '{1, 2}', '{}', '-1.5', '+2', '1e3', '1e-3', '.5', '"a\\n\'b"', "'x' ", '1, 2', '1,', 'None', '[1,', 'foo', '[1 2]', '', 'Truex', '[1]]', '{1: 2, 3}', '07', '00', '-  3', '1,\n2', '(1,\n2)', '1\n', '[1,\n 2]\n\n', "'a\rb'", "'a\\0'", '[' * 201 + ']' * 201, '-foo', '+None', '-True', '[foo, 1', '{foo: 1}', '{1, foo}', '- [1]', 'foo ]', '1 2', '{[]: 0', '{[1], foo}', '{foo, [1]}', '{[]: foo}', '{foo: 1, []: 2}', '-' * 5000 + '0', '--1', '+-1', '[' + '-' * 5000):
         try:
             out.append(ast.literal_eval(text))
         except ValueError:
             out.append('ValueError')
         except SyntaxError:
             out.append('SyntaxError')
+        except TypeError:
+            out.append('TypeError')
     return out
 
 
