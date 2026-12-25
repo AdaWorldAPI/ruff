@@ -1867,3 +1867,67 @@ class M(Model):
     }
     assert!(!code.contains("rt::call::installed"), "{code}");
 }
+
+/// What a part has below its own method is gone with the part: the method
+/// leaves the nearest one that another part defines. A method with one below
+/// it for one model and another for a model that inherits it is not lowered.
+#[test]
+fn a_part_leaves_what_another_part_defines() {
+    const BELOW: &str = "
+class P1(Model):
+    _name = 'p1'
+    def f(self):
+        return 1
+class P2(Model):
+    _name = 'p2'
+    _inherit = ['p1']
+    def f(self):
+        return 2
+class M(Model):
+    _name = 'm'
+    _inherit = ['p1']
+    def g(self):
+        return 1
+class C(Model):
+    _name = 'c'
+    _inherit = ['m', 'p2']
+";
+    const ABOVE: &str = "
+class M(Model):
+    _inherit = 'm'
+    def f(self):
+        return 3
+    def g(self):
+        return 2
+    def alone(self):
+        return 2
+class Again(Model):
+    _inherit = 'm'
+    def g(self):
+        return super().g()
+    def alone(self):
+        return 3
+";
+    let config = config(&["m.f", "m.g", "m.alone"], "parts = ''");
+    let read = |p: &str| Ok(if p == "base.py" { BELOW } else { ABOVE }.to_owned());
+    let compiled = compile(&config, &read).unwrap();
+    let code = emit::lib_rs(&config, &compiled);
+    let body = |name: &str| {
+        let from = code.split(&format!("pub fn {name}(")).nth(1).unwrap();
+        from[..from.find("\n}\n").unwrap()].to_owned()
+    };
+    // Both of the part's layers of `g` leave the one of the base.
+    let leaves =
+        "if !rt::call::installed(ctx, \"ext\")? {\n        return self::m__g__0(ctx, args);";
+    for g in ["m__g", "m__g__1"] {
+        let g = body(g);
+        assert!(g.contains(leaves), "{g}");
+    }
+    // Nothing but the part defines `alone`.
+    let alone = body("m__alone");
+    assert!(!alone.contains("rt::call::installed"), "{alone}");
+    // Below `m.f` is `p1.f` for `m` and `p2.f` for `c`.
+    let f = body("m__f");
+    assert!(f.contains("with more than one method below m"), "{f}");
+    assert!(!f.contains("rt::call::installed"), "{f}");
+}

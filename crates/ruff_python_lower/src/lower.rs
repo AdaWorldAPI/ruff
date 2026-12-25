@@ -585,7 +585,8 @@ impl<'a> Lowerer<'a> {
     ///
     /// A name that is a method in one place and a class attribute in another
     /// has two lists of definitions, and which of the two is below is not
-    /// decided here: that is an error, which says the name.
+    /// decided here: that is an error, which says the name. So is a method
+    /// with more than one below it, for the models that inherit it.
     fn where_installed(
         &mut self,
         model: &str,
@@ -621,43 +622,64 @@ impl<'a> Lowerer<'a> {
                 "{model}.{plain} of {here}, a method and a class attribute"
             ));
         }
-        Ok(self.below_installed(model, method, nth, here))
+        self.below_installed(model, method, nth, here)
     }
 
+    /// The nearest definition below `nth` that is not of the part `here`: what
+    /// the part itself has below is gone with it.
     fn below_installed(
         &mut self,
         model: &str,
         method: &str,
         nth: usize,
         here: &str,
-    ) -> Option<(String, Unit)> {
+    ) -> Result<Option<(String, Unit)>, String> {
         let slice = self.slice;
         let parts = &self.config.slice;
         let part = |id: &MethodId| parts.part(&slice.modules[id.module].name);
-        let (below, nth) = match nth.checked_sub(1) {
-            Some(nth) => (model.to_owned(), nth),
-            None => {
-                let heirs = slice.heirs(model);
-                let mut next = heirs
-                    .iter()
-                    .map(|heir| slice.definer(heir, method, Some(model)));
-                let first = next.next()?;
-                // Whatever inherits from the model has the same below it, and
-                // it is a method here and not one that the host answers.
-                let Definer::Model(below) = first.clone() else {
-                    return None;
-                };
-                let plain = method.trim_end_matches(GETTER);
-                if next.any(|other| other != first) || self.config.boundary.cuts_only(&below, plain)
-                {
-                    return None;
+        let plain = method.trim_end_matches(GETTER);
+        let (mut below, mut nth) = (model.to_owned(), nth);
+        loop {
+            (below, nth) = match nth.checked_sub(1) {
+                Some(nth) => (below, nth),
+                None => {
+                    // Below the first definition of a model is what it inherits,
+                    // which must be the same for whatever inherits from it.
+                    let heirs = slice.heirs(&below);
+                    let mut next = heirs
+                        .iter()
+                        .map(|heir| slice.definer(heir, method, Some(&below)));
+                    let Some(first) = next.next() else {
+                        return Ok(None);
+                    };
+                    if next.any(|other| other != first) {
+                        return Err(format!(
+                            "{model}.{plain} of {here}, with more than one method below {below}"
+                        ));
+                    }
+                    let next = match first {
+                        Definer::Model(next) => next,
+                        Definer::Nobody => return Ok(None),
+                        Definer::Unknown => {
+                            return Err(format!(
+                                "{model}.{plain} of {here}, with what is below {below} not known"
+                            ));
+                        }
+                    };
+                    if self.config.boundary.cuts_only(&next, plain) {
+                        return Err(format!(
+                            "{model}.{plain} of {here}, with the host's {next}.{plain} below"
+                        ));
+                    }
+                    let Some(last) = self.definitions(&next, method).len().checked_sub(1) else {
+                        return Ok(None);
+                    };
+                    (next, last)
                 }
-                let last = self.definitions(&below, method).len().checked_sub(1)?;
-                (below, last)
+            };
+            if part(&self.definitions(&below, method)[nth]) != Some(here) {
+                break;
             }
-        };
-        if part(&self.definitions(&below, method)[nth]) == Some(here) {
-            return None;
         }
         let unit = Unit::Method {
             model: below,
@@ -668,7 +690,7 @@ impl<'a> Lowerer<'a> {
         let code = format!(
             "    if !rt::call::installed(ctx, {here:?})? {{\n        return self::{ident}(ctx, args);\n    }}\n"
         );
-        Some((code, unit))
+        Ok(Some((code, unit)))
     }
 
     fn unit(&mut self, unit: Unit) {
