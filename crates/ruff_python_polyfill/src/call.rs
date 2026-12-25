@@ -469,6 +469,18 @@ pub fn raise(ctx: &Ctx, value: &Value) -> Exc {
     }
 }
 
+/// The model of records, for `super()` in a method that several models
+/// inherit: what is below it depends on the model.
+pub fn model_of(records: &Value) -> R<Rc<str>> {
+    match records {
+        Value::Records(records) => Ok(Rc::clone(&records.model)),
+        other => Err(Exc::type_error(format!(
+            "super() of {}, which is no record",
+            other.type_name()
+        ))),
+    }
+}
+
 /// Whether the host has a part of the application, for a method of that part.
 pub fn installed(ctx: &Ctx, part: &str) -> R<bool> {
     ctx.host.installed(part)
