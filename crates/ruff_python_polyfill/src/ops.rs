@@ -1243,14 +1243,16 @@ mod tests {
     fn an_exception_keeps_what_it_is_given() {
         let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), &[], 12);
         let plain = Exc::new("odoo.exceptions.AccessError", "no");
-        let error = Value::Error(Rc::new(plain.clone()));
+        let error = Value::Error(Rc::new(Exc::new("odoo.exceptions.AccessError", "no")));
         assert!(attr(&ctx, &error, "context").is_err());
         setattr(&ctx, &error, "context", Value::Int(1)).unwrap();
         setattr(&ctx, &error, "context", Value::Int(2)).unwrap();
         assert!(attr(&ctx, &error, "context").unwrap().py_eq(&Value::Int(2)));
         let raised = crate::call::raise(&ctx, &error);
         assert_eq!(raised, plain);
-        assert_eq!(raised.given.borrow().len(), 1);
+        assert!(plain.given.borrow().is_empty());
+        let given = raised.given.borrow();
+        assert!(matches!(&given[..], [(name, Value::Int(2))] if &**name == "context"));
     }
 
     /// A call by name reads a property first, and neither a method nor what
