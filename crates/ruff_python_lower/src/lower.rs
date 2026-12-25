@@ -570,8 +570,36 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// For a method that a part of the application puts on top of another
+    /// part's: where the host does not have the part, the method below it runs
+    /// in its place, as if the part had never defined one. The answer is the
+    /// code that begins the method, and the method below.
+    fn where_installed(&mut self, model: &str, method: &str, nth: usize) -> Option<(String, Unit)> {
+        let slice = self.slice;
+        let definitions = self.definitions(model, method);
+        let parts = &self.config.slice;
+        let part = |nth: usize| parts.part(&slice.modules[definitions[nth].module].name);
+        let (below, here) = (nth.checked_sub(1)?, part(nth)?);
+        if (0..nth).all(|nth| part(nth) == Some(here)) {
+            return None;
+        }
+        let unit = Unit::Method {
+            model: model.to_owned(),
+            name: method.to_owned(),
+            nth: below,
+        };
+        let ident = self.rust_ident(&unit);
+        let code = format!(
+            "    if !rt::call::installed(ctx, {here:?})? {{\n        return self::{ident}(ctx, args);\n    }}\n"
+        );
+        Some((code, unit))
+    }
+
     fn unit(&mut self, unit: Unit) {
         let name = self.rust_ident(&unit);
+        // What a method begins with where its part may not be installed, also
+        // when the rest of it is not lowered.
+        let mut installed = String::new();
         let (module, qualified, range, result) = match &unit {
             Unit::Method {
                 model,
@@ -581,8 +609,22 @@ impl<'a> Lowerer<'a> {
                 let id = self.definitions(model, method)[*nth];
                 let slice = self.slice;
                 let qualified = format!("{model}.{}", method.trim_end_matches(GETTER));
+                let below = match slice.def(id) {
+                    Some(_) => self.where_installed(model, method, *nth),
+                    None => None,
+                };
+                let below = below.map(|(code, below)| {
+                    installed = code;
+                    let symbol = self.symbol(&below);
+                    self.enqueue(below);
+                    symbol
+                });
                 let mut body = Body::new(self, id.module, &qualified);
                 body.owner = Some((model.clone(), method.clone(), *nth));
+                body.installed.clone_from(&installed);
+                if let Some(symbol) = below {
+                    body.call_edge(Edge::Resolved, symbol, slice.range(id));
+                }
                 let (range, code) = match slice.def(id) {
                     Some(def) => (def.range(), body.def(def, &name)),
                     None => {
@@ -679,12 +721,14 @@ impl<'a> Lowerer<'a> {
                 );
                 let parameters = if matches!(unit, Unit::Constant { .. } | Unit::Import { .. }) {
                     "_ctx: &rt::Ctx"
-                } else {
+                } else if installed.is_empty() {
                     "_ctx: &rt::Ctx, _args: rt::Args"
+                } else {
+                    "ctx: &rt::Ctx, args: rt::Args"
                 };
                 (
                     format!(
-                        "/// `{qualified}`, {place}. Not lowered.\npub fn {name}({parameters}) -> rt::R {{\n    rt::call::not_lowered({what:?})\n}}\n"
+                        "/// `{qualified}`, {place}. Not lowered.\npub fn {name}({parameters}) -> rt::R {{\n{installed}    rt::call::not_lowered({what:?})\n}}\n"
                     ),
                     Some(why),
                 )
@@ -802,6 +846,8 @@ struct Body<'l, 'a> {
     /// By what the results of the function are kept, if they are: expressions
     /// over its arguments.
     kept: Option<Vec<Expr>>,
+    /// What the method begins with where its part may not be installed.
+    installed: String,
     /// The defaults of a nested function that are evaluated where it is defined,
     /// by where they stand, and the variable that has each.
     defaults: BTreeMap<u32, String>,
@@ -844,6 +890,7 @@ impl<'l, 'a> Body<'l, 'a> {
             bound: false,
             context_manager: false,
             defaults: BTreeMap::new(),
+            installed: String::new(),
             kept: None,
             part: Part::Whole,
             receiver: None,
@@ -1099,39 +1146,10 @@ impl<'l, 'a> Body<'l, 'a> {
         }
         let body = self.function_body(&def.parameters, &def.body, &scope, def.name.as_str())?;
         let frame = self.path[0].clone();
-        let installed = self.where_installed();
+        let installed = &self.installed;
         Ok(format!(
             "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\n{installed}    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {{\n{body}    }};\n    rt::call::pending()?;\n    rt::call::left(run(ctx, {args}), {frame:?})\n}}\n"
         ))
-    }
-
-    /// For a method that a part of the application puts on top of another
-    /// part's: where the host does not have the part, the method below it runs
-    /// in its place, as if the part had never defined one.
-    fn where_installed(&mut self) -> String {
-        let Some((model, own, nth)) = self.owner.clone() else {
-            return String::new();
-        };
-        let slice = self.l.slice;
-        let definitions = self.l.definitions(&model, &own);
-        let parts = &self.l.config.slice;
-        let part = |nth: usize| parts.part(&slice.modules[definitions[nth].module].name);
-        let (Some(below), Some(here)) = (nth.checked_sub(1), part(nth)) else {
-            return String::new();
-        };
-        if (0..nth).all(|nth| part(nth) == Some(here)) {
-            return String::new();
-        }
-        let unit = Unit::Method {
-            model,
-            name: own,
-            nth: below,
-        };
-        let ident = self.l.rust_ident(&unit);
-        self.l.enqueue(unit);
-        format!(
-            "    if !rt::call::installed(ctx, {here:?})? {{\n        return self::{ident}(ctx, args);\n    }}\n"
-        )
     }
 
     /// What the texts that a decorator is given say, as expressions.

@@ -1747,3 +1747,29 @@ fn terms_know_their_module() {
     let files = report::files(&config, &compile(&config, &read).unwrap());
     assert_eq!(files["demo.terms.tsv"].lines().count(), 2);
 }
+
+/// A method of a part that is not installed leaves the one below it, also when
+/// the method itself is not lowered, and the method below is among what it calls.
+#[test]
+fn a_part_that_is_not_lowered_leaves_the_method_below() {
+    let text = EXTENSION.replace("return super().area() + 1", "return mystery()");
+    let read = |p: &str| {
+        Ok(if p == "base.py" {
+            BASE.to_owned()
+        } else {
+            text.clone()
+        })
+    };
+    let config = running();
+    let compiled = compile(&config, &read).unwrap();
+    let code = emit::lib_rs(&config, &compiled);
+    let stub = code.split("pub fn shape__area(").nth(1).unwrap();
+    let stub = &stub[..stub.find("\n}\n").unwrap()];
+    let leaves =
+        "if !rt::call::installed(ctx, \"ext\")? {\n        return self::shape__area__0(ctx, args);";
+    assert!(stub.contains(leaves), "{stub}");
+    assert!(stub.contains("rt::call::not_lowered("), "{stub}");
+    let rows = &report::files(&config, &compiled)["demo.rows.tsv"];
+    let called = "CALLS_RESOLVED\tdemo::shape::area\tdemo::base::shape::area\t";
+    assert!(rows.lines().any(|row| row.starts_with(called)), "{rows}");
+}
