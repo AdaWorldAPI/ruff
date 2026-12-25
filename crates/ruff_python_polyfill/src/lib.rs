@@ -45,4 +45,4 @@ pub use domain::Domain;
 pub use host::{FieldType, Host, MemoryHost};
 pub use iter::{Iter, generator, iter};
 pub use sql::Sql;
-pub use value::{Dict, Env, Exc, Key, R, Records, Set, Value};
+pub use value::{Dict, Env, Exc, Given, Key, R, Records, Set, Value};

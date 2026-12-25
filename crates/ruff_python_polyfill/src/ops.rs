@@ -951,6 +951,11 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
             Ok(Value::str(f.name.rsplit('.').next().unwrap_or(&f.name)))
         }
         Value::Records(r) => crate::recordset::attr(ctx, r, name),
+        Value::Error(e) if e.given.borrow().iter().any(|(known, _)| **known == *name) => {
+            let given = e.given.borrow();
+            let found = given.iter().find(|(known, _)| **known == *name);
+            Ok(found.map_or(Value::None, |(_, value)| value.clone()))
+        }
         Value::Field(field) => match class::field_member(ctx, value, field, name)? {
             Some(value) => Ok(value),
             None => ctx.host.field_attr(&field.0, &field.1, name),
@@ -1009,6 +1014,13 @@ pub fn setattr(ctx: &Ctx, target: &Value, name: &str, value: Value) -> R<()> {
     let r = match target {
         Value::Records(r) => r,
         Value::Class(_) | Value::Instance(_) => return class::setattr(ctx, target, name, value),
+        // An exception keeps what it is given.
+        Value::Error(e) => {
+            let mut given = e.given.borrow_mut();
+            given.retain(|(known, _)| **known != *name);
+            given.push((name.into(), value));
+            return Ok(());
+        }
         _ => return Err(no_attribute(target, name)),
     };
     if r.ids.is_empty() {
@@ -1223,6 +1235,22 @@ mod tests {
                 "Access to unauthorized or invalid companies."
             );
         }
+    }
+
+    /// An exception keeps what a program gives it by name, also once it is
+    /// raised, and it says the same with or without.
+    #[test]
+    fn an_exception_keeps_what_it_is_given() {
+        let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), &[], 12);
+        let plain = Exc::new("odoo.exceptions.AccessError", "no");
+        let error = Value::Error(Rc::new(plain.clone()));
+        assert!(attr(&ctx, &error, "context").is_err());
+        setattr(&ctx, &error, "context", Value::Int(1)).unwrap();
+        setattr(&ctx, &error, "context", Value::Int(2)).unwrap();
+        assert!(attr(&ctx, &error, "context").unwrap().py_eq(&Value::Int(2)));
+        let raised = crate::call::raise(&ctx, &error);
+        assert_eq!(raised, plain);
+        assert_eq!(raised.given.borrow().len(), 1);
     }
 
     /// A call by name reads a property first, and neither a method nor what

@@ -15,7 +15,7 @@ use crate::regex::Match;
 use crate::sql::Sql;
 
 /// A raised Python exception.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Exc {
     /// The class name (`ValueError`), or the qualified name of an
     /// application exception (`odoo.exceptions.UserError`).
@@ -23,7 +23,22 @@ pub struct Exc {
     pub message: String,
     /// The generated functions the exception left, innermost first.
     pub trace: Vec<&'static str>,
+    /// What a program gave it by name (`exception.context = ...`). It stays
+    /// with the exception when it is raised.
+    pub given: Rc<RefCell<Given>>,
 }
+
+/// Attributes by name, in the order in which they were given.
+pub type Given = Vec<(Rc<str>, Value)>;
+
+/// Two exceptions are the same when they say the same, whatever they were given.
+impl PartialEq for Exc {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.kind, &self.message, &self.trace) == (&other.kind, &other.message, &other.trace)
+    }
+}
+
+impl Eq for Exc {}
 
 /// The kind of [`Exc::not_lowered`].
 pub(crate) const NOT_LOWERED: &str = "NotLoweredError";
@@ -34,6 +49,7 @@ impl Exc {
             kind: kind.into(),
             message: message.into(),
             trace: Vec::new(),
+            given: Rc::default(),
         }
     }
 
