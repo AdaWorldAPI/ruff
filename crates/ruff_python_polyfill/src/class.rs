@@ -45,8 +45,115 @@ pub enum Root {
     Object,
     Enum,
     IntEnum,
+    /// `dict`: an object of the class is a dictionary too.
+    Dict,
     /// A class that the source does not define.
     Unknown,
+}
+
+/// Where an object of a class that derives from `dict` keeps what a dictionary
+/// has. No attribute of a program has this name.
+const ITEMS: &str = "<dict>";
+
+/// The dictionary that `object` is, when its class derives from `dict`.
+fn items_of(object: &Value) -> R<Value> {
+    if let Value::Instance(i) = object
+        && let Some(items) = i.attrs.borrow().get(ITEMS)
+    {
+        return Ok(items.clone());
+    }
+    Err(Exc::type_error("a dictionary is needed"))
+}
+
+/// What `dict` gives a class that derives from it: each is the same of the
+/// dictionary that the object is.
+fn of_dict(name: &str) -> Option<&'static Member> {
+    fn rest(mut args: Args) -> R<(Value, Args)> {
+        if args.pos.is_empty() {
+            return Err(Exc::type_error("a method of dict needs an object"));
+        }
+        let object = args.pos.remove(0);
+        Ok((items_of(&object)?, args))
+    }
+    macro_rules! method {
+        ($name:literal) => {
+            Member {
+                name: $name,
+                bind: Bind::Method,
+                f: |ctx, args| {
+                    let (items, args) = rest(args)?;
+                    crate::methods::call(ctx, &items, $name, args)
+                },
+            }
+        };
+    }
+    macro_rules! special {
+        ($name:literal, $with:expr) => {
+            Member {
+                name: $name,
+                bind: Bind::Method,
+                f: |ctx, args| {
+                    let (items, args) = rest(args)?;
+                    let with: fn(&Ctx, &Value, &[Value]) -> R = $with;
+                    with(ctx, &items, &args.pos)
+                },
+            }
+        };
+    }
+    static MEMBERS: &[Member] = &[
+        Member {
+            name: "__init__",
+            bind: Bind::Method,
+            f: |ctx, mut args| {
+                if args.pos.is_empty() {
+                    return Err(Exc::type_error("dict.__init__ needs an object"));
+                }
+                let object = args.pos.remove(0);
+                let items = crate::builtins::call(ctx, "dict", args)?;
+                let Value::Instance(i) = &object else {
+                    return Err(Exc::type_error("dict.__init__ needs an object"));
+                };
+                i.attrs.borrow_mut().insert(Rc::from(ITEMS), items);
+                Ok(Value::None)
+            },
+        },
+        special!("__getitem__", |ctx, items, others| match others {
+            [key] => crate::ops::getitem(ctx, items, key),
+            _ => Err(Exc::type_error("__getitem__() takes one argument")),
+        }),
+        special!("__setitem__", |ctx, items, others| match others {
+            [key, value] => {
+                crate::ops::setitem(ctx, items, key.clone(), value.clone()).map(|()| Value::None)
+            }
+            _ => Err(Exc::type_error("__setitem__() takes two arguments")),
+        }),
+        special!("__delitem__", |_, items, others| match others {
+            [key] => crate::ops::delitem(items, key).map(|()| Value::None),
+            _ => Err(Exc::type_error("__delitem__() takes one argument")),
+        }),
+        special!("__contains__", |ctx, items, others| match others {
+            [key] => crate::ops::contains(ctx, items, key).map(Value::Bool),
+            _ => Err(Exc::type_error("__contains__() takes one argument")),
+        }),
+        special!("__len__", |ctx, items, _| {
+            crate::builtins::call(ctx, "len", Args::new().pos(items.clone()))
+        }),
+        special!("__iter__", |_, items, _| {
+            crate::iter(items).map(crate::Iter::into_value)
+        }),
+        special!("__repr__", |_, items, _| {
+            Ok(Value::str(crate::format::repr(items)))
+        }),
+        method!("get"),
+        method!("items"),
+        method!("keys"),
+        method!("values"),
+        method!("pop"),
+        method!("setdefault"),
+        method!("update"),
+        method!("clear"),
+    ];
+    MEMBERS.iter().find(|m| m.name == name)
 }
 
 /// A class of the program.
@@ -180,6 +287,9 @@ fn find(
         if of.root == Root::Unknown {
             return Err(Exc::not_lowered(format!("{}.{name}, if any", of.name)));
         }
+    }
+    if class.root == Root::Dict && !setter {
+        return Ok(of_dict(name));
     }
     Ok(None)
 }
@@ -322,6 +432,26 @@ pub(crate) fn field_member(
     }
 }
 
+/// `getattr(field, name)` for a name that only the run knows: `None` when
+/// neither the field nor its class has it. What the class has in its source
+/// and nobody compiled is the host's, as is all of a field without a class.
+pub(crate) fn field_named(
+    ctx: &Ctx,
+    value: &Value,
+    field: &(Rc<str>, Rc<str>),
+    name: &str,
+) -> R<Option<Value>> {
+    let host = || ctx.host.field_attr(&field.0, &field.1, name).map(Some);
+    let Some(class) = of_field(ctx, field)? else {
+        return host();
+    };
+    match field_member(ctx, value, field, name)? {
+        Some(found) => Ok(Some(found)),
+        None if matches!(find(ctx, class, name, None, false), Ok(None)) => Ok(None),
+        None => host(),
+    }
+}
+
 /// `field.name(...)`.
 pub(crate) fn call_field(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
     let Value::Field(field) = value else {
@@ -433,6 +563,13 @@ pub(crate) fn new(ctx: &Ctx, class: &Value) -> R {
     match class {
         Value::Class(class) if class.root == Root::Object => {
             Ok(Value::Instance(Instance::new(ctx, class, None)))
+        }
+        // An empty dictionary, also where `__init__` does not come to `dict`'s.
+        Value::Class(class) if class.root == Root::Dict => {
+            let made = Instance::new(ctx, class, None);
+            let empty = Value::dict(crate::Dict::default());
+            made.attrs.borrow_mut().insert(Rc::from(ITEMS), empty);
+            Ok(Value::Instance(made))
         }
         other => Err(Exc::not_lowered(format!(
             "object.__new__ of {}",
@@ -882,5 +1019,17 @@ mod tests {
                 .truthy()
         };
         assert!(is_base("code") && !is_base("plain"));
+        // By a name that only the run knows: what no class has is missing,
+        // and what was left out is still the host's.
+        let named = |of: &str, name: &str| {
+            let args = Args::new().pos(field(of)).pos(Value::str(name));
+            let found = crate::builtins::call(&ctx, "getattr", args.pos(Value::Int(0)));
+            crate::format::str(&found.unwrap())
+        };
+        assert_eq!(named("sorted", "index"), "btree");
+        assert_eq!(named("code", "is_text"), "True");
+        assert_eq!(named("code", "tracking"), "0");
+        assert_eq!(named("code", "left_out"), "host.left_out");
+        assert_eq!(named("plain", "tracking"), "host.tracking");
     }
 }

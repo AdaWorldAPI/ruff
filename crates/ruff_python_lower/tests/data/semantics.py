@@ -17,7 +17,7 @@ import math
 import operator
 import re
 import types
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from collections.abc import Iterable
 from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import date, datetime, time, timedelta
@@ -2363,3 +2363,105 @@ def case_not_lowered_is_a_group_with_its_own_spaces():
 
 def case_not_lowered_is_a_span_of_centuries_in_seconds():
     return timedelta(microseconds=-9223372036854775807 - 1).total_seconds()
+
+
+class Tree(dict):
+    """A dictionary with something of its own, as Odoo's trees of triggers."""
+    __slots__ = ['root']
+
+    def __init__(self, root=(), *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.root = root
+
+    def __bool__(self):
+        return bool(self.root or len(self))
+
+    def increase(self, key):
+        try:
+            return self[key]
+        except KeyError:
+            subtree = self[key] = Tree()
+            return subtree
+
+
+def case_a_class_that_is_a_dictionary():
+    tree = Tree()
+    empty = bool(tree)
+    tree.increase('a').increase('b').root = [1]
+    tree.increase('a').increase('c')
+    again = tree.increase('a') is tree['a']
+    inner = tree['a']
+    return [
+        empty, bool(tree), again, len(tree), len(inner), sorted(inner), 'b' in inner, 'x' in inner,
+        inner['b'].root, [bool(sub) for sub in inner.values()], inner.get('x', 0),
+        sorted(key for key, _ in inner.items()), Tree([2], {'k': 1})['k'], Tree([2]).root,
+    ]
+
+
+def case_a_queue_is_taken_from_at_its_start():
+    queue = deque()
+    empty = bool(queue)
+    queue.append(1)
+    queue.append(2)
+    queue.append(3)
+    first = queue.popleft()
+    return [empty, first, len(queue), list(queue), bool(queue), list(deque([4, 5]))]
+
+
+def case_a_text_is_parted_at_a_separator():
+    return [
+        'a@b@c'.partition('@'), 'a@b@c'.rpartition('@'), 'abc'.partition('@'), 'abc'.rpartition('@'),
+        'a--b'.partition('--'), '@'.rpartition('@'),
+    ]
+
+
+def case_a_text_that_is_not_ascii_cannot_be_written_as_ascii():
+    out = ['plain'.encode('ascii')]
+    for text in ('na\u00efve', ''):
+        try:
+            out.append(text.encode('ascii'))
+        except UnicodeEncodeError as e:
+            out.append(str(e))
+    try:
+        '\u00e9'.encode('ascii')
+    except ValueError:
+        out.append('a ValueError too')
+    return out
+
+
+def case_an_except_without_a_class_catches_all():
+    out = []
+    for failing in (lambda: {}['a'], lambda: 1 / 0, lambda: int('x'), lambda: 3):
+        try:
+            out.append(failing())
+        except:
+            out.append('caught')
+    return out
+
+
+class Titled:
+    def __init__(self, name, kind):
+        self.name = name
+        self.kind = kind
+
+    shown = property(operator.attrgetter('name'))
+    _kind = property(operator.attrgetter('kind'))
+
+
+def case_a_property_that_reads_an_attribute():
+    one = Titled('a', 3)
+    one.name = 'b'
+    return [one.shown, one._kind, getattr(one, 'shown'), hasattr(one, 'shown')]
+
+
+def case_a_replacement_names_what_was_matched():
+    return [
+        re.sub(r'[\\"]', r'\\\g<0>', 'a"b\\c'),
+        re.sub(r'(a)(b)?', r'[\1|\2|\g<1>]', 'ab a'),
+        re.sub(r'(?P<x>\d+)', r'<\g<x>>\n', '1 22'),
+        re.compile(r'x').sub(r'\\', 'axb'),
+    ]
+
+
+def case_midnight_is_the_least_time_of_day():
+    return datetime.combine(date(2024, 2, 29), datetime.min.time())

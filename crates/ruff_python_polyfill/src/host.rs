@@ -30,6 +30,12 @@ pub trait Host {
         None
     }
 
+    /// The names of `Model._fields`, in the order the framework has them.
+    /// `None` from a host that cannot list them.
+    fn field_names(&self, _model: &str) -> Option<Rc<[Rc<str>]>> {
+        None
+    }
+
     /// `Model._fields[name].attr` (`type`, `comodel_name`, ...).
     fn field_attr(&self, model: &str, name: &str, attr: &str) -> R {
         Err(Exc::not_lowered(format!("{model}.{name}'s field.{attr}")))

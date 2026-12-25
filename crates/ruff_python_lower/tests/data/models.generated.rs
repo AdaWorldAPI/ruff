@@ -262,7 +262,7 @@ Ok(rt::Flow::Return(v3)) => {
 return Ok(v3);
 }
 Ok(rt::Flow::Break | rt::Flow::Continue) => {}
-Err(e4) if matches!(&*e4.kind, "ValueError") => {
+Err(e4) if matches!(&*e4.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 l_e = rt::Value::Error(std::rc::Rc::new(e4.clone()));
 let flow5: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
 rt::ops::call_method(ctx, &rt::call::load(&l_found, "found")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?))?;

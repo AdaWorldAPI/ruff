@@ -57,8 +57,10 @@ pub const NAMES: &[&str] = &[
     "lower",
     "lstrip",
     "match",
+    "partition",
     "pop",
     "popitem",
+    "popleft",
     "popmap",
     "pushmap",
     "remove",
@@ -67,6 +69,7 @@ pub const NAMES: &[&str] = &[
     "replace",
     "reverse",
     "rjust",
+    "rpartition",
     "rsplit",
     "rstrip",
     "search",
@@ -152,7 +155,7 @@ pub(crate) fn holds(value: &Value) -> bool {
             | Value::Set(_)
             | Value::FrozenSet(_)
             | Value::View(_, Part::Keys | Part::Items)
-            | Value::Fields(_)
+            | Value::Fields(..)
     )
 }
 
@@ -175,7 +178,7 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
         return ops::contains(ctx, value, &item).map(Value::Bool);
     }
     let out = match value {
-        Value::Fields(_) => match name {
+        Value::Fields(model, names) => match name {
             "get" => {
                 let key = p.required("key")?;
                 let default = p.optional("default")?.unwrap_or(Value::None);
@@ -184,6 +187,20 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 } else {
                     default
                 }
+            }
+            // The fields of a model do not change, so a list of them is what
+            // a view of them shows.
+            "keys" | "values" | "items" => {
+                let field = |n: &Rc<str>| Value::Field(Rc::new((Rc::clone(model), Rc::clone(n))));
+                let names = names
+                    .as_ref()
+                    .ok_or_else(|| Exc::not_lowered(format!("the fields of {model}")))?;
+                let each = names.iter().map(|n| match name {
+                    "keys" => Value::Str(Rc::clone(n)),
+                    "values" => field(n),
+                    _ => Value::tuple(vec![Value::Str(Rc::clone(n)), field(n)]),
+                });
+                Value::list(each.collect())
             }
             _ => return Err(Exc::not_lowered(format!("_fields.{name}()"))),
         },
@@ -276,6 +293,13 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 };
                 l.insert(at, item);
                 Value::None
+            }
+            // Of a `collections.deque`, which is a list here.
+            "popleft" => {
+                let at = Value::Int(0);
+                let item = ops::getitem(ctx, value, &at)?;
+                ops::delitem(value, &at)?;
+                item
             }
             "pop" => {
                 let at = p.optional("index")?.unwrap_or(Value::Int(-1));
@@ -469,16 +493,56 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             }
             "encode" => {
                 let to = p.optional("encoding")?.map(|e| text(&e)).transpose()?;
+                let errors_given = p.optional("errors")?;
+                if to
+                    .as_deref()
+                    .is_some_and(|to| matches!(to, "ascii" | "ASCII"))
+                {
+                    if errors_given.is_some() {
+                        return Err(Exc::not_lowered("encode() to ASCII with errors="));
+                    }
+                    let Some((at, c)) = s.chars().enumerate().find(|(_, c)| !c.is_ascii()) else {
+                        return Ok(Value::Bytes(s.as_bytes().into()));
+                    };
+                    let shown = match u32::from(c) {
+                        code @ ..=0xff => format!("\\x{code:02x}"),
+                        code @ ..=0xffff => format!("\\u{code:04x}"),
+                        code => format!("\\U{code:08x}"),
+                    };
+                    return Err(Exc::new(
+                        "UnicodeEncodeError",
+                        format!(
+                            "'ascii' codec can't encode character '{shown}' in position {at}: ordinal not in range(128)"
+                        ),
+                    ));
+                }
                 if to.is_some_and(|to| !matches!(&*to, "utf-8" | "utf8" | "UTF-8")) {
                     return Err(Exc::not_lowered("encode() to anything but UTF-8"));
                 }
                 // All that a text holds can be written so, whatever is to be
                 // done about what cannot.
-                let errors = p.optional("errors")?.map(|e| text(&e)).transpose()?;
+                let errors = errors_given.map(|e| text(&e)).transpose()?;
                 if errors.is_some_and(|errors| errors.contains('\0')) {
                     return Err(Exc::new("ValueError", "embedded null character"));
                 }
                 Value::Bytes(s.as_bytes().into())
+            }
+            "partition" | "rpartition" => {
+                let sep = text(&p.required("sep")?)?;
+                if sep.is_empty() {
+                    return Err(Exc::new("ValueError", "empty separator"));
+                }
+                let found = if name == "partition" {
+                    s.split_once(&*sep)
+                } else {
+                    s.rsplit_once(&*sep)
+                };
+                let parts = match (found, name) {
+                    (Some((before, after)), _) => [before, &*sep, after],
+                    (None, "partition") => [&**s, "", ""],
+                    (None, _) => ["", "", &**s],
+                };
+                Value::tuple(parts.into_iter().map(Value::str).collect())
             }
             "ljust" | "rjust" | "zfill" => {
                 let width = p.required("width")?;
