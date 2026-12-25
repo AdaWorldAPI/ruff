@@ -164,10 +164,15 @@ impl Config {
         }
     }
 
-    /// A name and what its aliases lead to. They may chain (a re-export of a
-    /// re-export), but not in a circle.
+    /// A name and what its aliases lead to, to the end of the chain (a
+    /// re-export of a re-export) or to the first name that comes again.
     pub(crate) fn names(&self, name: &str) -> impl Iterator<Item = String> {
-        std::iter::successors(Some(name.to_owned()), |name| self.alias(name)).take(8)
+        let mut seen = vec![name.to_owned()];
+        std::iter::successors(Some(name.to_owned()), move |name| {
+            let next = self.alias(name).filter(|next| !seen.contains(next))?;
+            seen.push(next.clone());
+            Some(next)
+        })
     }
 }
 
@@ -227,4 +232,36 @@ pub(crate) fn is_method(call: &str, model: &str, method: &str) -> bool {
 pub struct Generators {
     #[serde(default)]
     pub eager: BTreeMap<String, String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Config;
+
+    fn config(aliases: &str) -> Config {
+        let text = format!(
+            "namespace = \"n\"\nsource_env = \"E\"\nsource_revision = \"r\"\noutput = \".\"\nharvest = \".\"\n\
+             [slice]\nmodules = []\nroots = []\n[aliases]\n{aliases}"
+        );
+        toml::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn aliases_are_followed_to_their_end() {
+        let rows: Vec<String> = (0..12)
+            .map(|n| format!("\"a{n}\" = \"a{}\"", n + 1))
+            .collect();
+        let chain = rows.join("\n");
+        let names: Vec<String> = config(&chain).names("a0.x").collect();
+        assert_eq!(names.len(), 13);
+        assert_eq!(names.last().map(String::as_str), Some("a12.x"));
+    }
+
+    #[test]
+    fn aliases_in_a_circle_end_where_they_began() {
+        let names: Vec<String> = config("\"a\" = \"b\"\n\"b\" = \"a\"\n")
+            .names("a")
+            .collect();
+        assert_eq!(names, ["a", "b"]);
+    }
 }
