@@ -335,6 +335,9 @@ fn is_special(name: &str) -> bool {
     name.starts_with("__") && name.trim_end_matches(SETTER).ends_with("__")
 }
 
+/// How a generated function that takes arguments opens.
+const OPENS: &str = "(ctx: &rt::Ctx, args: rt::Args) -> rt::R {\n";
+
 fn ident(name: &str) -> String {
     name.chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
@@ -574,19 +577,45 @@ impl<'a> Lowerer<'a> {
     /// part's: where the host does not have the part, the method below it runs
     /// in its place, as if the part had never defined one. The answer is the
     /// code that begins the method, and the method below.
+    ///
+    /// Below the first definition of a model is what the model inherits. A
+    /// method that nothing below defines is a method of the part alone, which
+    /// nobody calls where the part is not; it has no check.
     fn where_installed(&mut self, model: &str, method: &str, nth: usize) -> Option<(String, Unit)> {
         let slice = self.slice;
         let definitions = self.definitions(model, method);
         let parts = &self.config.slice;
-        let part = |nth: usize| parts.part(&slice.modules[definitions[nth].module].name);
-        let (below, here) = (nth.checked_sub(1)?, part(nth)?);
-        if (0..nth).all(|nth| part(nth) == Some(here)) {
+        let part = |id: &MethodId| parts.part(&slice.modules[id.module].name);
+        let here = part(&definitions[nth])?;
+        let (below, nth) = match nth.checked_sub(1) {
+            Some(nth) => (model.to_owned(), nth),
+            None => {
+                let heirs = slice.heirs(model);
+                let mut next = heirs
+                    .iter()
+                    .map(|heir| slice.definer(heir, method, Some(model)));
+                let first = next.next()?;
+                // Whatever inherits from the model has the same below it, and
+                // it is a method here and not one that the host answers.
+                let Definer::Model(below) = first.clone() else {
+                    return None;
+                };
+                let plain = method.trim_end_matches(GETTER);
+                if next.any(|other| other != first) || self.config.boundary.cuts_only(&below, plain)
+                {
+                    return None;
+                }
+                let last = self.definitions(&below, method).len().checked_sub(1)?;
+                (below, last)
+            }
+        };
+        if part(&self.definitions(&below, method)[nth]) == Some(here) {
             return None;
         }
         let unit = Unit::Method {
-            model: model.to_owned(),
+            model: below,
             name: method.to_owned(),
-            nth: below,
+            nth,
         };
         let ident = self.rust_ident(&unit);
         let code = format!(
@@ -609,10 +638,7 @@ impl<'a> Lowerer<'a> {
                 let id = self.definitions(model, method)[*nth];
                 let slice = self.slice;
                 let qualified = format!("{model}.{}", method.trim_end_matches(GETTER));
-                let below = match slice.def(id) {
-                    Some(_) => self.where_installed(model, method, *nth),
-                    None => None,
-                };
+                let below = self.where_installed(model, method, *nth);
                 let below = below.map(|(code, below)| {
                     installed = code;
                     let symbol = self.symbol(&below);
@@ -621,7 +647,6 @@ impl<'a> Lowerer<'a> {
                 });
                 let mut body = Body::new(self, id.module, &qualified);
                 body.owner = Some((model.clone(), method.clone(), *nth));
-                body.installed.clone_from(&installed);
                 if let Some(symbol) = below {
                     body.call_edge(Edge::Resolved, symbol, slice.range(id));
                 }
@@ -632,6 +657,9 @@ impl<'a> Lowerer<'a> {
                         (range, body.class_attribute(id, range, &name))
                     }
                 };
+                // The check comes first in whatever the method is: a function or
+                // the value of a class attribute.
+                let code = code.map(|code| code.replacen(OPENS, &format!("{OPENS}{installed}"), 1));
                 let calls = body.calls;
                 (id.module, qualified, range, (code, calls))
             }
@@ -846,8 +874,6 @@ struct Body<'l, 'a> {
     /// By what the results of the function are kept, if they are: expressions
     /// over its arguments.
     kept: Option<Vec<Expr>>,
-    /// What the method begins with where its part may not be installed.
-    installed: String,
     /// The defaults of a nested function that are evaluated where it is defined,
     /// by where they stand, and the variable that has each.
     defaults: BTreeMap<u32, String>,
@@ -890,7 +916,6 @@ impl<'l, 'a> Body<'l, 'a> {
             bound: false,
             context_manager: false,
             defaults: BTreeMap::new(),
-            installed: String::new(),
             kept: None,
             part: Part::Whole,
             receiver: None,
@@ -1146,9 +1171,8 @@ impl<'l, 'a> Body<'l, 'a> {
         }
         let body = self.function_body(&def.parameters, &def.body, &scope, def.name.as_str())?;
         let frame = self.path[0].clone();
-        let installed = &self.installed;
         Ok(format!(
-            "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\n{installed}    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {{\n{body}    }};\n    rt::call::pending()?;\n    rt::call::left(run(ctx, {args}), {frame:?})\n}}\n"
+            "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\n    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {{\n{body}    }};\n    rt::call::pending()?;\n    rt::call::left(run(ctx, {args}), {frame:?})\n}}\n"
         ))
     }
 

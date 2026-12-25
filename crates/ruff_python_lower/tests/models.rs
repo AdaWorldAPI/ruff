@@ -1773,3 +1773,53 @@ fn a_part_that_is_not_lowered_leaves_the_method_below() {
     let called = "CALLS_RESOLVED\tdemo::shape::area\tdemo::base::shape::area\t";
     assert!(rows.lines().any(|row| row.starts_with(called)), "{rows}");
 }
+
+/// A part can be the first to define a method on a model that inherits it from
+/// another model, and can give a method as a class attribute. Both leave what
+/// is below them where the part is not installed, and a method that nothing
+/// below defines has nothing to leave.
+#[test]
+fn a_part_leaves_what_a_model_inherits() {
+    const BELOW: &str = "
+def widened(self):
+    return 1
+class Mixin(Model):
+    _name = 'mixin'
+    def f(self):
+        return 1
+class M(Model):
+    _name = 'm'
+    _inherit = ['mixin']
+    wide = widened
+    def h(self):
+        return self.wide()
+";
+    const ABOVE: &str = "
+def narrowed(self):
+    return 2
+class M(Model):
+    _inherit = 'm'
+    wide = narrowed
+    def f(self):
+        return 2
+    def g(self):
+        return 3
+";
+    let config = config(&["m.f", "m.g", "m.h"], "parts = ''");
+    let read = |p: &str| Ok(if p == "base.py" { BELOW } else { ABOVE }.to_owned());
+    let compiled = compile(&config, &read).unwrap();
+    let code = emit::lib_rs(&config, &compiled);
+    let body = |name: &str| {
+        let from = code.split(&format!("pub fn {name}(")).nth(1).unwrap();
+        from[..from.find("\n}\n").unwrap()].to_owned()
+    };
+    let leaves = |to: &str| {
+        format!("if !rt::call::installed(ctx, \"ext\")? {{\n        return self::{to}(ctx, args);")
+    };
+    let f = body("m__f");
+    assert!(f.contains(&leaves("mixin__f")), "{f}");
+    let wide = body("m__wide_get");
+    assert!(wide.contains(&leaves("m__wide_get__0")), "{wide}");
+    let g = body("m__g");
+    assert!(!g.contains("rt::call::installed"), "{g}");
+}
