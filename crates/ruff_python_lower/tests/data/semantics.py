@@ -2790,3 +2790,23 @@ def case_a_chain_that_ended_stays_at_its_end():
 
 def case_chain_takes_its_iterable_by_position():
     return list(itertools.chain.from_iterable(iterable=[[1]]))
+
+
+def case_a_set_of_texts_is_in_the_order_of_cpython_without_randomness():
+    # Sets that are made when the code runs. What CPython's compiler makes of a
+    # display of constant texts depends on how the code was compiled and loaded.
+    fields = ['payment_state', 'amount_untaxed', 'checked', 'currency_id', 'date', 'invoice_origin', 'state', 'name']
+    names = set(fields)
+    grown = set()
+    for n in range(40):
+        grown.add('field_%d' % n)
+        if n % 7 == 3:
+            grown.discard('field_%d' % (n - 2))
+    wide = set(['caf\u00e9', '\u20ac', 'plain', '', 'sn\U0001F600w'])
+    mixed = set([1, 'one', 2, 'two', 3.0, True])
+    other = set(['date', 'state', 'other'])
+    return [
+        list(names), list(grown), list(wide), list(mixed), list(names & other), list(names | set(['ref', 'user_id'])),
+        list(names - set(['checked'])), [n for n in frozenset(['b', 'a', 'c'])], list({n for n in fields if 'a' in n}),
+        list({'a': 1, 'b': 2}.keys() & set(['b', 'a', 'z'])),
+    ]

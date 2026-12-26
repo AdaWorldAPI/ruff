@@ -2,7 +2,11 @@
 # requires-python = "==3.12.*"
 # dependencies = ["python-dateutil", "markupsafe"]
 # ///
-"""Run every case of semantics.py on CPython: `python3.12 record.py > semantics.expected.tsv`."""
+"""Run every case of semantics.py on CPython.
+
+`PYTHONHASHSEED=0 python3.12 record.py > semantics.expected.tsv`: without the seed a
+set of texts has another order on every run.
+"""
 import semantics
 
 for name in sorted(n for n in dir(semantics) if n.startswith("case_")):
