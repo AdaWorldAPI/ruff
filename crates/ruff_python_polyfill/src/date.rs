@@ -135,7 +135,7 @@ pub struct DateTime {
 }
 
 impl DateTime {
-    fn new(date: Date, [hour, minute, second, microsecond]: [i64; 4]) -> R<Self> {
+    pub(crate) fn new(date: Date, [hour, minute, second, microsecond]: [i64; 4]) -> R<Self> {
         for (part, end, name) in [
             (hour, 24, "hour must be in 0..23"),
             (minute, 60, "minute must be in 0..59"),
@@ -647,6 +647,8 @@ fn strptime(text: &str, format: &str) -> R<DateTime> {
 pub(crate) fn moment(at: &DateTime, name: &'static str, p: &mut Params) -> R<Option<Value>> {
     Ok(Some(match name {
         "date" => Value::Date(at.date),
+        // Of a time of day only midnight is here.
+        "time" if at.parts() == [0; 4] => Value::Builtin("datetime.time.min"),
         "isoformat" => Value::str(at.to_string().replacen(' ', "T", 1)),
         "strftime" => match p.required("format")? {
             Value::Str(template) => Value::str(strftime(at.date, at.parts(), &template)?),

@@ -985,6 +985,15 @@ const TRUE: &str = "rt::Value::Bool(true)";
 const FALSE: &str = "rt::Value::Bool(false)";
 const NONE: &str = "rt::Value::None";
 
+/// Whether a list is written in an expression, at any depth of its tuples.
+fn has_a_list(e: &Expr) -> bool {
+    match e {
+        Expr::List(_) => true,
+        Expr::Tuple(t) => t.elts.iter().any(has_a_list),
+        _ => false,
+    }
+}
+
 impl<'l, 'a> Body<'l, 'a> {
     fn new(l: &'l mut Lowerer<'a>, module: usize, path: &str) -> Self {
         Self {
@@ -1539,6 +1548,7 @@ impl<'l, 'a> Body<'l, 'a> {
             | Expr::BooleanLiteral(_)
             | Expr::NumberLiteral(_)
             | Expr::StringLiteral(_) => self.constant(e),
+            Expr::BytesLiteral(_) => self.bytes(e),
             Expr::UnaryOp(u)
                 if u.op == UnaryOp::USub && matches!(&*u.operand, Expr::NumberLiteral(_)) =>
             {
@@ -1562,11 +1572,48 @@ impl<'l, 'a> Body<'l, 'a> {
         }
     }
 
+    /// A bytes literal, which is the same object each time it is come to.
+    fn bytes(&self, e: &Expr) -> R {
+        let module = &self.l.slice.modules[self.module].name;
+        let key = format!("{module}#{}", e.range().start().to_u32());
+        Ok(format!(
+            "ctx.global({key:?}, |_| Ok({}))?",
+            self.constant(e)?
+        ))
+    }
+
+    /// A literal, or a tuple or a list of such that is made anew each time,
+    /// as `(False, [])` is: nothing in it can show when it was made.
+    fn display(&mut self, e: &Expr) -> R {
+        let made = |this: &mut Self, elts: &[Expr]| -> R {
+            let parts: Vec<_> = elts
+                .iter()
+                .map(|e| this.display(e))
+                .collect::<Result<_, _>>()?;
+            Ok(parts.join(", "))
+        };
+        match e {
+            Expr::List(l) => Ok(format!("rt::Value::list(vec![{}])", made(self, &l.elts)?)),
+            // One without a list anywhere in it is the same one each time.
+            Expr::Tuple(t) if t.elts.iter().any(has_a_list) => {
+                Ok(format!("rt::Value::tuple(vec![{}])", made(self, &t.elts)?))
+            }
+            _ => self.literal(e),
+        }
+    }
+
     fn constant(&self, e: &Expr) -> R {
         Ok(match e {
             Expr::NoneLiteral(_) => NONE.into(),
             Expr::BooleanLiteral(b) => if b.value { TRUE } else { FALSE }.into(),
             Expr::StringLiteral(s) => format!("rt::Value::str({})", string(s.value.to_str())),
+            Expr::BytesLiteral(b) => {
+                let bytes: Vec<String> = b.value.bytes().map(|byte| byte.to_string()).collect();
+                format!(
+                    "rt::Value::Bytes(std::rc::Rc::<[u8]>::from(&[{}][..]))",
+                    bytes.join(", ")
+                )
+            }
             Expr::NumberLiteral(n) => match &n.value {
                 Number::Int(i) => match i.as_i64() {
                     Some(i) => format!("rt::Value::Int({i})"),
@@ -1671,13 +1718,19 @@ impl<'l, 'a> Body<'l, 'a> {
                 base => {
                     let base = self.dotted(base)?;
                     // So is one of a class, and of a primitive that is a value.
+                    let whole = format!("{base}.{}", a.attr);
+                    // Unless the whole of it is a name too, as `datetime.min.time`.
+                    let known = |name: String| polyfill::builtins::NAMES.contains(&&*name);
+                    if self.l.config.names(&whole).any(known) {
+                        return Some(whole);
+                    }
                     let mut names = self.l.config.names(&base);
                     if names.any(|name| polyfill::builtins::CONSTANTS.contains(&&*name))
                         || self.l.class_named(&base).is_some()
                     {
                         return None;
                     }
-                    Some(format!("{base}.{}", a.attr))
+                    Some(whole)
                 }
             },
             _ => None,
@@ -2636,6 +2689,7 @@ impl<'l, 'a> Body<'l, 'a> {
             | Expr::BooleanLiteral(_)
             | Expr::NumberLiteral(_)
             | Expr::StringLiteral(_) => self.constant(e)?,
+            Expr::BytesLiteral(_) => self.bytes(e)?,
             Expr::Name(n) => self.load(e, n.id.as_str())?,
             Expr::Attribute(a) => {
                 if self.dotted(e).is_some() {
@@ -3033,7 +3087,7 @@ impl<'l, 'a> Body<'l, 'a> {
                 // Python evaluates the default before it asks for an item; only
                 // a literal is taken, for which the order does not show.
                 let end = match default {
-                    Some(d) => self.literal(d)?,
+                    Some(d) => self.display(d)?,
                     None => "return Err(rt::Exc::new(\"StopIteration\", \"\"))".into(),
                 };
                 (Box::new(move |p| format!("break {l} {};", p[0])), end)
@@ -3642,7 +3696,6 @@ fn expr_kind(expr: &Expr) -> &'static str {
         Expr::Yield(_) | Expr::YieldFrom(_) => "yield as an expression",
         Expr::Await(_) => "await",
         Expr::TString(_) => "a template string",
-        Expr::BytesLiteral(_) => "bytes",
         Expr::Starred(_) => "a starred expression",
         Expr::EllipsisLiteral(_) => "...",
         _ => "this expression",

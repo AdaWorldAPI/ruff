@@ -29,6 +29,7 @@ pub mod format;
 pub mod host;
 mod iter;
 mod literal;
+pub mod markup;
 pub mod methods;
 pub mod ops;
 pub mod recordset;

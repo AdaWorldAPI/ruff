@@ -35,7 +35,7 @@ pub fn float_repr(f: f64) -> String {
 /// `str(value)`.
 pub fn str(value: &Value) -> String {
     match value {
-        Value::Str(s) => s.to_string(),
+        Value::Str(s) | Value::Markup(s) => s.to_string(),
         Value::Date(d) => d.to_string(),
         Value::DateTime(d) => d.to_string(),
         Value::Span(n) => crate::date::span_str(*n),
@@ -124,6 +124,7 @@ pub fn repr(value: &Value) -> String {
         Value::Int(i) => i.to_string(),
         Value::Float(f) => float_repr(*f),
         Value::Str(s) => quoted(s),
+        Value::Markup(s) => format!("Markup({})", quoted(s)),
         Value::Date(d) => d.repr(),
         Value::DateTime(d) => d.repr(),
         Value::Bytes(b) => bytes_repr(b),
@@ -442,7 +443,7 @@ pub fn format(value: &Value, spec: &str) -> R<String> {
             let sign = if *i < 0 { "-" } else { "" };
             (format!("{sign}{:x}", i.unsigned_abs()), true)
         }
-        ("s" | "", Value::Str(s)) => (
+        ("s" | "", Value::Str(s) | Value::Markup(s)) => (
             s.chars().take(precision.unwrap_or(usize::MAX)).collect(),
             false,
         ),
