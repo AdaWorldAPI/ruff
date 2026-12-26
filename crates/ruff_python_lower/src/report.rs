@@ -267,6 +267,9 @@ fn by_hand<'a>(
 pub struct Report {
     pub source_revision: String,
     pub roots: Vec<String>,
+    /// `slice.named`, where the config has any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub named: Vec<String>,
     pub lowered: usize,
     pub not_lowered: usize,
     /// `qualified name` to `path:first-last`.
@@ -306,6 +309,7 @@ pub fn report(config: &Config, compiled: &Compiled) -> Report {
     Report {
         source_revision: config.source_revision.clone(),
         roots: config.slice.roots.clone(),
+        named: config.slice.named.clone(),
         lowered: program.units.len() - not_lowered,
         not_lowered,
         units: program

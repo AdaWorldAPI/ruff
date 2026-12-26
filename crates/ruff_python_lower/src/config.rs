@@ -63,6 +63,12 @@ pub struct Slice {
     pub modules: Vec<Module>,
     /// `model.method` or `module.function`. What they reach is compiled too.
     pub roots: Vec<String>,
+    /// More roots, written like `roots`, that are compiled so that each has a
+    /// body under its name and that nothing calls where the program runs. What
+    /// only they reach is compiled like the rest, and `others` leaves out who
+    /// redefines it: a definition that never runs is replaced by nobody.
+    #[serde(default)]
+    pub named: Vec<String>,
     /// The classes that are no models: each by its qualified name, or all of a
     /// module by the name of that.
     #[serde(default)]

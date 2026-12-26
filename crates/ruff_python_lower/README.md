@@ -18,6 +18,9 @@ One TOML file, and nothing else, names the application:
   searched for what else has a say in a compiled model: a method or a field that
   is defined again, and a method that the framework calls by itself
   (`api.constrains`, `api.depends`, `api.ondelete`, `api.onchange`).
+  `named` are more roots that get a body under their name and that nothing
+  calls where the program runs: what only they reach is compiled like the rest,
+  and `others` leaves out who defines it again.
   `classes` are the classes that are no models, by qualified name or by module.
   A module with `beside = true` is read next to the config file, as one of
   Python's own library.

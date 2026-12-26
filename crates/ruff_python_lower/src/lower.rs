@@ -153,6 +153,8 @@ pub struct Program {
     pub classes: BTreeSet<String>,
     /// The texts for people that a call of `_()` writes out, by module.
     pub terms: BTreeSet<(String, String)>,
+    /// The units that only `slice.named` reaches.
+    pub named: BTreeSet<Unit>,
 }
 
 type R<T = String> = Result<T, Residual>;
@@ -460,7 +462,28 @@ impl<'a> Lowerer<'a> {
 
     /// Compile the roots and everything they reach.
     pub fn run(mut self) -> anyhow::Result<Program> {
-        for root in &self.config.slice.roots {
+        let config = self.config;
+        self.reach(&config.slice.roots)?;
+        let run = self.seen.clone();
+        self.reach(&config.slice.named)?;
+        self.out.named = self.seen.difference(&run).cloned().collect();
+        self.out.units.sort_by(|a, b| a.unit.cmp(&b.unit));
+        let mut names = BTreeMap::new();
+        for unit in &self.out.units {
+            if let Some(other) = names.insert(&unit.ident, &unit.qualified) {
+                anyhow::bail!(
+                    "{other} and {} would both be the Rust function {}",
+                    unit.qualified,
+                    unit.ident
+                );
+            }
+        }
+        Ok(self.out)
+    }
+
+    /// Compile `roots` and everything they reach that is not compiled yet.
+    fn reach(&mut self, roots: &[String]) -> anyhow::Result<()> {
+        for root in roots {
             // A class, or a member of one that only the host names.
             if self.slice.classes.contains_key(root) {
                 self.class(root);
@@ -498,18 +521,7 @@ impl<'a> Lowerer<'a> {
         while let Some(unit) = self.queue.pop_front() {
             self.unit(unit);
         }
-        self.out.units.sort_by(|a, b| a.unit.cmp(&b.unit));
-        let mut names = BTreeMap::new();
-        for unit in &self.out.units {
-            if let Some(other) = names.insert(&unit.ident, &unit.qualified) {
-                anyhow::bail!(
-                    "{other} and {} would both be the Rust function {}",
-                    unit.qualified,
-                    unit.ident
-                );
-            }
-        }
-        Ok(self.out)
+        Ok(())
     }
 
     fn enqueue(&mut self, unit: Unit) {
