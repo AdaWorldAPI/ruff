@@ -16,13 +16,82 @@ const PERTURB_SHIFT: u32 = 5;
 /// The slots of an empty set.
 const SMALLEST: usize = 8;
 
-/// What `hash()` gives for a value whose hash is the same on every run of
-/// CPython 3.12: an integer, and a float that is one. A text hashes
-/// differently on every run, so a set that holds one has no order to follow.
+/// SipHash-1-3 of some bytes with a key of zeros, which is how CPython 3.12
+/// hashes bytes when `PYTHONHASHSEED=0` takes the randomness away.
+fn siphash13(bytes: &[u8]) -> u64 {
+    fn round(v: &mut [u64; 4]) {
+        v[0] = v[0].wrapping_add(v[1]);
+        v[2] = v[2].wrapping_add(v[3]);
+        v[1] = v[1].rotate_left(13) ^ v[0];
+        v[3] = v[3].rotate_left(16) ^ v[2];
+        v[0] = v[0].rotate_left(32);
+        v[2] = v[2].wrapping_add(v[1]);
+        v[0] = v[0].wrapping_add(v[3]);
+        v[1] = v[1].rotate_left(17) ^ v[2];
+        v[3] = v[3].rotate_left(21) ^ v[0];
+        v[2] = v[2].rotate_left(32);
+    }
+    let mut v = [
+        0x736f_6d65_7073_6575_u64,
+        0x646f_7261_6e64_6f6d,
+        0x6c79_6765_6e65_7261,
+        0x7465_6462_7974_6573,
+    ];
+    let (words, rest) = bytes.as_chunks::<8>();
+    for word in words {
+        let word = u64::from_le_bytes(*word);
+        v[3] ^= word;
+        round(&mut v);
+        v[0] ^= word;
+    }
+    // The bytes that are left, and the length in the highest byte.
+    let rest = rest.iter().rev();
+    let last = rest.fold(0, |all, b| all << 8 | u64::from(*b)) | (bytes.len() as u64) << 56;
+    v[3] ^= last;
+    round(&mut v);
+    v[0] ^= last;
+    v[2] ^= 0xff;
+    (0..3).for_each(|_| round(&mut v));
+    (v[0] ^ v[1]) ^ (v[2] ^ v[3])
+}
+
+/// `hash(text)` of CPython 3.12 with `PYTHONHASHSEED=0`: of the characters as
+/// CPython keeps them, in one, two or four bytes each, whichever the widest
+/// of them needs.
+fn text_hash(text: &str) -> i64 {
+    if text.is_empty() {
+        return 0;
+    }
+    let widest = text.chars().map(u32::from).max().unwrap_or_default();
+    let bytes: Vec<u8> = match widest {
+        0..=0xff => text
+            .chars()
+            .map(|c| u32::from(c).to_le_bytes()[0])
+            .collect(),
+        0x100..=0xffff => {
+            let pairs = text.chars().map(|c| u32::from(c).to_le_bytes());
+            pairs.flat_map(|b| [b[0], b[1]]).collect()
+        }
+        _ => text
+            .chars()
+            .flat_map(|c| u32::from(c).to_le_bytes())
+            .collect(),
+    };
+    match i64::from_ne_bytes(siphash13(&bytes).to_ne_bytes()) {
+        -1 => -2,
+        hash => hash,
+    }
+}
+
+/// What `hash()` gives for a value in CPython 3.12: an integer, a float that
+/// is one, and a text. A text hashes differently on every run unless
+/// `PYTHONHASHSEED` is set: its hash here is the one of `PYTHONHASHSEED=0`,
+/// so that a set of texts has the order of a run that can be repeated.
 pub(crate) fn hash_of(value: &Value) -> Option<i64> {
     // `hash(n)` is `n` modulo 2**61 - 1 with the sign of `n`, and never -1.
     const MODULUS: i128 = (1 << 61) - 1;
     let number = match value {
+        Value::Str(text) | Value::Markup(text) => return Some(text_hash(text)),
         Value::Int(i) => i128::from(*i),
         Value::Bool(b) => i128::from(*b),
         // A member of an `IntEnum` is its number.
@@ -346,6 +415,37 @@ impl Table {
             if !self.discard(hash, &key) {
                 self.add(hash, key);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `PYTHONHASHSEED=0 python3.12 -c "print(hash(text))"`.
+    #[test]
+    fn a_text_hashes_as_in_cpython_without_randomness() {
+        let known = [
+            ("", 0),
+            ("a", 4_644_417_185_603_328_019),
+            ("abc", -4_594_863_902_769_663_758),
+            ("payment_state", 5_904_249_261_373_346_317),
+            ("exactly8", -7_020_876_967_557_843_569),
+            ("nine char", 519_735_795_932_392_509),
+            (
+                "a longer text of more than sixteen bytes",
+                2_697_759_004_767_251_095,
+            ),
+            // One byte for each character, then two, then four.
+            ("caf\u{e9}", 137_524_001_917_817_222),
+            ("\u{ff}", 3_476_900_567_878_811_119),
+            ("\u{100}", 75_343_234_424_780_393),
+            ("\u{20ac} uro", -3_923_655_949_318_862_083),
+            ("sn\u{1F600}w", -673_307_699_730_653_730),
+        ];
+        for (text, hash) in known {
+            assert_eq!(hash_of(&Value::str(text)), Some(hash), "{text:?}");
         }
     }
 }
