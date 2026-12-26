@@ -2594,30 +2594,6 @@ def case_not_lowered_is_a_getter_that_the_class_renamed():
     return Shadowing().shown
 
 
-def case_a_markup_escapes_what_it_takes_in():
-    safe = Markup('<i>%s</i>') % '<b>'
-    return [
-        safe, escape('a & "b"'), escape(safe) == safe, Markup('<p>%s %s %d%%</p>') % ('<', safe, 3),
-        Markup('%(a)s') % {'a': "'"}, safe + '<', '<' + safe, Markup(', ').join(['<', safe]),
-        Markup('{} {x}').format('<', x=safe), str(safe), isinstance(safe, str), isinstance(safe, Markup),
-        isinstance('a', Markup), Markup(' <p> ').strip(), safe == '<i>&lt;b&gt;</i>', bool(Markup('')), len(safe),
-        escape(3), escape(None), Markup(5), {safe: 1}['<i>&lt;b&gt;</i>'], Markup('a-b').replace('-', '>'),
-        Markup('a,b').split(','), '&' in safe, Markup(),
-    ]
-
-
-def case_what_message_posting_reads_of_python():
-    return [
-        datetime.min, datetime.min.time() == time.min, datetime.min < datetime(2024, 1, 1), max(datetime.min, datetime(2024, 1, 1)),
-        textwrap.shorten('  a short   text ', width=30), textwrap.shorten('fits', 10),
-        b'bytes', len(b'bytes'), b'a' + b'b', b'' or 'empty', b'caf\xc3\xa9'.decode(), b'a'.decode('utf-8'),
-    ]
-
-
-def case_not_lowered_is_a_text_that_shorten_cuts():
-    return textwrap.shorten('a text that is far too long for it', width=12)
-
-
 def scrambled(state):
     """The next of a row of numbers that look random and are not."""
     return (state * 1103515245 + 12345) % 2147483648
@@ -2710,6 +2686,30 @@ def case_a_member_of_an_enumeration_is_its_number_in_a_set():
     words = set(['a', 'b', 'c'])
     words ^= set(['b', 'd'])
     return [list(numbers), list({1, 2}.difference([Rank.ONE])), sorted(words), len({Rank.ONE, 1, True})]
+
+
+def case_a_markup_escapes_what_it_takes_in():
+    safe = Markup('<i>%s</i>') % '<b>'
+    return [
+        safe, escape('a & "b"'), escape(safe) == safe, Markup('<p>%s %s %d%%</p>') % ('<', safe, 3),
+        Markup('%(a)s') % {'a': "'"}, safe + '<', '<' + safe, Markup(', ').join(['<', safe]),
+        Markup('{} {x}').format('<', x=safe), str(safe), isinstance(safe, str), isinstance(safe, Markup),
+        isinstance('a', Markup), Markup(' <p> ').strip(), safe == '<i>&lt;b&gt;</i>', bool(Markup('')), len(safe),
+        escape(3), escape(None), Markup(5), {safe: 1}['<i>&lt;b&gt;</i>'], Markup('a-b').replace('-', '>'),
+        Markup('a,b').split(','), '&' in safe, Markup(),
+    ]
+
+
+def case_what_message_posting_reads_of_python():
+    return [
+        datetime.min, datetime.min.time() == time.min, datetime.min < datetime(2024, 1, 1), max(datetime.min, datetime(2024, 1, 1)),
+        textwrap.shorten('  a short   text ', width=30), textwrap.shorten('fits', 10),
+        b'bytes', len(b'bytes'), b'a' + b'b', b'' or 'empty', b'caf\xc3\xa9'.decode(), b'a'.decode('utf-8'),
+    ]
+
+
+def case_not_lowered_is_a_text_that_shorten_cuts():
+    return textwrap.shorten('a text that is far too long for it', width=12)
 
 
 def _the_same_bytes(given=b'distinct bytes'):
