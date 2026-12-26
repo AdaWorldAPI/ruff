@@ -1109,6 +1109,45 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_a_set_of_integers_is_in_the_order_of_cpython")
 }
 
+/// `semantics.case_a_set_of_texts_is_in_the_order_of_cpython_without_randomness`, semantics.py:2795-2812
+pub fn semantics__case_a_set_of_texts_is_in_the_order_of_cpython_without_randomness(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_set_of_texts_is_in_the_order_of_cpython_without_randomness", args);
+p.finish()?;
+let mut l_fields = rt::Value::Unbound;
+let mut l_grown = rt::Value::Unbound;
+let mut l_mixed = rt::Value::Unbound;
+let mut l_n = rt::Value::Unbound;
+let mut l_names = rt::Value::Unbound;
+let mut l_other = rt::Value::Unbound;
+let mut l_wide = rt::Value::Unbound;
+l_fields = rt::Value::list(vec![rt::Value::str("payment_state"), rt::Value::str("amount_untaxed"), rt::Value::str("checked"), rt::Value::str("currency_id"), rt::Value::str("date"), rt::Value::str("invoice_origin"), rt::Value::str("state"), rt::Value::str("name")]);
+l_names = rt::builtins::call(ctx, "set", rt::Args::new().pos(rt::call::load(&l_fields, "fields")?))?;
+l_grown = rt::builtins::call(ctx, "set", rt::Args::new())?;
+{
+let mut it1 = rt::builtins::iterate(ctx, &rt::builtins::call(ctx, "range", rt::Args::new().pos(rt::Value::Int(40)))?)?;
+while let Some(v2) = it1.next()? {
+l_n = v2;
+rt::ops::call_method(ctx, &rt::call::load(&l_grown, "grown")?, "add", rt::Args::new().pos(rt::ops::binary(rt::ops::Op::Mod, &rt::Value::str("field_%d"), &rt::call::load(&l_n, "n")?)?))?;
+if { let c3 = rt::ops::binary(rt::ops::Op::Mod, &rt::call::load(&l_n, "n")?, &rt::Value::Int(7))?; let c4 = rt::Value::Int(3); rt::ops::eq(&c3, &c4)? } {
+rt::ops::call_method(ctx, &rt::call::load(&l_grown, "grown")?, "discard", rt::Args::new().pos(rt::ops::binary(rt::ops::Op::Mod, &rt::Value::str("field_%d"), &rt::ops::binary(rt::ops::Op::Sub, &rt::call::load(&l_n, "n")?, &rt::Value::Int(2))?)?))?;
+}
+}
+}
+l_wide = rt::builtins::call(ctx, "set", rt::Args::new().pos(rt::Value::list(vec![rt::Value::str("café"), rt::Value::str("€"), rt::Value::str("plain"), rt::Value::str(""), rt::Value::str("sn😀w")])))?;
+l_mixed = rt::builtins::call(ctx, "set", rt::Args::new().pos(rt::Value::list(vec![rt::Value::Int(1), rt::Value::str("one"), rt::Value::Int(2), rt::Value::str("two"), rt::Value::Float(3.0f64), rt::Value::Bool(true)])))?;
+l_other = rt::builtins::call(ctx, "set", rt::Args::new().pos(rt::Value::list(vec![rt::Value::str("date"), rt::Value::str("state"), rt::Value::str("other")])))?;
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_names, "names")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_grown, "grown")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_wide, "wide")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_mixed, "mixed")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::ops::binary(rt::ops::Op::BitAnd, &rt::call::load(&l_names, "names")?, &rt::call::load(&l_other, "other")?)?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::ops::binary(rt::ops::Op::BitOr, &rt::call::load(&l_names, "names")?, &rt::builtins::call(ctx, "set", rt::Args::new().pos(rt::Value::list(vec![rt::Value::str("ref"), rt::Value::str("user_id")])))?)?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::ops::binary(rt::ops::Op::Sub, &rt::call::load(&l_names, "names")?, &rt::builtins::call(ctx, "set", rt::Args::new().pos(rt::Value::list(vec![rt::Value::str("checked")])))?)?))?, { let mut x5: Vec<rt::Value> = Vec::new(); let mut it6 = rt::builtins::iterate(ctx, &rt::builtins::call(ctx, "frozenset", rt::Args::new().pos(rt::Value::list(vec![rt::Value::str("b"), rt::Value::str("a"), rt::Value::str("c")])))?)?; let mut l_n = rt::Value::Unbound;
+while let Some(v7) = it6.next()? { l_n = v7;
+x5.push(rt::call::load(&l_n, "n")?); } rt::Value::list(x5) }, rt::builtins::call(ctx, "list", rt::Args::new().pos({ let mut x8: Vec<rt::Value> = Vec::new(); let mut it9 = rt::builtins::iterate(ctx, &rt::call::load(&l_fields, "fields")?)?; let mut l_n = rt::Value::Unbound;
+while let Some(v10) = it9.next()? { l_n = v10;
+if { let c11 = rt::Value::str("a"); let c12 = rt::call::load(&l_n, "n")?; rt::ops::contains(ctx, &c12, &c11)? } { x8.push(rt::call::load(&l_n, "n")?); } } rt::Value::set(rt::Set::collect(x8)?) }))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::ops::binary(rt::ops::Op::BitAnd, &rt::ops::call_method(ctx, &{ let mut d13 = rt::Dict::default(); d13.insert(rt::Value::str("a"), rt::Value::Int(1))?; d13.insert(rt::Value::str("b"), rt::Value::Int(2))?; rt::Value::dict(d13) }, "keys", rt::Args::new())?, &rt::builtins::call(ctx, "set", rt::Args::new().pos(rt::Value::list(vec![rt::Value::str("b"), rt::Value::str("a"), rt::Value::str("z")])))?)?))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_set_of_texts_is_in_the_order_of_cpython_without_randomness")
+}
+
 /// `semantics.case_a_set_takes_other_things_in_as_cpython_does`, semantics.py:2643-2657
 pub fn semantics__case_a_set_takes_other_things_in_as_cpython_does(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -10089,6 +10128,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_a_replacement_names_what_was_matched", semantics__case_a_replacement_names_what_was_matched),
     ("semantics.case_a_set_is_tidied_after_items_are_taken_out_one_by_one", semantics__case_a_set_is_tidied_after_items_are_taken_out_one_by_one),
     ("semantics.case_a_set_of_integers_is_in_the_order_of_cpython", semantics__case_a_set_of_integers_is_in_the_order_of_cpython),
+    ("semantics.case_a_set_of_texts_is_in_the_order_of_cpython_without_randomness", semantics__case_a_set_of_texts_is_in_the_order_of_cpython_without_randomness),
     ("semantics.case_a_set_takes_other_things_in_as_cpython_does", semantics__case_a_set_takes_other_things_in_as_cpython_does),
     ("semantics.case_a_span_without_an_opposite", semantics__case_a_span_without_an_opposite),
     ("semantics.case_a_tee_is_asked_while_it_asks", semantics__case_a_tee_is_asked_while_it_asks),
