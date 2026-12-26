@@ -3,6 +3,7 @@ case_a_dictionary_class_is_a_dictionary_in_all_it_does	[6, 1, None, False, 1, Fa
 case_a_dictionary_that_holds_itself_is_equal_to_itself	[True, True, True, None]
 case_a_lambda_is_a_default	[True, [(1, [1, 1]), (2, [2])], [(1, [1, 3]), (0, [2])], [('1', [1]), ('2', [2])]]
 case_a_loop_sees_what_it_appends	[[1, 2, 3, 4, 5, 'completed'], 5, 8]
+case_a_markup_escapes_what_it_takes_in	[Markup('<i>&lt;b&gt;</i>'), Markup('a &amp; &#34;b&#34;'), True, Markup('<p>&lt; <i>&lt;b&gt;</i> 3%</p>'), Markup('&#39;'), Markup('<i>&lt;b&gt;</i>&lt;'), Markup('&lt;<i>&lt;b&gt;</i>'), Markup('&lt;, <i>&lt;b&gt;</i>'), Markup('&lt; <i>&lt;b&gt;</i>'), '<i>&lt;b&gt;</i>', True, True, False, Markup('<p>'), True, False, 16, Markup('3'), Markup('None'), Markup('5'), 1, Markup('a&gt;b'), [Markup('a'), Markup('b')], True, Markup('')]
 case_a_module_is_imported_before_its_function_is_called	['touched', ['hooked']]
 case_a_partial_function	[[1, 2, (), {'x': 3, 'y': 4}], [1, 5, (6,), {'x': 3, 'y': 7, 'z': 8}], [1, 9, (), {'x': 3, 'y': 4}], 3, 'DOUBLE P', 'DOUBLE Q', 'r', "type 'partial' takes at least one argument", 'the first argument must be callable']
 case_a_partial_function_is_not_bound	['ok', 'ok', 'BAC']
@@ -148,6 +149,7 @@ case_not_lowered_is_a_name_bound_twice	2
 case_not_lowered_is_a_nan_in_a_sequence	[0, 1]
 case_not_lowered_is_a_space_in_a_repetition	False
 case_not_lowered_is_a_span_of_centuries_in_seconds	-9223372036854.775
+case_not_lowered_is_a_text_that_shorten_cuts	'a text [...]'
 case_not_lowered_is_a_zero_of_json_with_a_sign	[0]
 case_not_lowered_is_an_error	'n=1'
 case_not_lowered_is_an_import_for_what_is_around	True
@@ -213,6 +215,7 @@ case_unhashable	!TypeError
 case_verbose_patterns	[[True, False, True], [['B', 'desc', None], ['a', 'desc', 'nulls last'], None, None, None, None], [True, True, False, False]]
 case_views_and_sets_compare	[True, True, True, False, True, False, False, False]
 case_what_can_be_called	[True, True, True, True, False, True, True, True, False, False, False, False, True]
+case_what_message_posting_reads_of_python	[datetime.datetime(1, 1, 1, 0, 0), True, True, datetime.datetime(2024, 1, 1, 0, 0), 'a short text', 'fits', b'bytes', 5, b'ab', 'empty', 'café', 'a']
 case_with_an_exit_stack	[('enter', 'first'), 'v', ('enter', 0), ('enter', 1), 'body', ('exit', 1, 104), ('exit', 0, 103), ('exit', 'first', 101), 'open', 'open', ('caught', 'again'), 'closed', ('caught', 'ends'), 'closed', 'after', 'ended', (3, None)]
 case_with_branches	[[('enter', 'inner'), ('enter', 'second'), 7, 'still inside', ('exit', 'second', 102), ('exit', 'inner', 101), 'chosen'], [0], ['no yield', 'did not yield', ('enter', 'inner'), ('enter', 'second'), 'through both']]
 case_with_enters_some_managers_again	[('enter', 'before'), ('null', True), ('enter', 0), ('exit', 0, 103), ('exit', 'before', 101), ('null', True), ('enter', 1), ('exit', 1, 107)]

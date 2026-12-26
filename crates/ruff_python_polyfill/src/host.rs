@@ -98,6 +98,24 @@ pub trait Host {
         Ok(true)
     }
 
+    /// The identifier of a record that is none of the database, which
+    /// `records.browse([False])` is one of: as false as 0, unless the host has
+    /// such records and reads their fields.
+    fn placeholder(&self, _ctx: &Ctx, _records: &Records) -> R<i64> {
+        Ok(0)
+    }
+
+    /// Whether the class of `model` is or derives from that of `of`, which
+    /// `isinstance(records, registry[of])` asks.
+    fn model_derives(&self, model: &str, of: &str) -> R<bool> {
+        if model == of {
+            return Ok(true);
+        }
+        Err(Exc::not_lowered(format!(
+            "whether {model} derives from {of}"
+        )))
+    }
+
     /// `model in env`: whether there is such a model.
     fn has_model(&self, model: &str) -> R<bool> {
         Err(Exc::not_lowered(format!("whether {model} is a model")))

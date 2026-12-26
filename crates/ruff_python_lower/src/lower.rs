@@ -1538,7 +1538,8 @@ impl<'l, 'a> Body<'l, 'a> {
             Expr::NoneLiteral(_)
             | Expr::BooleanLiteral(_)
             | Expr::NumberLiteral(_)
-            | Expr::StringLiteral(_) => self.constant(e),
+            | Expr::StringLiteral(_)
+            | Expr::BytesLiteral(_) => self.constant(e),
             Expr::UnaryOp(u)
                 if u.op == UnaryOp::USub && matches!(&*u.operand, Expr::NumberLiteral(_)) =>
             {
@@ -1567,6 +1568,13 @@ impl<'l, 'a> Body<'l, 'a> {
             Expr::NoneLiteral(_) => NONE.into(),
             Expr::BooleanLiteral(b) => if b.value { TRUE } else { FALSE }.into(),
             Expr::StringLiteral(s) => format!("rt::Value::str({})", string(s.value.to_str())),
+            Expr::BytesLiteral(b) => {
+                let bytes: Vec<String> = b.value.bytes().map(|byte| byte.to_string()).collect();
+                format!(
+                    "rt::Value::Bytes(std::rc::Rc::<[u8]>::from(&[{}][..]))",
+                    bytes.join(", ")
+                )
+            }
             Expr::NumberLiteral(n) => match &n.value {
                 Number::Int(i) => match i.as_i64() {
                     Some(i) => format!("rt::Value::Int({i})"),
@@ -1671,13 +1679,19 @@ impl<'l, 'a> Body<'l, 'a> {
                 base => {
                     let base = self.dotted(base)?;
                     // So is one of a class, and of a primitive that is a value.
+                    let whole = format!("{base}.{}", a.attr);
+                    // Unless the whole of it is a name too, as `datetime.min.time`.
+                    let known = |name: String| polyfill::builtins::NAMES.contains(&&*name);
+                    if self.l.config.names(&whole).any(known) {
+                        return Some(whole);
+                    }
                     let mut names = self.l.config.names(&base);
                     if names.any(|name| polyfill::builtins::CONSTANTS.contains(&&*name))
                         || self.l.class_named(&base).is_some()
                     {
                         return None;
                     }
-                    Some(format!("{base}.{}", a.attr))
+                    Some(whole)
                 }
             },
             _ => None,
@@ -2635,7 +2649,8 @@ impl<'l, 'a> Body<'l, 'a> {
             Expr::NoneLiteral(_)
             | Expr::BooleanLiteral(_)
             | Expr::NumberLiteral(_)
-            | Expr::StringLiteral(_) => self.constant(e)?,
+            | Expr::StringLiteral(_)
+            | Expr::BytesLiteral(_) => self.constant(e)?,
             Expr::Name(n) => self.load(e, n.id.as_str())?,
             Expr::Attribute(a) => {
                 if self.dotted(e).is_some() {
@@ -3642,7 +3657,6 @@ fn expr_kind(expr: &Expr) -> &'static str {
         Expr::Yield(_) | Expr::YieldFrom(_) => "yield as an expression",
         Expr::Await(_) => "await",
         Expr::TString(_) => "a template string",
-        Expr::BytesLiteral(_) => "bytes",
         Expr::Starred(_) => "a starred expression",
         Expr::EllipsisLiteral(_) => "...",
         _ => "this expression",

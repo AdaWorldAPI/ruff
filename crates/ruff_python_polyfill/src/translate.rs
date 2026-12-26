@@ -149,7 +149,7 @@ pub(crate) fn text(ctx: &Ctx, module: &str, language: &str, args: Args) -> R {
     };
     // A list is written as people do.
     let shown = |value: &Value| match value {
-        Value::Str(_) => Ok(value.clone()),
+        Value::Str(_) | Value::Markup(_) => Ok(value.clone()),
         value if crate::iter::is_iterable(value) => {
             let args = Args::new().pos(Value::None).pos(value.clone());
             let args = args.kw("lang_code", Value::str(language));
@@ -170,14 +170,27 @@ pub(crate) fn text(ctx: &Ctx, module: &str, language: &str, args: Args) -> R {
     } else {
         return Ok(Value::Str(term.unwrap_or(source)));
     };
+    // With a markup among what it is given, the term is escaped and what
+    // comes of it is a markup.
+    let safe = match &given {
+        Value::Tuple(all) => all.iter().any(|v| matches!(v, Value::Markup(_))),
+        given => given.with_dict(|d| d.map.values().any(|v| matches!(v, Value::Markup(_)))),
+    };
+    let format = |template: &str| {
+        if safe {
+            crate::markup::percent(&crate::markup::escape_text(template), &given)
+        } else {
+            crate::format::percent(template, &given)
+        }
+    };
     if let Some(term) = term {
-        match crate::format::percent(&term, &given) {
+        match format(&term) {
             // A bad translation does not take the message away.
             Err(e) if matches!(&*e.kind, "TypeError" | "ValueError" | "KeyError") => {}
             done => return done,
         }
     }
-    crate::format::percent(&source, &given)
+    format(&source)
 }
 
 #[cfg(test)]

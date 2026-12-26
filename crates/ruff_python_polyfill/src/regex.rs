@@ -310,7 +310,7 @@ fn pattern(value: &Value) -> R<Rc<str>> {
 
 fn text(value: &Value) -> R<Rc<str>> {
     match value {
-        Value::Str(s) => Ok(Rc::clone(s)),
+        Value::Str(s) | Value::Markup(s) => Ok(Rc::clone(s)),
         other => Err(Exc::type_error(format!(
             "expected string or bytes-like object, got '{}'",
             other.type_name()

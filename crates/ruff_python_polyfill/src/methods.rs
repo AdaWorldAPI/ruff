@@ -18,6 +18,7 @@ pub const NAMES: &[&str] = &[
     "count",
     "date",
     "debug",
+    "decode",
     "difference",
     "discard",
     "encode",
@@ -38,7 +39,6 @@ pub const NAMES: &[&str] = &[
     "info",
     "insert",
     "intersection",
-    "isEnabledFor",
     "is_integer",
     "isalnum",
     "isalpha",
@@ -134,7 +134,7 @@ fn words(text: &str, most: usize, backwards: bool) -> Vec<&str> {
 
 fn text(value: &Value) -> R<Rc<str>> {
     match value {
-        Value::Str(s) => Ok(Rc::clone(s)),
+        Value::Str(s) | Value::Markup(s) => Ok(Rc::clone(s)),
         other => Err(Exc::type_error(format!(
             "expected str, got {}",
             other.type_name()
@@ -166,6 +166,9 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
     }
     if let (Value::Str(template), "format") = (value, name) {
         return crate::format::template(template, &args);
+    }
+    if let Value::Markup(text) = value {
+        return crate::markup::method(ctx, text, name, args);
     }
     let mut p = Params::new(name, args);
     let missing = || ops::no_attribute(value, name);
@@ -419,6 +422,20 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             }
             _ => return Err(missing()),
         },
+        // As UTF-8, which is what it is where nothing else is said.
+        Value::Bytes(b) if name == "decode" => {
+            let named = p.optional("encoding")?.map(|e| text(&e)).transpose()?;
+            if named.is_some_and(|named| !matches!(&*named, "utf-8" | "utf8" | "UTF-8")) {
+                return Err(Exc::not_lowered("decode() of anything but UTF-8"));
+            }
+            if p.optional("errors")?.is_some() {
+                return Err(Exc::not_lowered("decode() with errors="));
+            }
+            match std::str::from_utf8(b) {
+                Ok(decoded) => Value::str(decoded),
+                Err(_) => return Err(Exc::not_lowered("decode() of what is not UTF-8")),
+            }
+        }
         Value::Str(s) => match name {
             "startswith" | "endswith" => {
                 let prefix = p.required("prefix")?;
