@@ -2810,3 +2810,18 @@ def case_a_set_of_texts_is_in_the_order_of_cpython_without_randomness():
         list(names - set(['checked'])), [n for n in frozenset(['b', 'a', 'c'])], list({n for n in fields if 'a' in n}),
         list({'a': 1, 'b': 2}.keys() & set(['b', 'a', 'z'])),
     ]
+
+
+def case_a_method_of_what_another_module_has():
+    return [hooks.PAIR.findall('a=1 b=2 c'), reaches('x=3').group(2), reaches('x')]
+
+
+def reaches(text):
+    from hooks import PAIR
+    return PAIR.search(text)
+
+
+def case_next_with_an_empty_dictionary():
+    found = [next((d for d in ({'a': 1}, {}) if d.get(key)), {}) for key in 'ab']
+    found[1]['c'] = 2
+    return found + [next((d for d in ()), {})]

@@ -153,6 +153,8 @@ pub struct Program {
     pub classes: BTreeSet<String>,
     /// The texts for people that a call of `_()` writes out, by module.
     pub terms: BTreeSet<(String, String)>,
+    /// The units that only `slice.named` reaches.
+    pub named: BTreeSet<Unit>,
 }
 
 type R<T = String> = Result<T, Residual>;
@@ -451,6 +453,29 @@ impl<'a> Lowerer<'a> {
         !has.is_empty()
     }
 
+    /// Whether a qualified name is what a module of the slice has once.
+    fn is_a_constant(&self, name: &str) -> bool {
+        let known = |name: &str| {
+            polyfill::builtins::NAMES.contains(&name)
+                || self.slice.classes.contains_key(name)
+                || self.config.boundary.functions.iter().any(|f| f == name)
+        };
+        for name in self.config.names(name) {
+            if self.config.aliases.contains_key(&name) {
+                continue;
+            }
+            if known(&name) {
+                return false;
+            }
+            if let Some((owner, last)) = name.rsplit_once('.')
+                && let Some(module) = self.slice.module(owner)
+            {
+                return self.slice.modules[module].constant(last).is_some();
+            }
+        }
+        false
+    }
+
     /// The class that a qualified name means.
     fn class_named(&self, name: &str) -> Option<String> {
         self.config
@@ -460,7 +485,40 @@ impl<'a> Lowerer<'a> {
 
     /// Compile the roots and everything they reach.
     pub fn run(mut self) -> anyhow::Result<Program> {
-        for root in &self.config.slice.roots {
+        let config = self.config;
+        self.reach(&config.slice.roots)?;
+        let run = self.seen.clone();
+        // A body under the name of what the host answers would be found before
+        // the host is asked, by the callers that the boundary cut off.
+        // Only a method of a model is: `calls` says nothing of a function or of a
+        // class that is no model.
+        let cut = config.slice.named.iter().find(|root| {
+            root.rsplit_once('.').is_some_and(|(model, name)| {
+                !self.definitions(model, name).is_empty() && config.boundary.cuts(model, name)
+            })
+        });
+        if let Some(root) = cut {
+            anyhow::bail!("[slice] names {root}, which [boundary] has the host answer");
+        }
+        self.reach(&config.slice.named)?;
+        self.out.named = self.seen.difference(&run).cloned().collect();
+        self.out.units.sort_by(|a, b| a.unit.cmp(&b.unit));
+        let mut names = BTreeMap::new();
+        for unit in &self.out.units {
+            if let Some(other) = names.insert(&unit.ident, &unit.qualified) {
+                anyhow::bail!(
+                    "{other} and {} would both be the Rust function {}",
+                    unit.qualified,
+                    unit.ident
+                );
+            }
+        }
+        Ok(self.out)
+    }
+
+    /// Compile `roots` and everything they reach that is not compiled yet.
+    fn reach(&mut self, roots: &[String]) -> anyhow::Result<()> {
+        for root in roots {
             // A class, or a member of one that only the host names.
             if self.slice.classes.contains_key(root) {
                 self.class(root);
@@ -498,18 +556,7 @@ impl<'a> Lowerer<'a> {
         while let Some(unit) = self.queue.pop_front() {
             self.unit(unit);
         }
-        self.out.units.sort_by(|a, b| a.unit.cmp(&b.unit));
-        let mut names = BTreeMap::new();
-        for unit in &self.out.units {
-            if let Some(other) = names.insert(&unit.ident, &unit.qualified) {
-                anyhow::bail!(
-                    "{other} and {} would both be the Rust function {}",
-                    unit.qualified,
-                    unit.ident
-                );
-            }
-        }
-        Ok(self.out)
+        Ok(())
     }
 
     fn enqueue(&mut self, unit: Unit) {
@@ -1583,7 +1630,8 @@ impl<'l, 'a> Body<'l, 'a> {
     }
 
     /// A literal, or a tuple or a list of such that is made anew each time,
-    /// as `(False, [])` is: nothing in it can show when it was made.
+    /// as `(False, [])` is, or an empty dictionary: nothing in it can show when
+    /// it was made.
     fn display(&mut self, e: &Expr) -> R {
         let made = |this: &mut Self, elts: &[Expr]| -> R {
             let parts: Vec<_> = elts
@@ -1594,6 +1642,7 @@ impl<'l, 'a> Body<'l, 'a> {
         };
         match e {
             Expr::List(l) => Ok(format!("rt::Value::list(vec![{}])", made(self, &l.elts)?)),
+            Expr::Dict(d) if d.is_empty() => self.expr(e),
             // One without a list anywhere in it is the same one each time.
             Expr::Tuple(t) if t.elts.iter().any(has_a_list) => {
                 Ok(format!("rt::Value::tuple(vec![{}])", made(self, &t.elts)?))
@@ -1717,16 +1766,25 @@ impl<'l, 'a> Body<'l, 'a> {
                 }
                 base => {
                     let base = self.dotted(base)?;
-                    // So is one of a class, and of a primitive that is a value.
+                    // So is one of a class, of a primitive that is a value, and
+                    // of what another module has once, as `email_re.findall` is.
                     let whole = format!("{base}.{}", a.attr);
                     // Unless the whole of it is a name too, as `datetime.min.time`.
                     let known = |name: String| polyfill::builtins::NAMES.contains(&&*name);
-                    if self.l.config.names(&whole).any(known) {
+                    // Or the config says what that name means.
+                    let given = |name: String| self.l.config.aliases.contains_key(&name);
+                    if self
+                        .l
+                        .config
+                        .names(&whole)
+                        .any(|name| known(name.clone()) || given(name))
+                    {
                         return Some(whole);
                     }
                     let mut names = self.l.config.names(&base);
                     if names.any(|name| polyfill::builtins::CONSTANTS.contains(&&*name))
                         || self.l.class_named(&base).is_some()
+                        || self.l.is_a_constant(&base)
                     {
                         return None;
                     }

@@ -88,7 +88,9 @@ pub fn find(
         .collect();
     let mut known: BTreeSet<(&str, &str)> = BTreeSet::new();
     for unit in &compiled.program.units {
-        if let Unit::Method { model, name, .. } = &unit.unit {
+        if let Unit::Method { model, name, .. } = &unit.unit
+            && !compiled.program.named.contains(&unit.unit)
+        {
             known.insert((model, name));
             let heirs = heirs.get(model.as_str()).into_iter().flatten();
             known.extend(heirs.map(|heir| (heir.as_str(), name.as_str())));

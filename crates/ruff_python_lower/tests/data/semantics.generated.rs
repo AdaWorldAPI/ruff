@@ -404,6 +404,18 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_a_member_of_an_enumeration_is_its_number_in_a_set")
 }
 
+/// `semantics.case_a_method_of_what_another_module_has`, semantics.py:2815-2816
+pub fn semantics__case_a_method_of_what_another_module_has(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_method_of_what_another_module_has", args);
+p.finish()?;
+return Ok(rt::Value::list(vec![rt::ops::call_method(ctx, &{ self::hooks__import(ctx)?; self::hooks__const_PAIR(ctx)? }, "findall", rt::Args::new().pos(rt::Value::str("a=1 b=2 c")))?, rt::ops::call_method(ctx, &{ self::semantics__import(ctx)?; self::semantics__reaches(ctx, rt::Args::new().pos(rt::Value::str("x=3")))? }, "group", rt::Args::new().pos(rt::Value::Int(2)))?, { self::semantics__import(ctx)?; self::semantics__reaches(ctx, rt::Args::new().pos(rt::Value::str("x")))? }]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_method_of_what_another_module_has")
+}
+
 /// `semantics.case_a_module_is_imported_before_its_function_is_called`, semantics.py:1841-1842
 pub fn semantics__case_a_module_is_imported_before_its_function_is_called(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -4868,6 +4880,30 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_next_leaves_a_map_to_its_function")
 }
 
+/// `semantics.case_next_with_an_empty_dictionary`, semantics.py:2824-2827
+pub fn semantics__case_next_with_an_empty_dictionary(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_next_with_an_empty_dictionary", args);
+p.finish()?;
+let mut l_found = rt::Value::Unbound;
+l_found = { let mut x1: Vec<rt::Value> = Vec::new(); let mut it2 = rt::builtins::iterate(ctx, &rt::Value::str("ab"))?; let mut l_key = rt::Value::Unbound;
+while let Some(v3) = it2.next()? { l_key = v3;
+x1.push('g4: { let mut it8 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![{ let mut d6 = rt::Dict::default(); d6.insert(rt::Value::str("a"), rt::Value::Int(1))?; rt::Value::dict(d6) }, { let mut d7 = rt::Dict::default(); rt::Value::dict(d7) }]))?; let mut l_d = rt::Value::Unbound;
+while let Some(v9) = it8.next()? { l_d = v9;
+if rt::ops::truth(&rt::ops::call_method(ctx, &rt::call::load(&l_d, "d")?, "get", rt::Args::new().pos(rt::call::load(&l_key, "key")?))?)? { break 'g4 rt::call::load(&l_d, "d")?; } } { let mut d5 = rt::Dict::default(); rt::Value::dict(d5) } }); } rt::Value::list(x1) };
+{
+let v10 = rt::Value::Int(2);
+rt::ops::setitem(ctx, &rt::ops::getitem(ctx, &rt::call::load(&l_found, "found")?, &rt::Value::Int(1))?, rt::Value::str("c"), v10.clone())?;
+}
+return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_found, "found")?, &rt::Value::list(vec!['g11: { let mut it13 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![]))?; let mut l_d = rt::Value::Unbound;
+while let Some(v14) = it13.next()? { l_d = v14;
+break 'g11 rt::call::load(&l_d, "d")?; } { let mut d12 = rt::Dict::default(); rt::Value::dict(d12) } }]))?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_next_with_an_empty_dictionary")
+}
+
 /// `semantics.case_no_first_items_after_an_error`, semantics.py:2236-2242
 pub fn semantics__case_no_first_items_after_an_error(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -8052,6 +8088,19 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.outer_and_own")
 }
 
+/// `semantics.reaches`, semantics.py:2819-2821
+pub fn semantics__reaches(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("reaches", args);
+let mut l_text = p.required("text")?;
+p.finish()?;
+return Ok(rt::ops::call_method(ctx, &{ self::hooks__import(ctx)?; self::hooks__const_PAIR(ctx)? }, "search", rt::Args::new().pos(rt::call::load(&l_text, "text")?))?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.reaches")
+}
+
 /// `semantics.recovering`, semantics.py:1111-1133
 pub fn semantics__recovering(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -8608,7 +8657,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.with_tuple_defaults")
 }
 
-/// `hooks.touch`, hooks.py:9-10
+/// `hooks.touch`, hooks.py:11-12
 pub fn hooks__touch(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("touch", args);
@@ -8681,6 +8730,11 @@ pub fn semantics__const_WORD(ctx: &rt::Ctx) -> rt::R {
 /// `semantics._logger`, semantics.py:38-38
 pub fn semantics__const__logger(ctx: &rt::Ctx) -> rt::R {
     ctx.global("semantics._logger", |ctx| Ok(rt::builtins::call(ctx, "logging.getLogger", rt::Args::new().pos(rt::Value::str("semantics")))?))
+}
+
+/// `hooks.PAIR`, hooks.py:14-14
+pub fn hooks__const_PAIR(ctx: &rt::Ctx) -> rt::R {
+    ctx.global("hooks.PAIR", |ctx| Ok(rt::builtins::call(ctx, "re.compile", rt::Args::new().pos(rt::Value::str("(\\w)=(\\d)")))?))
 }
 
 /// `registry.NAMES`, registry.py:2-2
@@ -10114,6 +10168,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_a_markup_escapes_what_it_takes_in", semantics__case_a_markup_escapes_what_it_takes_in),
     ("semantics.case_a_markup_is_repeated_and_joins_what_is_no_text", semantics__case_a_markup_is_repeated_and_joins_what_is_no_text),
     ("semantics.case_a_member_of_an_enumeration_is_its_number_in_a_set", semantics__case_a_member_of_an_enumeration_is_its_number_in_a_set),
+    ("semantics.case_a_method_of_what_another_module_has", semantics__case_a_method_of_what_another_module_has),
     ("semantics.case_a_module_is_imported_before_its_function_is_called", semantics__case_a_module_is_imported_before_its_function_is_called),
     ("semantics.case_a_partial_function", semantics__case_a_partial_function),
     ("semantics.case_a_partial_function_is_not_bound", semantics__case_a_partial_function_is_not_bound),
@@ -10257,6 +10312,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_names_of_functions", semantics__case_names_of_functions),
     ("semantics.case_next_gives_a_new_list_when_nothing_is_found", semantics__case_next_gives_a_new_list_when_nothing_is_found),
     ("semantics.case_next_leaves_a_map_to_its_function", semantics__case_next_leaves_a_map_to_its_function),
+    ("semantics.case_next_with_an_empty_dictionary", semantics__case_next_with_an_empty_dictionary),
     ("semantics.case_no_first_items_after_an_error", semantics__case_no_first_items_after_an_error),
     ("semantics.case_not_implemented", semantics__case_not_implemented),
     ("semantics.case_not_lowered_is_a_digit_after_the_number_of_a_group", semantics__case_not_lowered_is_a_digit_after_the_number_of_a_group),
@@ -10368,6 +10424,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.nothing_found", semantics__nothing_found),
     ("semantics.numbers", semantics__numbers),
     ("semantics.outer_and_own", semantics__outer_and_own),
+    ("semantics.reaches", semantics__reaches),
     ("semantics.recovering", semantics__recovering),
     ("semantics.refusing", semantics__refusing),
     ("semantics.remember", semantics__remember),

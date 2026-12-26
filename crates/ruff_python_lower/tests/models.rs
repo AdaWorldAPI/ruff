@@ -1320,6 +1320,86 @@ fn a_method_may_be_redefined_where_it_is_inherited() {
     assert_eq!(found, [("shape", "_own")]);
 }
 
+/// What only a named root reaches is compiled, and who redefines it is left
+/// out. What a root reaches as well is not.
+#[test]
+fn what_only_a_named_root_reaches_is_redefined_by_nobody() {
+    let text = "class M:\n    _name = 'm'\n    def f(self):\n        return self.g()\n    \
+                def g(self):\n        return 1\n    def h(self):\n        return self.k() + self.g()\n    \
+                def k(self):\n        return 2\n";
+    let other = "class A:\n    _inherit = 'm'\n    def f(self):\n        pass\n    def g(self):\n        pass\n    \
+                 def h(self):\n        pass\n    def k(self):\n        pass\n";
+    let read = |p: &str| {
+        Ok(match p {
+            "base.py" => text,
+            "parts/a/b.py" => other,
+            _ => "",
+        }
+        .to_owned())
+    };
+    let found = |roots: &[&str], named: &[&str]| {
+        let mut config = config(roots, "");
+        config.slice.named = named.iter().map(|&n| n.to_owned()).collect();
+        config.slice.others = vec!["parts/*/*.py".into()];
+        let compiled = compile(&config, &read).unwrap();
+        let code = emit::lib_rs(&config, &compiled);
+        assert!(code.contains("fn m__h(") && code.contains("fn m__k("));
+        let found = overrides::find(&config, &compiled, &["parts/a/b.py".into()], &read).unwrap();
+        let names: Vec<String> = found.into_iter().map(|o| o.name).collect();
+        names.join(" ")
+    };
+    assert_eq!(found(&["m.f"], &["m.h"]), "f g");
+    assert_eq!(found(&["m.f", "m.h"], &[]), "f g h k");
+    // The order of the two lists in the file changes nothing.
+    assert_eq!(found(&["m.f"], &["m.h", "m.f"]), "f g");
+    // What the host answers is not given a body that its callers would find.
+    let mut config = config(
+        &["m.f"],
+        "[boundary]\ncalls = ['k']\ninstead = { k = 'the host has it' }",
+    );
+    config.slice.named = vec!["m.k".into()];
+    let refused = compile(&config, &read).err().map(|e| e.to_string());
+    assert_eq!(
+        refused.as_deref(),
+        Some("[slice] names m.k, which [boundary] has the host answer")
+    );
+    // A function of a module is no method, though it has the name of one.
+    let text = format!("{text}def k():\n    return 3\n");
+    let read = |p: &str| Ok(if p == "base.py" { &*text } else { "" }.to_owned());
+    config.slice.named = vec!["base.k".into()];
+    let compiled = compile(&config, &read).unwrap();
+    assert!(emit::lib_rs(&config, &compiled).contains("fn base__k("));
+}
+
+/// An attribute of what another module has once is one of its value, unless the
+/// config says what the whole name means.
+#[test]
+fn an_alias_of_a_constants_attribute_is_followed() {
+    let text = "from ext import VALUE\nclass M:\n    _name = 'm'\n    def f(self):\n        return VALUE.upper()\n";
+    let read = |p: &str| {
+        Ok(match p {
+            "base.py" => text,
+            "ext.py" => "VALUE = 'x'\ndef shout():\n    return 'aliased'\n",
+            _ => "",
+        }
+        .to_owned())
+    };
+    let code = |extra: &str| {
+        let config = config(&["m.f"], extra);
+        emit::lib_rs(&config, &compile(&config, &read).unwrap())
+    };
+    let aliased = code("[aliases]\n'ext.VALUE.upper' = 'ext.shout'");
+    assert!(aliased.contains("fn ext__shout("), "{aliased}");
+    // An alias of the value alone leaves the attribute one of the value.
+    for extra in ["", "[aliases]\n'old.VALUE' = 'ext.VALUE'"] {
+        let plain = code(extra);
+        assert!(
+            plain.contains("\"upper\"") && !plain.contains("shout("),
+            "{plain}"
+        );
+    }
+}
+
 /// A stub asks the host for nothing.
 #[test]
 fn what_is_not_lowered_crosses_nowhere() {

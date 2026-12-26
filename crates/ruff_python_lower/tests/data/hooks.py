@@ -1,4 +1,6 @@
 """Says something to another module when it is imported."""
+import re
+
 from registry import add
 
 add('hooked')
@@ -8,3 +10,5 @@ add('hooked')
 
 def touch():
     return 'touched'
+
+PAIR = re.compile(r'(\w)=(\d)')
