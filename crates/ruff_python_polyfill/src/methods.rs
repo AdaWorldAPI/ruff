@@ -855,7 +855,10 @@ fn intersected(so: &Set, other: &Value, same: bool) -> R<Set> {
         return Ok(so.copy());
     }
     if matches!(other, Value::Set(_) | Value::FrozenSet(_)) {
-        return Ok(other.with_set(|other| so.intersection(other)));
+        // As the other set is now, and not held while it is asked: comparing
+        // an item may change it.
+        let other = other.with_set(Clone::clone);
+        return Ok(so.intersection(&other));
     }
     // Of anything else, what the set has of it, in the order it comes.
     let mut out = Set::default();
@@ -871,7 +874,8 @@ fn intersected(so: &Set, other: &Value, same: bool) -> R<Set> {
 /// `so - other`.
 fn without(so: &Set, other: &Value) -> R<Set> {
     if matches!(other, Value::Set(_) | Value::FrozenSet(_)) {
-        return Ok(other.with_set(|other| so.difference(other)));
+        let other = other.with_set(Clone::clone);
+        return Ok(so.difference(&other));
     }
     if let (true, Value::Dict(d)) = (is_plain_dict(other), other) {
         // As the dictionary is now, and not held while it is asked: hashing
