@@ -145,6 +145,12 @@ impl Default for Table {
     }
 }
 
+/// Whether an item of the table is the one asked for: the same object, as
+/// CPython asks first, or one equal to it.
+fn is_it(known: &Key, key: &Key) -> bool {
+    crate::ops::is(&known.0, &key.0) || known == key
+}
+
 /// The slots in the order in which CPython looks at them for a hash.
 struct Probe {
     mask: usize,
@@ -231,7 +237,7 @@ impl Table {
         for at in Probe::new(hash, self.mask()) {
             match &self.slots[at] {
                 Slot::Empty => return None,
-                Slot::Full(other, known) if *other == hash && known == key => return Some(at),
+                Slot::Full(other, known) if *other == hash && is_it(known, key) => return Some(at),
                 _ => {}
             }
         }
@@ -255,7 +261,7 @@ impl Table {
                     break;
                 }
                 Slot::Dummy => freed = Some(at),
-                Slot::Full(other, known) if *other == hash && *known == key => return false,
+                Slot::Full(other, known) if *other == hash && is_it(known, &key) => return false,
                 Slot::Full(..) => {}
             }
         }
