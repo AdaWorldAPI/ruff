@@ -2825,3 +2825,39 @@ def case_next_with_an_empty_dictionary():
     found = [next((d for d in ({'a': 1}, {}) if d.get(key)), {}) for key in 'ab']
     found[1]['c'] = 2
     return found + [next((d for d in ()), {})]
+
+
+def case_match_sequences():
+    def kind(v):
+        a = rest = 'kept'
+        match v:
+            case []:
+                return 'empty'
+            case [1, a]:
+                found = 'one and'
+            case [a, 9] | [9, a]:
+                found = 'beside nine'
+            case ('x' as a, *rest) if not rest:
+                found = 'an x'
+            case [a]:
+                found = 'one'
+            case [a, *rest, 3]:
+                found = 'to three'
+            case [[a, _], *_]:
+                found = 'nested'
+            case a if a == 'ab':
+                found = 'a text'
+            case _:
+                found = 'else'
+        return [found, a, rest]
+    given = [[], (), [1, 2], (4, 9), [9, 5], (7,), [None], [1, 2, 3], (0, 3), [[1, 2]], [[1, 2], 5], 'ab', '', b'ab', {}, {1}, None, [1, 2, 4]]
+    return [kind(v) for v in given]
+
+
+def case_match_binds_when_all_of_it_fits():
+    a = 'before'
+    match [1, 2]:
+        case [a, 3]:
+            pass
+        case [_, b]:
+            return [a, b]

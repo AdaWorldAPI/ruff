@@ -140,6 +140,8 @@ case_map_ends_where_its_function_stops	[[1], 3, [(1, 2), 3], 'none', True, False
 case_map_is_lazy	[[], 1, [1], [4], [1, 2], [7, 8], None]
 case_map_raises_when_it_gets_there	[1, 'refused']
 case_match	['bit', 'bit', 'bit', 'none', 'letter', 'else', 'else']
+case_match_binds_when_all_of_it_fits	['before', 2]
+case_match_sequences	['empty', 'empty', ['one and', 2, 'kept'], ['beside nine', 4, 'kept'], ['beside nine', 5, 'kept'], ['one', 7, 'kept'], ['one', None, 'kept'], ['to three', 1, [2]], ['to three', 0, []], ['one', [1, 2], 'kept'], ['nested', 1, 'kept'], ['a text', 'ab', 'kept'], ['else', '', 'kept'], ['else', b'ab', 'kept'], ['else', {}, 'kept'], ['else', {1}, 'kept'], ['else', None, 'kept'], ['else', [1, 2, 4], 'kept']]
 case_midnight_is_the_least_time_of_day	datetime.datetime(2024, 2, 29, 0, 0)
 case_missing_argument	!TypeError
 case_module_names	[0.1, 3, [('high', 9.5), ('low', 0.1)], 3]

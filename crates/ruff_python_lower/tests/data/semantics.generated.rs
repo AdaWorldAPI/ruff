@@ -4583,13 +4583,14 @@ p.finish()?;
 let mut l_other = rt::Value::Unbound;
 {
 let m1 = rt::call::load(&l_v, "v")?;
+let mut n4 = rt::Value::Unbound;
 if (rt::ops::eq(&m1, &rt::Value::Int(0))? || rt::ops::eq(&m1, &rt::Value::Int(1))?) {
 return Ok(rt::Value::str("bit"));
 } else if rt::ops::is(&m1, &rt::Value::None) {
 return Ok(rt::Value::str("none"));
 } else if (rt::ops::eq(&m1, &rt::Value::str("a"))?) && ({ let c2 = rt::builtins::call(ctx, "len", rt::Args::new().pos(rt::call::load(&l_v, "v")?))?; let c3 = rt::Value::Int(5); rt::ops::gt(&c2, &c3)? }) {
 return Ok(rt::Value::str("never"));
-} else if ((true) && { l_other = m1.clone(); true }) && ({ let c4 = rt::call::load(&l_other, "other")?; let c5 = rt::Value::str("a"); rt::ops::eq(&c4, &c5)? }) {
+} else if (((true) && { n4 = m1.clone(); true }) && { l_other = n4.clone(); true }) && ({ let c5 = rt::call::load(&l_other, "other")?; let c6 = rt::Value::str("a"); rt::ops::eq(&c5, &c6)? }) {
 return Ok(rt::Value::str("letter"));
 } else if true {
 return Ok(rt::Value::str("else"));
@@ -4598,13 +4599,120 @@ return Ok(rt::Value::str("else"));
 Ok(rt::Value::None)
 })
 };
-return Ok({ let mut x6: Vec<rt::Value> = Vec::new(); let mut it7 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::Int(0), rt::Value::Int(1), rt::Value::Bool(true), rt::Value::None, rt::Value::str("a"), rt::Value::str("b"), rt::Value::Float(2.0f64)]))?; let mut l_v = rt::Value::Unbound;
-while let Some(v8) = it7.next()? { l_v = v8;
-x6.push(rt::call::call(ctx, &rt::call::load(&l_kind, "kind")?, rt::Args::new().pos(rt::call::load(&l_v, "v")?))?); } rt::Value::list(x6) });
+return Ok({ let mut x7: Vec<rt::Value> = Vec::new(); let mut it8 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::Int(0), rt::Value::Int(1), rt::Value::Bool(true), rt::Value::None, rt::Value::str("a"), rt::Value::str("b"), rt::Value::Float(2.0f64)]))?; let mut l_v = rt::Value::Unbound;
+while let Some(v9) = it8.next()? { l_v = v9;
+x7.push(rt::call::call(ctx, &rt::call::load(&l_kind, "kind")?, rt::Args::new().pos(rt::call::load(&l_v, "v")?))?); } rt::Value::list(x7) });
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "semantics.case_match")
+}
+
+/// `semantics.case_match_binds_when_all_of_it_fits`, semantics.py:2857-2863
+pub fn semantics__case_match_binds_when_all_of_it_fits(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_match_binds_when_all_of_it_fits", args);
+p.finish()?;
+let mut l_a = rt::Value::Unbound;
+let mut l_b = rt::Value::Unbound;
+l_a = rt::Value::str("before");
+{
+let m1 = rt::Value::list(vec![rt::Value::Int(1), rt::Value::Int(2)]);
+let mut p2 = rt::Value::Unbound;
+let mut p3 = rt::Value::Unbound;
+let mut n4 = rt::Value::Unbound;
+let mut p5 = rt::Value::Unbound;
+let mut p6 = rt::Value::Unbound;
+let mut n7 = rt::Value::Unbound;
+if ((match rt::ops::sequence(&m1, 2, None)? { Some(mut items) => { p2 = items.next().unwrap_or(rt::Value::None); p3 = items.next().unwrap_or(rt::Value::None); true } None => false } && ((true) && { n4 = p2.clone(); true }) && (rt::ops::eq(&p3, &rt::Value::Int(3))?))) && { l_a = n4.clone(); true } {
+} else if ((match rt::ops::sequence(&m1, 2, None)? { Some(mut items) => { p5 = items.next().unwrap_or(rt::Value::None); p6 = items.next().unwrap_or(rt::Value::None); true } None => false } && (true) && ((true) && { n7 = p6.clone(); true }))) && { l_b = n7.clone(); true } {
+return Ok(rt::Value::list(vec![rt::call::load(&l_a, "a")?, rt::call::load(&l_b, "b")?]));
+}
+}
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_match_binds_when_all_of_it_fits")
+}
+
+/// `semantics.case_match_sequences`, semantics.py:2830-2854
+pub fn semantics__case_match_sequences(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_match_sequences", args);
+p.finish()?;
+let mut l_given = rt::Value::Unbound;
+let mut l_kind = rt::Value::Unbound;
+l_kind = {
+rt::func("kind", move |ctx, args| {
+let mut p = rt::Params::new("kind", args);
+let mut l_v = p.required("v")?;
+p.finish()?;
+let mut l_a = rt::Value::Unbound;
+let mut l_found = rt::Value::Unbound;
+let mut l_rest = rt::Value::Unbound;
+{
+let v1 = rt::Value::str("kept");
+l_a = v1.clone();
+l_rest = v1.clone();
+}
+{
+let m2 = rt::call::load(&l_v, "v")?;
+let mut p3 = rt::Value::Unbound;
+let mut p4 = rt::Value::Unbound;
+let mut n5 = rt::Value::Unbound;
+let mut p6 = rt::Value::Unbound;
+let mut p7 = rt::Value::Unbound;
+let mut p9 = rt::Value::Unbound;
+let mut p10 = rt::Value::Unbound;
+let mut n8 = rt::Value::Unbound;
+let mut p11 = rt::Value::Unbound;
+let mut n13 = rt::Value::Unbound;
+let mut n12 = rt::Value::Unbound;
+let mut p14 = rt::Value::Unbound;
+let mut n15 = rt::Value::Unbound;
+let mut p16 = rt::Value::Unbound;
+let mut p18 = rt::Value::Unbound;
+let mut n19 = rt::Value::Unbound;
+let mut n17 = rt::Value::Unbound;
+let mut p20 = rt::Value::Unbound;
+let mut p21 = rt::Value::Unbound;
+let mut p22 = rt::Value::Unbound;
+let mut n23 = rt::Value::Unbound;
+let mut n24 = rt::Value::Unbound;
+if (match rt::ops::sequence(&m2, 0, None)? { Some(mut items) => { true } None => false }) {
+return Ok(rt::Value::str("empty"));
+} else if ((match rt::ops::sequence(&m2, 2, None)? { Some(mut items) => { p3 = items.next().unwrap_or(rt::Value::None); p4 = items.next().unwrap_or(rt::Value::None); true } None => false } && (rt::ops::eq(&p3, &rt::Value::Int(1))?) && ((true) && { n5 = p4.clone(); true }))) && { l_a = n5.clone(); true } {
+l_found = rt::Value::str("one and");
+} else if (((match rt::ops::sequence(&m2, 2, None)? { Some(mut items) => { p6 = items.next().unwrap_or(rt::Value::None); p7 = items.next().unwrap_or(rt::Value::None); true } None => false } && ((true) && { n8 = p6.clone(); true }) && (rt::ops::eq(&p7, &rt::Value::Int(9))?)) || (match rt::ops::sequence(&m2, 2, None)? { Some(mut items) => { p9 = items.next().unwrap_or(rt::Value::None); p10 = items.next().unwrap_or(rt::Value::None); true } None => false } && (rt::ops::eq(&p9, &rt::Value::Int(9))?) && ((true) && { n8 = p10.clone(); true })))) && { l_a = n8.clone(); true } {
+l_found = rt::Value::str("beside nine");
+} else if (((match rt::ops::sequence(&m2, 1, Some(0))? { Some(mut items) => { p11 = items.next().unwrap_or(rt::Value::None); n12 = items.next().unwrap_or(rt::Value::None); true } None => false } && ((rt::ops::eq(&p11, &rt::Value::str("x"))?) && { n13 = p11.clone(); true }))) && { l_a = n13.clone();
+l_rest = n12.clone(); true }) && (!(rt::ops::truth(&rt::call::load(&l_rest, "rest")?)?)) {
+l_found = rt::Value::str("an x");
+} else if ((match rt::ops::sequence(&m2, 1, None)? { Some(mut items) => { p14 = items.next().unwrap_or(rt::Value::None); true } None => false } && ((true) && { n15 = p14.clone(); true }))) && { l_a = n15.clone(); true } {
+l_found = rt::Value::str("one");
+} else if ((match rt::ops::sequence(&m2, 1, Some(1))? { Some(mut items) => { p16 = items.next().unwrap_or(rt::Value::None); n17 = items.next().unwrap_or(rt::Value::None); p18 = items.next().unwrap_or(rt::Value::None); true } None => false } && ((true) && { n19 = p16.clone(); true }) && (rt::ops::eq(&p18, &rt::Value::Int(3))?))) && { l_a = n19.clone();
+l_rest = n17.clone(); true } {
+l_found = rt::Value::str("to three");
+} else if ((match rt::ops::sequence(&m2, 1, Some(0))? { Some(mut items) => { p20 = items.next().unwrap_or(rt::Value::None); _ = items.next().unwrap_or(rt::Value::None); true } None => false } && ((match rt::ops::sequence(&p20, 2, None)? { Some(mut items) => { p21 = items.next().unwrap_or(rt::Value::None); p22 = items.next().unwrap_or(rt::Value::None); true } None => false } && ((true) && { n23 = p21.clone(); true }) && (true))))) && { l_a = n23.clone(); true } {
+l_found = rt::Value::str("nested");
+} else if (((true) && { n24 = m2.clone(); true }) && { l_a = n24.clone(); true }) && ({ let c25 = rt::call::load(&l_a, "a")?; let c26 = rt::Value::str("ab"); rt::ops::eq(&c25, &c26)? }) {
+l_found = rt::Value::str("a text");
+} else if true {
+l_found = rt::Value::str("else");
+}
+}
+return Ok(rt::Value::list(vec![rt::call::load(&l_found, "found")?, rt::call::load(&l_a, "a")?, rt::call::load(&l_rest, "rest")?]));
+Ok(rt::Value::None)
+})
+};
+l_given = rt::Value::list(vec![rt::Value::list(vec![]), rt::Value::tuple(vec![]), rt::Value::list(vec![rt::Value::Int(1), rt::Value::Int(2)]), rt::Value::tuple(vec![rt::Value::Int(4), rt::Value::Int(9)]), rt::Value::list(vec![rt::Value::Int(9), rt::Value::Int(5)]), rt::Value::tuple(vec![rt::Value::Int(7)]), rt::Value::list(vec![rt::Value::None]), rt::Value::list(vec![rt::Value::Int(1), rt::Value::Int(2), rt::Value::Int(3)]), rt::Value::tuple(vec![rt::Value::Int(0), rt::Value::Int(3)]), rt::Value::list(vec![rt::Value::list(vec![rt::Value::Int(1), rt::Value::Int(2)])]), rt::Value::list(vec![rt::Value::list(vec![rt::Value::Int(1), rt::Value::Int(2)]), rt::Value::Int(5)]), rt::Value::str("ab"), rt::Value::str(""), ctx.global("semantics#85053", |_| Ok(rt::Value::Bytes(std::rc::Rc::<[u8]>::from(&[97, 98][..]))))?, { let mut d27 = rt::Dict::default(); rt::Value::dict(d27) }, rt::Value::set(rt::Set::collect(vec![rt::Value::Int(1)])?), rt::Value::None, rt::Value::list(vec![rt::Value::Int(1), rt::Value::Int(2), rt::Value::Int(4)])]);
+return Ok({ let mut x28: Vec<rt::Value> = Vec::new(); let mut it29 = rt::builtins::iterate(ctx, &rt::call::load(&l_given, "given")?)?; let mut l_v = rt::Value::Unbound;
+while let Some(v30) = it29.next()? { l_v = v30;
+x28.push(rt::call::call(ctx, &rt::call::load(&l_kind, "kind")?, rt::Args::new().pos(rt::call::load(&l_v, "v")?))?); } rt::Value::list(x28) });
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_match_sequences")
 }
 
 /// `semantics.case_midnight_is_the_least_time_of_day`, semantics.py:2469-2470
@@ -10301,6 +10409,8 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_map_is_lazy", semantics__case_map_is_lazy),
     ("semantics.case_map_raises_when_it_gets_there", semantics__case_map_raises_when_it_gets_there),
     ("semantics.case_match", semantics__case_match),
+    ("semantics.case_match_binds_when_all_of_it_fits", semantics__case_match_binds_when_all_of_it_fits),
+    ("semantics.case_match_sequences", semantics__case_match_sequences),
     ("semantics.case_midnight_is_the_least_time_of_day", semantics__case_midnight_is_the_least_time_of_day),
     ("semantics.case_missing_argument", semantics__case_missing_argument),
     ("semantics.case_module_names", semantics__case_module_names),

@@ -2613,9 +2613,20 @@ impl<'l, 'a> Body<'l, 'a> {
 
     fn match_stmt(&mut self, m: &StmtMatch) -> R {
         let subject = self.temp("m");
-        let mut code = format!("{{\nlet {subject} = {};\n", self.expr(&m.subject)?);
+        let given = self.expr(&m.subject)?;
+        let (mut code, mut parts) = (String::new(), Vec::new());
         for (i, case) in m.cases.iter().enumerate() {
-            let mut test = self.pattern(&case.pattern, &subject)?;
+            // A name is bound once the whole pattern fits, and a guard reads it.
+            let mut names = BTreeMap::new();
+            let mut test = self.pattern(&case.pattern, &subject, &mut parts, &mut names)?;
+            if !names.is_empty() {
+                let bound: String = names
+                    .iter()
+                    .map(|(name, part)| self.store_name(name, &format!("{part}.clone()")))
+                    .collect();
+                test = format!("({test}) && {{ {} true }}", bound.trim_end());
+            }
+            parts.extend(names.into_values());
             if let Some(guard) = &case.guard {
                 test = format!("({test}) && ({})", self.cond(guard)?);
             }
@@ -2626,11 +2637,31 @@ impl<'l, 'a> Body<'l, 'a> {
                 self.block(&case.body)?
             );
         }
-        Ok(code + "\n}\n")
+        let parts: String = parts
+            .iter()
+            .map(|part| format!("let mut {part} = rt::Value::Unbound;\n"))
+            .collect();
+        Ok(format!("{{\nlet {subject} = {given};\n{parts}{code}\n}}\n"))
     }
 
-    /// A pattern as a condition that also binds its names.
-    fn pattern(&mut self, pattern: &Pattern, subject: &str) -> R {
+    /// A pattern as a condition on `subject`. What it takes apart is kept in
+    /// `parts`, and what it gives a name to in the part that `names` has.
+    fn pattern(
+        &mut self,
+        pattern: &Pattern,
+        subject: &str,
+        parts: &mut Vec<String>,
+        names: &mut BTreeMap<String, String>,
+    ) -> R {
+        let mut named = |this: &mut Self, name: &str| match names.get(name) {
+            // Each part of an `|` binds the same names.
+            Some(part) => part.clone(),
+            None => {
+                let part = this.temp("n");
+                names.insert(name.to_owned(), part.clone());
+                part
+            }
+        };
         Ok(match pattern {
             Pattern::MatchValue(v) => {
                 format!("rt::ops::eq(&{subject}, &{})?", self.expr(&v.value)?)
@@ -2644,26 +2675,61 @@ impl<'l, 'a> Body<'l, 'a> {
                 format!("rt::ops::is(&{subject}, &{value})")
             }
             Pattern::MatchOr(o) => {
-                let parts = o
+                let tests = o
                     .patterns
                     .iter()
-                    .map(|p| self.pattern(p, subject))
+                    .map(|p| self.pattern(p, subject, parts, names))
                     .collect::<R<Vec<_>>>()?;
-                format!("({})", parts.join(" || "))
+                format!("({})", tests.join(" || "))
             }
             Pattern::MatchAs(a) => {
+                let name = a.name.as_ref().map(|n| named(self, n.as_str()));
                 let inner = match &a.pattern {
-                    Some(p) => self.pattern(p, subject)?,
+                    Some(p) => self.pattern(p, subject, parts, names)?,
                     None => "true".into(),
                 };
-                match &a.name {
+                match name {
                     None => inner,
-                    Some(n) => format!(
-                        "({inner}) && {{ {} true }}",
-                        self.store_name(n.as_str(), &format!("{subject}.clone()"))
-                            .trim_end()
-                    ),
+                    Some(part) => {
+                        format!("({inner}) && {{ {part} = {subject}.clone(); true }}")
+                    }
                 }
+            }
+            Pattern::MatchSequence(s) => {
+                let star = s.patterns.iter().position(Pattern::is_match_star);
+                let mut taken = Vec::new();
+                let mut tests = Vec::new();
+                for p in &s.patterns {
+                    let part = match p {
+                        Pattern::MatchStar(star) => match &star.name {
+                            Some(name) => named(self, name.as_str()),
+                            None => "_".into(),
+                        },
+                        p => {
+                            let part = self.temp("p");
+                            parts.push(part.clone());
+                            tests.push((p, part.clone()));
+                            part
+                        }
+                    };
+                    taken.push(part);
+                }
+                let (before, after) = match star {
+                    Some(at) => (at, format!("Some({})", s.patterns.len() - at - 1)),
+                    None => (s.patterns.len(), "None".into()),
+                };
+                let taken: String = taken
+                    .iter()
+                    .map(|part| format!("{part} = items.next().unwrap_or(rt::Value::None); "))
+                    .collect();
+                let mut test = format!(
+                    "match rt::ops::sequence(&{subject}, {before}, {after})? {{ Some(mut items) => {{ {taken}true }} None => false }}"
+                );
+                for (p, part) in tests {
+                    let of_part = self.pattern(p, &part, parts, names)?;
+                    let _ = write!(test, " && ({of_part})");
+                }
+                format!("({test})")
             }
             other => return self.syntax(other, "a structural pattern"),
         })
