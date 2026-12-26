@@ -467,9 +467,12 @@ impl<'a> Lowerer<'a> {
         let run = self.seen.clone();
         // A body under the name of what the host answers would be found before
         // the host is asked, by the callers that the boundary cut off.
+        // Only a method of a model is: `calls` says nothing of a function or of a
+        // class that is no model.
         let cut = config.slice.named.iter().find(|root| {
-            root.rsplit_once('.')
-                .is_some_and(|(model, name)| config.boundary.cuts(model, name))
+            root.rsplit_once('.').is_some_and(|(model, name)| {
+                !self.definitions(model, name).is_empty() && config.boundary.cuts(model, name)
+            })
         });
         if let Some(root) = cut {
             anyhow::bail!("[slice] names {root}, which [boundary] has the host answer");

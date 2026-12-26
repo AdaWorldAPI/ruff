@@ -1363,6 +1363,12 @@ fn what_only_a_named_root_reaches_is_redefined_by_nobody() {
         refused.as_deref(),
         Some("[slice] names m.k, which [boundary] has the host answer")
     );
+    // A function of a module is no method, though it has the name of one.
+    let text = format!("{text}def k():\n    return 3\n");
+    let read = |p: &str| Ok(if p == "base.py" { &*text } else { "" }.to_owned());
+    config.slice.named = vec!["base.k".into()];
+    let compiled = compile(&config, &read).unwrap();
+    assert!(emit::lib_rs(&config, &compiled).contains("fn base__k("));
 }
 
 /// A stub asks the host for nothing.
