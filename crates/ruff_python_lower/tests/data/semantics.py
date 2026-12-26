@@ -2638,3 +2638,12 @@ def case_not_lowered_is_a_repr_that_a_markup_shows_by_a_name():
 
 def case_not_lowered_is_a_field_that_a_markup_formats():
     return Markup('{!r}').format('<')
+
+
+def case_next_gives_a_new_list_when_nothing_is_found():
+    found = []
+    for wanted in (5, 6):
+        key, items = next(((n, [n]) for n in (1, 2) if n == wanted), (False, []))
+        items.append(wanted)
+        found.append((key, items))
+    return [found, next((n for n in () if n), [1, (2, [])]), next(iter(()), (1, 2))]
