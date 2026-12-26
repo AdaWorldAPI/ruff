@@ -290,9 +290,22 @@ impl Iter {
                     }
                     *now = None;
                 }
-                match outer.next()? {
-                    Some(next) => *now = Some(Box::new(iter(&next)?)),
-                    None => break None,
+                // Once the outer one has ended or failed, or gave what is no
+                // iterable, the chain stays at its end.
+                let inner = match outer.next() {
+                    Ok(Some(next)) => iter(&next),
+                    Ok(None) => {
+                        *self = Self::Done;
+                        break None;
+                    }
+                    Err(e) => Err(e),
+                };
+                match inner {
+                    Ok(inner) => *now = Some(Box::new(inner)),
+                    Err(e) => {
+                        *self = Self::Done;
+                        return Err(e);
+                    }
                 }
             },
             Self::Shared(inner) => {
