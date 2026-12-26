@@ -1237,6 +1237,8 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
         // are not here.
         "textwrap.shorten" => {
             let (text, width) = (p.required("text")?, p.required("width")?);
+            // What stands where a text is cut, which one that fits is not.
+            let _ = p.keyword_only("placeholder");
             let words = crate::methods::call(ctx, &text, "split", Args::new())?;
             let joined = Args::new().pos(words);
             let whole = crate::methods::call(ctx, &Value::str(" "), "join", joined)?;

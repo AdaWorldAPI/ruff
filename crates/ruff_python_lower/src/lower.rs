@@ -1538,8 +1538,16 @@ impl<'l, 'a> Body<'l, 'a> {
             Expr::NoneLiteral(_)
             | Expr::BooleanLiteral(_)
             | Expr::NumberLiteral(_)
-            | Expr::StringLiteral(_)
-            | Expr::BytesLiteral(_) => self.constant(e),
+            | Expr::StringLiteral(_) => self.constant(e),
+            Expr::BytesLiteral(b) => {
+                // Every call gets the same one.
+                let module = &self.l.slice.modules[self.module].name;
+                let key = format!("{module}#{}", b.range().start().to_u32());
+                Ok(format!(
+                    "ctx.global({key:?}, |_| Ok({}))?",
+                    self.constant(e)?
+                ))
+            }
             Expr::UnaryOp(u)
                 if u.op == UnaryOp::USub && matches!(&*u.operand, Expr::NumberLiteral(_)) =>
             {

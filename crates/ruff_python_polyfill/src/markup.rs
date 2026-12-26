@@ -54,7 +54,7 @@ fn taken(value: &Value) -> Value {
 /// `Markup(template) % args`.
 pub fn percent(template: &str, args: &Value) -> R {
     // `%r` shows the escaped text of a text and not the text of its escape.
-    if template.replace("%%", "").contains("%r") {
+    if shows_repr(template) {
         return Err(Exc::not_lowered("%r in a markup"));
     }
     let args = match args {
@@ -69,6 +69,58 @@ pub fn percent(template: &str, args: &Value) -> R {
         one => taken(one),
     };
     wrapped(crate::format::percent(template, &args)?)
+}
+
+/// Whether a `%` template has a conversion that shows the `repr` of what it
+/// is given: `%r` and `%a`, also after a key, flags, a width and a precision.
+fn shows_repr(template: &str) -> bool {
+    let mut rest = template.chars().peekable();
+    while let Some(c) = rest.next() {
+        if c != '%' {
+            continue;
+        }
+        if rest.peek() == Some(&'(') {
+            // A key may have parentheses of its own, in pairs.
+            let mut depth = 0;
+            for c in rest.by_ref() {
+                match c {
+                    '(' => depth += 1,
+                    ')' if depth == 1 => break,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+            }
+        }
+        let skipped = |c: &char| c.is_ascii_digit() || "#0- +*.hlL".contains(*c);
+        while rest.next_if(skipped).is_some() {}
+        if matches!(rest.next(), Some('r' | 'a')) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a `str.format` template converts a field or gives it a format:
+/// `{!r}` and `{:>5}` work on the escaped text, which is not what markupsafe
+/// escapes.
+fn formats_a_field(template: &str) -> bool {
+    let mut rest = template.chars().peekable();
+    while let Some(c) = rest.next() {
+        if c != '{' {
+            continue;
+        }
+        if rest.next_if_eq(&'{').is_some() {
+            continue;
+        }
+        for c in rest.by_ref() {
+            match c {
+                '}' => break,
+                '!' | ':' => return true,
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 /// A text, or texts, that came of a markup are markup.
@@ -107,7 +159,12 @@ pub fn method(ctx: &Ctx, text: &Rc<str>, name: &'static str, mut args: Args) -> 
                 return Err(Exc::type_error("join() takes exactly one argument"));
             };
             let items = crate::iter(items)?.collect()?;
-            let items = Value::list(items.iter().map(taken).collect());
+            // Each is the text of what it is, escaped unless it is a markup.
+            let text = |item: &Value| match item {
+                Value::Markup(text) => Value::Str(Rc::clone(text)),
+                other => Value::str(escape_text(&crate::format::str(other))),
+            };
+            let items = Value::list(items.iter().map(text).collect());
             wrapped(crate::methods::call(
                 ctx,
                 &plain,
@@ -122,6 +179,9 @@ pub fn method(ctx: &Ctx, text: &Rc<str>, name: &'static str, mut args: Args) -> 
                 && matches!(args.pos.first(), Some(Value::Str(old)) if escape_text(old) != **old)
             {
                 return Err(Exc::not_lowered("Markup.replace() of what is escaped"));
+            }
+            if name == "format" && formats_a_field(text) {
+                return Err(Exc::not_lowered("Markup.format() of a formatted field"));
             }
             for value in args
                 .pos
@@ -206,10 +266,38 @@ mod tests {
         );
         let refused = method(&ctx, &padded, "strip", Args::new().pos(Value::str("<")));
         assert_eq!(&*refused.unwrap_err().kind, "NotLoweredError");
+        for template in ["%r", "%5r", "%.3r", "%-5.3r", "%a"] {
+            let refused = percent(template, &Value::str("a"));
+            assert_eq!(&*refused.unwrap_err().kind, "NotLoweredError", "{template}");
+        }
+        let named = Value::dict(Dict::default());
+        let refused = percent("%(v)r", &named);
+        assert_eq!(&*refused.unwrap_err().kind, "NotLoweredError");
         assert_eq!(
-            &*percent("%r", &Value::str("a")).unwrap_err().kind,
-            "NotLoweredError"
+            shown(percent("%%r %s", &Value::str("<"))),
+            "Markup('%r &lt;')"
         );
+        // Everything that is joined is a text, also what is none.
+        let items = Value::list(vec![Value::Int(1), Value::None, Value::str("<")]);
+        assert_eq!(
+            shown(method(&ctx, &glue, "join", Args::new().pos(items))),
+            "Markup('1, None, &lt;')"
+        );
+        let plain: Rc<str> = "{} {{!}}".into();
+        assert_eq!(
+            shown(method(
+                &ctx,
+                &plain,
+                "format",
+                Args::new().pos(Value::str("<"))
+            )),
+            "Markup('&lt; {!}')"
+        );
+        for template in ["{!r}", "{:.1}", "{0!s:>3}"] {
+            let template: Rc<str> = template.into();
+            let refused = method(&ctx, &template, "format", Args::new().pos(Value::str("<")));
+            assert_eq!(&*refused.unwrap_err().kind, "NotLoweredError");
+        }
         // A markup is the text that it has.
         assert!(safe.py_eq(&Value::str("&lt;")) && Value::str("&lt;").py_eq(&safe));
         assert!(safe.truthy() && !markup(None).truthy());

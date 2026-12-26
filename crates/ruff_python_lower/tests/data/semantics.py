@@ -2616,3 +2616,25 @@ def case_what_message_posting_reads_of_python():
 
 def case_not_lowered_is_a_text_that_shorten_cuts():
     return textwrap.shorten('a text that is far too long for it', width=12)
+
+
+def _the_same_bytes(given=b'distinct bytes'):
+    return given
+
+
+def case_a_markup_is_repeated_and_joins_what_is_no_text():
+    midnight = datetime.min.time()
+    return [
+        Markup('a') * 2, 2 * Markup('<'), Markup(', ').join([1, None, '<']), Markup('{} {{!}}').format('<'),
+        midnight.hour, midnight.minute, midnight.second, midnight.microsecond,
+        _the_same_bytes() is _the_same_bytes(), textwrap.shorten('a  b', width=20, placeholder='...'),
+        Markup('%%r %s') % '<',
+    ]
+
+
+def case_not_lowered_is_a_repr_that_a_markup_shows_by_a_name():
+    return Markup('%(v)r') % {'v': 'a'}
+
+
+def case_not_lowered_is_a_field_that_a_markup_formats():
+    return Markup('{!r}').format('<')
