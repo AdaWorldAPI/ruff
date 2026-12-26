@@ -1371,6 +1371,35 @@ fn what_only_a_named_root_reaches_is_redefined_by_nobody() {
     assert!(emit::lib_rs(&config, &compiled).contains("fn base__k("));
 }
 
+/// An attribute of what another module has once is one of its value, unless the
+/// config says what the whole name means.
+#[test]
+fn an_alias_of_a_constants_attribute_is_followed() {
+    let text = "from ext import VALUE\nclass M:\n    _name = 'm'\n    def f(self):\n        return VALUE.upper()\n";
+    let read = |p: &str| {
+        Ok(match p {
+            "base.py" => text,
+            "ext.py" => "VALUE = 'x'\ndef shout():\n    return 'aliased'\n",
+            _ => "",
+        }
+        .to_owned())
+    };
+    let code = |extra: &str| {
+        let config = config(&["m.f"], extra);
+        emit::lib_rs(&config, &compile(&config, &read).unwrap())
+    };
+    let aliased = code("[aliases]\n'ext.VALUE.upper' = 'ext.shout'");
+    assert!(aliased.contains("fn ext__shout("), "{aliased}");
+    // An alias of the value alone leaves the attribute one of the value.
+    for extra in ["", "[aliases]\n'old.VALUE' = 'ext.VALUE'"] {
+        let plain = code(extra);
+        assert!(
+            plain.contains("\"upper\"") && !plain.contains("shout("),
+            "{plain}"
+        );
+    }
+}
+
 /// A stub asks the host for nothing.
 #[test]
 fn what_is_not_lowered_crosses_nowhere() {

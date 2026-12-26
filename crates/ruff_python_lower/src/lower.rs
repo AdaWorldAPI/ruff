@@ -1771,7 +1771,14 @@ impl<'l, 'a> Body<'l, 'a> {
                     let whole = format!("{base}.{}", a.attr);
                     // Unless the whole of it is a name too, as `datetime.min.time`.
                     let known = |name: String| polyfill::builtins::NAMES.contains(&&*name);
-                    if self.l.config.names(&whole).any(known) {
+                    // Or the config says what that name means.
+                    let given = |name: String| self.l.config.aliases.contains_key(&name);
+                    if self
+                        .l
+                        .config
+                        .names(&whole)
+                        .any(|name| known(name.clone()) || given(name))
+                    {
                         return Some(whole);
                     }
                     let mut names = self.l.config.names(&base);
