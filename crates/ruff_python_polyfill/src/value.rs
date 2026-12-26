@@ -114,6 +114,10 @@ pub enum Value {
     View(Rc<RefCell<Dict>>, Part),
     Records(Rc<Records>),
     Env(Rc<Env>),
+    /// `markupsafe.Markup`: a text that is HTML already.
+    Markup(Rc<str>),
+    /// The class of a model, as the registry has it by the model's name.
+    Model(Rc<str>),
     /// `Model._fields`.
     Fields(Rc<str>, Option<Rc<[Rc<str>]>>),
     /// `Model._fields[name]`: the model and the name.
@@ -484,7 +488,7 @@ impl Hash for Key {
 fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
     match value {
         Value::Float(f) => f.to_bits().hash(state),
-        Value::Str(s) => s.hash(state),
+        Value::Str(s) | Value::Markup(s) => s.hash(state),
         Value::Date(d) => d.hash(state),
         Value::DateTime(d) => d.hash(state),
         Value::Bytes(b) => b.hash(state),
@@ -584,6 +588,7 @@ impl Value {
             Self::Int(_) => "int",
             Self::Float(_) => "float",
             Self::Str(_) => "str",
+            Self::Markup(_) => "Markup",
             Self::Date(_) => "datetime.date",
             Self::DateTime(_) => "datetime.datetime",
             Self::Bytes(_) => "bytes",
@@ -618,7 +623,7 @@ impl Value {
             Self::Match(_) => "re.Match",
             Self::StackMap(_) => "StackMap",
             Self::Logger => "Logger",
-            Self::Class(_) | Self::ErrorClass(_) => "type",
+            Self::Class(_) | Self::ErrorClass(_) | Self::Model(_) => "type",
             Self::Instance(i) => i.class.short(),
             Self::Error(_) => "Exception",
         }
@@ -630,7 +635,7 @@ impl Value {
             Self::Bool(b) => *b,
             Self::Int(i) => *i != 0,
             Self::Float(f) => *f != 0.0,
-            Self::Str(s) => !s.is_empty(),
+            Self::Str(s) | Self::Markup(s) => !s.is_empty(),
             Self::Span(n) => *n != 0,
             Self::Delta(r) => r.truthy(),
             Self::Sql(s) => !s.code.is_empty(),
@@ -658,6 +663,7 @@ impl Value {
             | Self::Pattern(_)
             | Self::Match(_)
             | Self::Class(_)
+            | Self::Model(_)
             | Self::Error(_)
             | Self::ErrorClass(_)
             | Self::Logger => true,
@@ -689,7 +695,7 @@ impl Value {
             (Self::Int(a), Self::Float(b)) | (Self::Float(b), Self::Int(a)) => {
                 *a as f64 == *b && (*a as f64) as i128 == i128::from(*a)
             }
-            (Self::Str(a), Self::Str(b)) => a == b,
+            (Self::Str(a) | Self::Markup(a), Self::Str(b) | Self::Markup(b)) => a == b,
             (Self::Date(a), Self::Date(b)) => a == b,
             (Self::DateTime(a), Self::DateTime(b)) => a == b,
             (Self::Bytes(a), Self::Bytes(b)) => a == b,
@@ -731,6 +737,7 @@ impl Value {
             (Self::Iter(a), Self::Iter(b)) => Rc::ptr_eq(a, b),
             (Self::Object(a), Self::Object(b)) => Rc::ptr_eq(a, b),
             (Self::Fields(a, _), Self::Fields(b, _)) => a == b,
+            (Self::Model(a), Self::Model(b)) => a == b,
             // Keys and items compare as sets. `d.values()` is a new object each
             // time and equals no other.
             (Self::View(_, Part::Keys | Part::Items), _)

@@ -61,7 +61,10 @@ pub const NAMES: &[&str] = &[
     "hashlib.sha256",
     "int",
     "isinstance",
+    "issubclass",
     "iter",
+    "itertools.chain",
+    "itertools.chain.from_iterable",
     "itertools.islice",
     "itertools.repeat",
     "itertools.starmap",
@@ -73,6 +76,8 @@ pub const NAMES: &[&str] = &[
     "list",
     "logging.getLogger",
     "map",
+    "markupsafe.Markup",
+    "markupsafe.escape",
     "math.ceil",
     "math.copysign",
     "math.floor",
@@ -141,9 +146,13 @@ pub const NAMES: &[&str] = &[
     "sorted",
     "str",
     "sum",
+    "textwrap.shorten",
     "tuple",
     "type",
     "types.MappingProxyType",
+    // A class that nothing is of: what a program asks `isinstance` of and
+    // never has.
+    "typing.Never",
     "warnings.warn",
     "zip",
 ];
@@ -155,6 +164,7 @@ pub const CONSTANTS: &[&str] = &[
     "NotImplemented",
     "datetime.date.max",
     "datetime.date.min",
+    "datetime.datetime.min",
     "datetime.timezone.utc",
     "logging.DEBUG",
     "odoo.Command.CLEAR",
@@ -208,6 +218,14 @@ pub fn constant(name: &str) -> R {
     }
     if name == "NotImplemented" {
         return Ok(Value::Builtin("NotImplemented"));
+    }
+    // The first moment that there is.
+    if name == "datetime.datetime.min"
+        && let Some(first) = crate::date::constant("datetime.date.min")
+    {
+        return Ok(Value::DateTime(Rc::new(crate::date::DateTime::new(
+            first, [0; 4],
+        )?)));
     }
     crate::date::constant(name)
         .map(Value::Date)
@@ -461,6 +479,11 @@ fn is_instance(ctx: &Ctx, value: &Value, class: &Value) -> R<bool> {
         Value::ErrorClass(kinds) => {
             Ok(matches!(value, Value::Error(e) if kinds.contains(&&*e.kind)))
         }
+        // The class of a model: its records, and those of what derives from it.
+        Value::Model(of) => match value {
+            Value::Records(records) => ctx.host.model_derives(&records.model, of),
+            _ => Ok(false),
+        },
         // A member of an `IntEnum` is one.
         Value::Builtin("int") if matches!(value, Value::Instance(i) if i.number.is_some()) => {
             Ok(true)
@@ -478,7 +501,9 @@ fn is_instance(ctx: &Ctx, value: &Value, class: &Value) -> R<bool> {
             | ("int", Value::Bool(_))
             | ("dict", Value::FrozenDict(_))
             | ("datetime.date", Value::DateTime(_))
+            | ("str", Value::Markup(_))
             | ("object", _) => true,
+            ("markupsafe.Markup", v) => matches!(v, Value::Markup(_)),
             ("dateutil.relativedelta.relativedelta", v) => matches!(v, Value::Delta(_)),
             ("odoo.SQL", v) => matches!(v, Value::Sql(_)),
             ("odoo.Domain", v) => matches!(v, Value::Domain(_)),
@@ -940,6 +965,12 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let (value, class) = (p.required("obj")?, p.required("class")?);
             Value::Bool(is_instance(ctx, &value, &class)?)
         }
+        "issubclass" => match (p.required("cls")?, p.required("class_or_tuple")?) {
+            (Value::Model(model), Value::Model(of)) => {
+                Value::Bool(ctx.host.model_derives(&model, &of)?)
+            }
+            _ => return Err(Exc::not_lowered("issubclass() of what is no model")),
+        },
         "callable" => Value::Bool(match p.required("obj")? {
             Value::Func(_) | Value::Class(_) | Value::ErrorClass(_) => true,
             Value::Builtin(name) => name != "NotImplemented" && !name.starts_with("datetime.time."),
@@ -1010,6 +1041,19 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 out = call_value(ctx, &f, Args::new().pos(out).pos(item))?;
             }
             out
+        }
+        "itertools.chain" => {
+            let outer = Box::new(iter(&p.varargs())?);
+            Iter::Chain { outer, now: None }.into_value()
+        }
+        "itertools.chain.from_iterable" => {
+            // It takes its iterable by position only.
+            let Some(iterable) = p.positional_only() else {
+                let what = "chain.from_iterable() takes exactly one argument (0 given)";
+                return Err(Exc::type_error(what));
+            };
+            let outer = Box::new(iter(&iterable)?);
+            Iter::Chain { outer, now: None }.into_value()
         }
         "itertools.islice" => {
             let items = iter(&p.required("iterable")?)?.into_shared();
@@ -1206,10 +1250,31 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let reverse = p.keyword_only("reverse").is_some_and(|v| v.truthy());
             Value::list(sort(ctx, values, &key, reverse)?)
         }
+        "markupsafe.Markup" => crate::markup::markup(p.optional("object")?.as_ref()),
+        "markupsafe.escape" => crate::markup::escape(&p.required("s")?),
         "str" => Value::str(
             p.optional("object")?
                 .map_or_else(String::new, |v| crate::format::str(&v)),
         ),
+        // The blanks of a text made one each, for a text that then fits.
+        // One that does not is cut between words and at hyphens by rules that
+        // are not here.
+        "textwrap.shorten" => {
+            let (text, width) = (p.required("text")?, p.required("width")?);
+            // What stands where a text is cut, which one that fits is not.
+            let _ = p.keyword_only("placeholder");
+            let words = crate::methods::call(ctx, &text, "split", Args::new())?;
+            let joined = Args::new().pos(words);
+            let whole = crate::methods::call(ctx, &Value::str(" "), "join", joined)?;
+            match (&whole, width) {
+                (Value::Str(fits), Value::Int(width))
+                    if i64::try_from(fits.chars().count()).is_ok_and(|n| n <= width) =>
+                {
+                    whole
+                }
+                _ => return Err(Exc::not_lowered("textwrap.shorten() of a text that is cut")),
+            }
+        }
         "sum" => {
             let values = p.required("iterable")?;
             sum(ctx, &values, p.optional("start")?.unwrap_or(Value::Int(0)))?
@@ -1502,7 +1567,7 @@ pub fn len(value: &Value) -> R<i64> {
     let n = match value {
         Value::Instance(_) if let Some(n) = crate::class::len(value)? => return Ok(n),
         Value::Bytes(b) => b.len(),
-        Value::Str(s) => s.chars().count(),
+        Value::Str(s) | Value::Markup(s) => s.chars().count(),
         Value::Tuple(t) => t.len(),
         Value::List(l) => l.borrow().len(),
         Value::Dict(d) | Value::View(d, _) => d.borrow().map.len(),
@@ -1545,6 +1610,53 @@ mod tests {
             ops::call_method(&ctx, &stack, "popmap", Args::new()).unwrap();
         }
         assert!(get().is_err() && !stack.truthy());
+    }
+
+    /// The class of a model is a value: records are asked whether they are of
+    /// it, and nothing is of `typing.Never`.
+    #[test]
+    fn a_model_is_a_class_that_records_are_of() {
+        let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), &[], 12);
+        let env = Rc::new(crate::Env::default());
+        let records = Value::records("a.model", vec![1], env);
+        let model = |name: &str| Value::Model(name.into());
+        let asked =
+            |name: &'static str, a: Value, b: Value| call(&ctx, name, Args::new().pos(a).pos(b));
+        let is = |of: Value| asked("isinstance", records.clone(), of);
+        assert!(is(model("a.model")).unwrap().truthy());
+        // What a host does not know of, it does not answer for.
+        assert_eq!(&*is(model("another")).unwrap_err().kind, "NotLoweredError");
+        assert!(!is(Value::Builtin("typing.Never")).unwrap().truthy());
+        assert!(
+            !asked("isinstance", Value::Int(1), Value::Builtin("typing.Never"))
+                .unwrap()
+                .truthy()
+        );
+        assert!(
+            asked("issubclass", model("a.model"), model("a.model"))
+                .unwrap()
+                .truthy()
+        );
+        let refused = asked(
+            "issubclass",
+            Value::Builtin("int"),
+            Value::Builtin("object"),
+        );
+        assert_eq!(&*refused.unwrap_err().kind, "NotLoweredError");
+    }
+
+    /// `browse([False])` is one record that is none of the database, which a
+    /// host without such records has as 0.
+    #[test]
+    fn a_record_that_is_none_of_the_database() {
+        let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), &[], 12);
+        let records = Value::records("a.model", vec![1], Rc::new(crate::Env::default()));
+        let none = Value::list(vec![Value::Bool(false)]);
+        let browsed = ops::call_method(&ctx, &records, "browse", Args::new().pos(none)).unwrap();
+        let Value::Records(browsed) = browsed else {
+            panic!("no records");
+        };
+        assert_eq!(&*browsed.ids, [0]);
     }
 
     /// A command begins with the constant of its name.

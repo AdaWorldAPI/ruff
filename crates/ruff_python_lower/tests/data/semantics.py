@@ -16,6 +16,7 @@ import logging
 import math
 import operator
 import re
+import textwrap
 import types
 from collections import Counter, defaultdict, deque
 from collections.abc import Iterable
@@ -26,6 +27,7 @@ from itertools import zip_longest
 from operator import attrgetter as reads
 
 from dateutil.relativedelta import relativedelta
+from markupsafe import Markup, escape
 
 import hooks
 import registry
@@ -2684,3 +2686,107 @@ def case_a_member_of_an_enumeration_is_its_number_in_a_set():
     words = set(['a', 'b', 'c'])
     words ^= set(['b', 'd'])
     return [list(numbers), list({1, 2}.difference([Rank.ONE])), sorted(words), len({Rank.ONE, 1, True})]
+
+
+def case_a_markup_escapes_what_it_takes_in():
+    safe = Markup('<i>%s</i>') % '<b>'
+    return [
+        safe, escape('a & "b"'), escape(safe) == safe, Markup('<p>%s %s %d%%</p>') % ('<', safe, 3),
+        Markup('%(a)s') % {'a': "'"}, safe + '<', '<' + safe, Markup(', ').join(['<', safe]),
+        Markup('{} {x}').format('<', x=safe), str(safe), isinstance(safe, str), isinstance(safe, Markup),
+        isinstance('a', Markup), Markup(' <p> ').strip(), safe == '<i>&lt;b&gt;</i>', bool(Markup('')), len(safe),
+        escape(3), escape(None), Markup(5), {safe: 1}['<i>&lt;b&gt;</i>'], Markup('a-b').replace('-', '>'),
+        Markup('a,b').split(','), '&' in safe, Markup(),
+    ]
+
+
+def case_what_message_posting_reads_of_python():
+    return [
+        datetime.min, datetime.min.time() == time.min, datetime.min < datetime(2024, 1, 1), max(datetime.min, datetime(2024, 1, 1)),
+        textwrap.shorten('  a short   text ', width=30), textwrap.shorten('fits', 10),
+        b'bytes', len(b'bytes'), b'a' + b'b', b'' or 'empty', b'caf\xc3\xa9'.decode(), b'a'.decode('utf-8'),
+    ]
+
+
+def case_not_lowered_is_a_text_that_shorten_cuts():
+    return textwrap.shorten('a text that is far too long for it', width=12)
+
+
+def _the_same_bytes(given=b'distinct bytes'):
+    return given
+
+
+def case_a_markup_is_repeated_and_joins_what_is_no_text():
+    midnight = datetime.min.time()
+    return [
+        Markup('a') * 2, 2 * Markup('<'), Markup(', ').join([1, None, '<']), Markup('{} {{!}}').format('<'),
+        midnight.hour, midnight.minute, midnight.second, midnight.microsecond,
+        _the_same_bytes() is _the_same_bytes(), textwrap.shorten('a  b', width=20, placeholder='...'),
+        Markup('%%r %s') % '<',
+    ]
+
+
+def case_not_lowered_is_a_repr_that_a_markup_shows_by_a_name():
+    return Markup('%(v)r') % {'v': 'a'}
+
+
+def case_not_lowered_is_a_field_that_a_markup_formats():
+    return Markup('{!r}').format('<')
+
+
+def case_next_gives_a_new_list_when_nothing_is_found():
+    found = []
+    for wanted in (5, 6):
+        key, items = next(((n, [n]) for n in (1, 2) if n == wanted), (False, []))
+        items.append(wanted)
+        found.append((key, items))
+    return [found, next((n for n in () if n), [1, (2, [])]), next(iter(()), (1, 2))]
+
+
+def case_chain_goes_through_one_iterable_after_another():
+    asked = []
+
+    def numbers(name, upto):
+        asked.append(name)
+        return range(upto)
+
+    lazy = itertools.chain.from_iterable(map(numbers, ('a', 'b'), (2, 1)))
+    first = next(lazy)
+    seen = list(asked)
+    return [
+        first, seen, list(lazy), asked, list(itertools.chain([1], (2, 3), 'ab', {})), list(itertools.chain()),
+        list(itertools.chain.from_iterable([(1, (2,)), [], 'c'])), next(itertools.chain([], [], [7])),
+    ]
+
+
+def case_chain_of_what_is_no_iterable():
+    return list(itertools.chain([1], 2))
+
+
+def the_same_bytes_again():
+    return b'bytes of an expression'
+
+
+def nothing_found():
+    return next((n for n in () if n), ((1, 2), 'a'))
+
+
+def case_a_chain_that_ended_stays_at_its_end():
+    right = []
+    ended = itertools.chain.from_iterable(zip([1, 2], right))
+    first = next(ended, None)
+    right.append(9)
+    failed = itertools.chain([1], 0, [2])
+    seen = [next(failed)]
+    try:
+        next(failed)
+    except TypeError:
+        seen.append('no iterable')
+    return [
+        first, next(ended, None), seen, next(failed, 'ended'),
+        the_same_bytes_again() is the_same_bytes_again(), nothing_found() is nothing_found(),
+    ]
+
+
+def case_chain_takes_its_iterable_by_position():
+    return list(itertools.chain.from_iterable(iterable=[[1]]))

@@ -284,7 +284,7 @@ fn repeat(items: &[Value], n: usize) -> Vec<Value> {
 #[expect(clippy::many_single_char_names, reason = "operand pairs")]
 pub fn binary(op: Op, a: &Value, b: &Value) -> R {
     // A text formats an object, whatever the object says of `%`.
-    if !matches!((op, a), (Op::Mod, Value::Str(_))) {
+    if !matches!((op, a), (Op::Mod, Value::Str(_) | Value::Markup(_))) {
         let [name, reflected, _] = op.methods();
         if let Some(out) = class::operate(a, b, name, reflected)? {
             return Ok(out);
@@ -319,6 +319,13 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> R {
     }
     match (op, a, b) {
         (Op::Add, Value::Str(x), Value::Str(y)) => return Ok(Value::str(format!("{x}{y}"))),
+        (Op::Add, Value::Bytes(x), Value::Bytes(y)) => {
+            return Ok(Value::Bytes([&**x, &**y].concat().into()));
+        }
+        (Op::Add, Value::Markup(_), _) | (Op::Add, Value::Str(_), Value::Markup(_)) => {
+            return crate::markup::joined(a, b);
+        }
+        (Op::Mod, Value::Markup(s), args) => return crate::markup::percent(s, args),
         (Op::Add, Value::List(x), Value::List(y)) => {
             let mut out = x.borrow().clone();
             out.extend(y.borrow().iter().cloned());
@@ -335,6 +342,7 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> R {
             };
             match seq {
                 Value::Str(s) => return Ok(Value::str(s.repeat(n))),
+                Value::Markup(s) => return Ok(Value::Markup(s.repeat(n).into())),
                 Value::List(l) => return Ok(Value::list(repeat(&l.borrow(), n))),
                 Value::Tuple(t) => return Ok(Value::tuple(repeat(t, n))),
                 _ => {}
@@ -499,7 +507,7 @@ fn order(a: &Value, b: &Value) -> R<Option<Ordering>> {
         Ok(Some(x.len().cmp(&y.len())))
     };
     match (a, b) {
-        (Value::Str(x), Value::Str(y)) => Ok(Some(x.cmp(y))),
+        (Value::Str(x) | Value::Markup(x), Value::Str(y) | Value::Markup(y)) => Ok(Some(x.cmp(y))),
         (Value::Date(x), Value::Date(y)) => Ok(Some(x.cmp(y))),
         (Value::DateTime(x), Value::DateTime(y)) => Ok(Some(x.cmp(y))),
         (Value::Span(x), Value::Span(y)) => Ok(Some(x.cmp(y))),
@@ -655,8 +663,8 @@ fn has_item(ctx: &Ctx, container: &Value, item: &Value) -> R<bool> {
             let key = hashed()?;
             Ok(container.with_set(|s| s.has(&key)))
         }
-        Value::Str(s) => match item {
-            Value::Str(part) => Ok(s.contains(&**part)),
+        Value::Str(s) | Value::Markup(s) => match item {
+            Value::Str(part) | Value::Markup(part) => Ok(s.contains(&**part)),
             _ => Err(Exc::type_error(
                 "'in <string>' requires string as left operand",
             )),
@@ -988,6 +996,12 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
             }
             _ => ctx.host.env_attr(env, name),
         },
+        // Midnight, which is the only time of a day that there is here.
+        Value::Builtin("datetime.time.min")
+            if matches!(name, "hour" | "minute" | "second" | "microsecond") =>
+        {
+            Ok(Value::Int(0))
+        }
         Value::Date(_) | Value::DateTime(_) | Value::Span(_) | Value::Delta(_)
             if let Some(part) = crate::date::attr(value, name) =>
         {
@@ -1107,6 +1121,11 @@ pub fn class_value(value: Value, args: Args) -> R {
 /// definition.
 pub fn call_super(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
     match value {
+        // Below a method of the program that has the name of one that records
+        // have by themselves is that one.
+        Value::Records(r) if crate::recordset::NAMES.contains(&name) => {
+            crate::recordset::native(ctx, r, name, args)
+        }
         Value::Records(r) => ctx.host.call_super(ctx, r, name, args),
         other => Err(no_attribute(other, name)),
     }

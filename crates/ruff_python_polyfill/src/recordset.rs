@@ -235,6 +235,11 @@ pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -
     if !NAMES.contains(&name) {
         return ctx.host.call(ctx, r, name, args);
     }
+    native(ctx, r, name, args)
+}
+
+/// What records do by themselves, for one of [`NAMES`].
+pub(crate) fn native(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -> R {
     let mut p = Params::new(name, args);
     let out = match name {
         "browse" => {
@@ -248,8 +253,8 @@ pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -
                     .map(|v| match v {
                         Value::Int(i) => Ok(*i),
                         // `browse([False])`: one record that is none of the
-                        // database, whose identifier is as false as 0.
-                        Value::Bool(false) => Ok(0),
+                        // database, by the identifier the host has for it.
+                        Value::Bool(false) => ctx.host.placeholder(ctx, r),
                         _ => Err(Exc::type_error("browse() takes integers")),
                     })
                     .collect::<R<_>>()?,
