@@ -453,6 +453,29 @@ impl<'a> Lowerer<'a> {
         !has.is_empty()
     }
 
+    /// Whether a qualified name is what a module of the slice has once.
+    fn is_a_constant(&self, name: &str) -> bool {
+        let known = |name: &str| {
+            polyfill::builtins::NAMES.contains(&name)
+                || self.slice.classes.contains_key(name)
+                || self.config.boundary.functions.iter().any(|f| f == name)
+        };
+        for name in self.config.names(name) {
+            if self.config.aliases.contains_key(&name) {
+                continue;
+            }
+            if known(&name) {
+                return false;
+            }
+            if let Some((owner, last)) = name.rsplit_once('.')
+                && let Some(module) = self.slice.module(owner)
+            {
+                return self.slice.modules[module].constant(last).is_some();
+            }
+        }
+        false
+    }
+
     /// The class that a qualified name means.
     fn class_named(&self, name: &str) -> Option<String> {
         self.config
@@ -1607,7 +1630,8 @@ impl<'l, 'a> Body<'l, 'a> {
     }
 
     /// A literal, or a tuple or a list of such that is made anew each time,
-    /// as `(False, [])` is: nothing in it can show when it was made.
+    /// as `(False, [])` is, or an empty dictionary: nothing in it can show when
+    /// it was made.
     fn display(&mut self, e: &Expr) -> R {
         let made = |this: &mut Self, elts: &[Expr]| -> R {
             let parts: Vec<_> = elts
@@ -1618,6 +1642,7 @@ impl<'l, 'a> Body<'l, 'a> {
         };
         match e {
             Expr::List(l) => Ok(format!("rt::Value::list(vec![{}])", made(self, &l.elts)?)),
+            Expr::Dict(d) if d.is_empty() => self.expr(e),
             // One without a list anywhere in it is the same one each time.
             Expr::Tuple(t) if t.elts.iter().any(has_a_list) => {
                 Ok(format!("rt::Value::tuple(vec![{}])", made(self, &t.elts)?))
@@ -1741,7 +1766,8 @@ impl<'l, 'a> Body<'l, 'a> {
                 }
                 base => {
                     let base = self.dotted(base)?;
-                    // So is one of a class, and of a primitive that is a value.
+                    // So is one of a class, of a primitive that is a value, and
+                    // of what another module has once, as `email_re.findall` is.
                     let whole = format!("{base}.{}", a.attr);
                     // Unless the whole of it is a name too, as `datetime.min.time`.
                     let known = |name: String| polyfill::builtins::NAMES.contains(&&*name);
@@ -1751,6 +1777,7 @@ impl<'l, 'a> Body<'l, 'a> {
                     let mut names = self.l.config.names(&base);
                     if names.any(|name| polyfill::builtins::CONSTANTS.contains(&&*name))
                         || self.l.class_named(&base).is_some()
+                        || self.l.is_a_constant(&base)
                     {
                         return None;
                     }
