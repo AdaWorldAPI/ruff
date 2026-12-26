@@ -1692,6 +1692,51 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_bytes")
 }
 
+/// `semantics.case_chain_goes_through_one_iterable_after_another`, semantics.py:2652-2665
+pub fn semantics__case_chain_goes_through_one_iterable_after_another(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_chain_goes_through_one_iterable_after_another", args);
+p.finish()?;
+let l_asked = rt::unbound();
+let mut l_first = rt::Value::Unbound;
+let mut l_lazy = rt::Value::Unbound;
+let mut l_numbers = rt::Value::Unbound;
+let mut l_seen = rt::Value::Unbound;
+l_asked.set(rt::Value::list(vec![]));
+l_numbers = {
+let l_asked = l_asked.clone();
+rt::func("numbers", move |ctx, args| {
+let mut p = rt::Params::new("numbers", args);
+let mut l_name = p.required("name")?;
+let mut l_upto = p.required("upto")?;
+p.finish()?;
+rt::ops::call_method(ctx, &l_asked.get("asked")?, "append", rt::Args::new().pos(rt::call::load(&l_name, "name")?))?;
+return Ok(rt::builtins::call(ctx, "range", rt::Args::new().pos(rt::call::load(&l_upto, "upto")?))?);
+Ok(rt::Value::None)
+})
+};
+l_lazy = rt::builtins::call(ctx, "itertools.chain.from_iterable", rt::Args::new().pos(rt::builtins::call(ctx, "map", rt::Args::new().pos(rt::call::load(&l_numbers, "numbers")?).pos(rt::Value::tuple(vec![rt::Value::str("a"), rt::Value::str("b")])).pos(rt::Value::tuple(vec![rt::Value::Int(2), rt::Value::Int(1)])))?))?;
+l_first = rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::call::load(&l_lazy, "lazy")?))?;
+l_seen = rt::builtins::call(ctx, "list", rt::Args::new().pos(l_asked.get("asked")?))?;
+return Ok(rt::Value::list(vec![rt::call::load(&l_first, "first")?, rt::call::load(&l_seen, "seen")?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_lazy, "lazy")?))?, l_asked.get("asked")?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::builtins::call(ctx, "itertools.chain", rt::Args::new().pos(rt::Value::list(vec![rt::Value::Int(1)])).pos(rt::Value::tuple(vec![rt::Value::Int(2), rt::Value::Int(3)])).pos(rt::Value::str("ab")).pos({ let mut d1 = rt::Dict::default(); rt::Value::dict(d1) }))?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::builtins::call(ctx, "itertools.chain", rt::Args::new())?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::builtins::call(ctx, "itertools.chain.from_iterable", rt::Args::new().pos(rt::Value::list(vec![rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::tuple(vec![rt::Value::Int(2)])]), rt::Value::list(vec![]), rt::Value::str("c")])))?))?, rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::builtins::call(ctx, "itertools.chain", rt::Args::new().pos(rt::Value::list(vec![])).pos(rt::Value::list(vec![])).pos(rt::Value::list(vec![rt::Value::Int(7)])))?))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_chain_goes_through_one_iterable_after_another")
+}
+
+/// `semantics.case_chain_of_what_is_no_iterable`, semantics.py:2668-2669
+pub fn semantics__case_chain_of_what_is_no_iterable(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_chain_of_what_is_no_iterable", args);
+p.finish()?;
+return Ok(rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::builtins::call(ctx, "itertools.chain", rt::Args::new().pos(rt::Value::list(vec![rt::Value::Int(1)])).pos(rt::Value::Int(2)))?))?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_chain_of_what_is_no_iterable")
+}
+
 /// `semantics.case_changed_while_iterating`, semantics.py:669-673
 pub fn semantics__case_changed_while_iterating(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -9979,6 +10024,8 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_arguments_are_checked_before_anything_is_done", semantics__case_arguments_are_checked_before_anything_is_done),
     ("semantics.case_assignment_expressions", semantics__case_assignment_expressions),
     ("semantics.case_bytes", semantics__case_bytes),
+    ("semantics.case_chain_goes_through_one_iterable_after_another", semantics__case_chain_goes_through_one_iterable_after_another),
+    ("semantics.case_chain_of_what_is_no_iterable", semantics__case_chain_of_what_is_no_iterable),
     ("semantics.case_changed_while_iterating", semantics__case_changed_while_iterating),
     ("semantics.case_class_attribute_that_is_missing", semantics__case_class_attribute_that_is_missing),
     ("semantics.case_class_attribute_that_is_refused", semantics__case_class_attribute_that_is_refused),

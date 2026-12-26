@@ -2741,3 +2741,23 @@ def case_next_gives_a_new_list_when_nothing_is_found():
         items.append(wanted)
         found.append((key, items))
     return [found, next((n for n in () if n), [1, (2, [])]), next(iter(()), (1, 2))]
+
+
+def case_chain_goes_through_one_iterable_after_another():
+    asked = []
+
+    def numbers(name, upto):
+        asked.append(name)
+        return range(upto)
+
+    lazy = itertools.chain.from_iterable(map(numbers, ('a', 'b'), (2, 1)))
+    first = next(lazy)
+    seen = list(asked)
+    return [
+        first, seen, list(lazy), asked, list(itertools.chain([1], (2, 3), 'ab', {})), list(itertools.chain()),
+        list(itertools.chain.from_iterable([(1, (2,)), [], 'c'])), next(itertools.chain([], [], [7])),
+    ]
+
+
+def case_chain_of_what_is_no_iterable():
+    return list(itertools.chain([1], 2))

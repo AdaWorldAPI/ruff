@@ -60,6 +60,12 @@ pub enum Iter {
         f: Value,
         items: Rc<RefCell<Iter>>,
     },
+    /// The items of each iterable that `outer` gives, one after another. An
+    /// iterable is asked for when the one before it has ended.
+    Chain {
+        outer: Box<Iter>,
+        now: Option<Box<Iter>>,
+    },
     Shared(Rc<RefCell<Iter>>),
     /// An object with `__next__`.
     Object(Value),
@@ -277,6 +283,18 @@ impl Iter {
             },
             Self::Map { ctx, f, parts } => mapped(ctx, f, parts)?,
             Self::Filter { ctx, f, items } => filtered(ctx, f, items)?,
+            Self::Chain { outer, now } => loop {
+                if let Some(inner) = now {
+                    if let Some(item) = inner.next()? {
+                        break Some(item);
+                    }
+                    *now = None;
+                }
+                match outer.next()? {
+                    Some(next) => *now = Some(Box::new(iter(&next)?)),
+                    None => break None,
+                }
+            },
             Self::Shared(inner) => {
                 let again = |_| Exc::not_lowered("an iterator that is advanced while it advances");
                 // The functions behind a map or a filter may ask the same one

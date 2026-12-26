@@ -63,6 +63,8 @@ pub const NAMES: &[&str] = &[
     "isinstance",
     "issubclass",
     "iter",
+    "itertools.chain",
+    "itertools.chain.from_iterable",
     "itertools.islice",
     "itertools.repeat",
     "itertools.starmap",
@@ -1039,6 +1041,14 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 out = call_value(ctx, &f, Args::new().pos(out).pos(item))?;
             }
             out
+        }
+        "itertools.chain" => {
+            let outer = Box::new(iter(&p.varargs())?);
+            Iter::Chain { outer, now: None }.into_value()
+        }
+        "itertools.chain.from_iterable" => {
+            let outer = Box::new(iter(&p.required("iterable")?)?);
+            Iter::Chain { outer, now: None }.into_value()
         }
         "itertools.islice" => {
             let items = iter(&p.required("iterable")?)?.into_shared();
