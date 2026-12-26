@@ -25,6 +25,19 @@
 
 use ruff_python_polyfill as rt;
 
+/// `semantics._the_same_bytes`, semantics.py:2715-2716
+pub fn semantics___the_same_bytes(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("_the_same_bytes", args);
+let mut l_given = p.optional("given")?.unwrap_or(ctx.global("semantics#80473", |_| Ok(rt::Value::Bytes(std::rc::Rc::<[u8]>::from(&[100, 105, 115, 116, 105, 110, 99, 116, 32, 98, 121, 116, 101, 115][..]))))?);
+p.finish()?;
+return Ok(rt::call::load(&l_given, "given")?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics._the_same_bytes")
+}
+
 /// `semantics.branching`, semantics.py:916-931
 pub fn semantics__branching(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -314,6 +327,20 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "semantics.case_a_markup_escapes_what_it_takes_in")
+}
+
+/// `semantics.case_a_markup_is_repeated_and_joins_what_is_no_text`, semantics.py:2719-2726
+pub fn semantics__case_a_markup_is_repeated_and_joins_what_is_no_text(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_markup_is_repeated_and_joins_what_is_no_text", args);
+p.finish()?;
+let mut l_midnight = rt::Value::Unbound;
+l_midnight = rt::builtins::call(ctx, "datetime.datetime.min.time", rt::Args::new())?;
+return Ok(rt::Value::list(vec![rt::ops::binary(rt::ops::Op::Mul, &rt::builtins::call(ctx, "markupsafe.Markup", rt::Args::new().pos(rt::Value::str("a")))?, &rt::Value::Int(2))?, rt::ops::binary(rt::ops::Op::Mul, &rt::Value::Int(2), &rt::builtins::call(ctx, "markupsafe.Markup", rt::Args::new().pos(rt::Value::str("<")))?)?, rt::ops::call_method(ctx, &rt::builtins::call(ctx, "markupsafe.Markup", rt::Args::new().pos(rt::Value::str(", ")))?, "join", rt::Args::new().pos(rt::Value::list(vec![rt::Value::Int(1), rt::Value::None, rt::Value::str("<")])))?, rt::ops::call_method(ctx, &rt::builtins::call(ctx, "markupsafe.Markup", rt::Args::new().pos(rt::Value::str("{} {{!}}")))?, "format", rt::Args::new().pos(rt::Value::str("<")))?, rt::ops::attr(ctx, &rt::call::load(&l_midnight, "midnight")?, "hour")?, rt::ops::attr(ctx, &rt::call::load(&l_midnight, "midnight")?, "minute")?, rt::ops::attr(ctx, &rt::call::load(&l_midnight, "midnight")?, "second")?, rt::ops::attr(ctx, &rt::call::load(&l_midnight, "midnight")?, "microsecond")?, rt::Value::Bool({ let c1 = { self::semantics__import(ctx)?; self::semantics___the_same_bytes(ctx, rt::Args::new())? }; let c2 = { self::semantics__import(ctx)?; self::semantics___the_same_bytes(ctx, rt::Args::new())? }; rt::ops::is(&c1, &c2) }), rt::builtins::call(ctx, "textwrap.shorten", rt::Args::new().pos(rt::Value::str("a  b")).kw("width", rt::Value::Int(20)).kw("placeholder", rt::Value::str("...")))?, rt::ops::binary(rt::ops::Op::Mod, &rt::builtins::call(ctx, "markupsafe.Markup", rt::Args::new().pos(rt::Value::str("%%r %s")))?, &rt::Value::str("<"))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_markup_is_repeated_and_joins_what_is_no_text")
 }
 
 /// `semantics.case_a_member_of_an_enumeration_is_its_number_in_a_set`, semantics.py:2705-2712
@@ -4726,6 +4753,18 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_digit_after_the_number_of_a_group")
 }
 
+/// `semantics.case_not_lowered_is_a_field_that_a_markup_formats`, semantics.py:2733-2734
+pub fn semantics__case_not_lowered_is_a_field_that_a_markup_formats(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_not_lowered_is_a_field_that_a_markup_formats", args);
+p.finish()?;
+return Ok(rt::ops::call_method(ctx, &rt::builtins::call(ctx, "markupsafe.Markup", rt::Args::new().pos(rt::Value::str("{!r}")))?, "format", rt::Args::new().pos(rt::Value::str("<")))?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_field_that_a_markup_formats")
+}
+
 /// `semantics.case_not_lowered_is_a_getter_that_the_class_renamed`, semantics.py:2593-2594
 pub fn semantics__case_not_lowered_is_a_getter_that_the_class_renamed(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -4787,6 +4826,18 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_nan_in_a_sequence")
+}
+
+/// `semantics.case_not_lowered_is_a_repr_that_a_markup_shows_by_a_name`, semantics.py:2729-2730
+pub fn semantics__case_not_lowered_is_a_repr_that_a_markup_shows_by_a_name(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_not_lowered_is_a_repr_that_a_markup_shows_by_a_name", args);
+p.finish()?;
+return Ok(rt::ops::binary(rt::ops::Op::Mod, &rt::builtins::call(ctx, "markupsafe.Markup", rt::Args::new().pos(rt::Value::str("%(v)r")))?, &{ let mut d1 = rt::Dict::default(); d1.insert(rt::Value::str("v"), rt::Value::str("a"))?; rt::Value::dict(d1) })?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_a_repr_that_a_markup_shows_by_a_name")
 }
 
 /// `semantics.case_not_lowered_is_a_space_in_a_repetition`, semantics.py:2359-2360
@@ -9852,6 +9903,7 @@ pub static METHODS: &[rt::Method] = &[
 
 /// Every module function compiled, by qualified name.
 pub static FUNCTIONS: &[rt::Function] = &[
+    ("semantics._the_same_bytes", semantics___the_same_bytes),
     ("semantics.branching", semantics__branching),
     ("semantics.case_a_class_that_is_a_dictionary", semantics__case_a_class_that_is_a_dictionary),
     ("semantics.case_a_dictionary_class_is_a_dictionary_in_all_it_does", semantics__case_a_dictionary_class_is_a_dictionary_in_all_it_does),
@@ -9859,6 +9911,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_a_lambda_is_a_default", semantics__case_a_lambda_is_a_default),
     ("semantics.case_a_loop_sees_what_it_appends", semantics__case_a_loop_sees_what_it_appends),
     ("semantics.case_a_markup_escapes_what_it_takes_in", semantics__case_a_markup_escapes_what_it_takes_in),
+    ("semantics.case_a_markup_is_repeated_and_joins_what_is_no_text", semantics__case_a_markup_is_repeated_and_joins_what_is_no_text),
     ("semantics.case_a_member_of_an_enumeration_is_its_number_in_a_set", semantics__case_a_member_of_an_enumeration_is_its_number_in_a_set),
     ("semantics.case_a_module_is_imported_before_its_function_is_called", semantics__case_a_module_is_imported_before_its_function_is_called),
     ("semantics.case_a_partial_function", semantics__case_a_partial_function),
@@ -10001,11 +10054,13 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_no_first_items_after_an_error", semantics__case_no_first_items_after_an_error),
     ("semantics.case_not_implemented", semantics__case_not_implemented),
     ("semantics.case_not_lowered_is_a_digit_after_the_number_of_a_group", semantics__case_not_lowered_is_a_digit_after_the_number_of_a_group),
+    ("semantics.case_not_lowered_is_a_field_that_a_markup_formats", semantics__case_not_lowered_is_a_field_that_a_markup_formats),
     ("semantics.case_not_lowered_is_a_getter_that_the_class_renamed", semantics__case_not_lowered_is_a_getter_that_the_class_renamed),
     ("semantics.case_not_lowered_is_a_group_with_its_own_spaces", semantics__case_not_lowered_is_a_group_with_its_own_spaces),
     ("semantics.case_not_lowered_is_a_large_integer_of_json", semantics__case_not_lowered_is_a_large_integer_of_json),
     ("semantics.case_not_lowered_is_a_name_bound_twice", semantics__case_not_lowered_is_a_name_bound_twice),
     ("semantics.case_not_lowered_is_a_nan_in_a_sequence", semantics__case_not_lowered_is_a_nan_in_a_sequence),
+    ("semantics.case_not_lowered_is_a_repr_that_a_markup_shows_by_a_name", semantics__case_not_lowered_is_a_repr_that_a_markup_shows_by_a_name),
     ("semantics.case_not_lowered_is_a_space_in_a_repetition", semantics__case_not_lowered_is_a_space_in_a_repetition),
     ("semantics.case_not_lowered_is_a_span_of_centuries_in_seconds", semantics__case_not_lowered_is_a_span_of_centuries_in_seconds),
     ("semantics.case_not_lowered_is_a_text_that_shorten_cuts", semantics__case_not_lowered_is_a_text_that_shorten_cuts),

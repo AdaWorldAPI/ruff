@@ -39,6 +39,7 @@ pub const NAMES: &[&str] = &[
     "info",
     "insert",
     "intersection",
+    "isEnabledFor",
     "is_integer",
     "isalnum",
     "isalpha",

@@ -4,6 +4,7 @@ case_a_dictionary_that_holds_itself_is_equal_to_itself	[True, True, True, None]
 case_a_lambda_is_a_default	[True, [(1, [1, 1]), (2, [2])], [(1, [1, 3]), (0, [2])], [('1', [1]), ('2', [2])]]
 case_a_loop_sees_what_it_appends	[[1, 2, 3, 4, 5, 'completed'], 5, 8]
 case_a_markup_escapes_what_it_takes_in	[Markup('<i>&lt;b&gt;</i>'), Markup('a &amp; &#34;b&#34;'), True, Markup('<p>&lt; <i>&lt;b&gt;</i> 3%</p>'), Markup('&#39;'), Markup('<i>&lt;b&gt;</i>&lt;'), Markup('&lt;<i>&lt;b&gt;</i>'), Markup('&lt;, <i>&lt;b&gt;</i>'), Markup('&lt; <i>&lt;b&gt;</i>'), '<i>&lt;b&gt;</i>', True, True, False, Markup('<p>'), True, False, 16, Markup('3'), Markup('None'), Markup('5'), 1, Markup('a&gt;b'), [Markup('a'), Markup('b')], True, Markup('')]
+case_a_markup_is_repeated_and_joins_what_is_no_text	[Markup('aa'), Markup('<<'), Markup('1, None, &lt;'), Markup('&lt; {!}'), 0, 0, 0, 0, True, 'a b', Markup('%r &lt;')]
 case_a_member_of_an_enumeration_is_its_number_in_a_set	[[3], [2], ['a', 'c', 'd'], 1]
 case_a_module_is_imported_before_its_function_is_called	['touched', ['hooked']]
 case_a_partial_function	[[1, 2, (), {'x': 3, 'y': 4}], [1, 5, (6,), {'x': 3, 'y': 7, 'z': 8}], [1, 9, (), {'x': 3, 'y': 4}], 3, 'DOUBLE P', 'DOUBLE Q', 'r', "type 'partial' takes at least one argument", 'the first argument must be callable']
@@ -146,11 +147,13 @@ case_next_leaves_a_map_to_its_function	[(1, True, (2, True, (3, True, (4, True, 
 case_no_first_items_after_an_error	[[], [7]]
 case_not_implemented	[True, False, True]
 case_not_lowered_is_a_digit_after_the_number_of_a_group	True
+case_not_lowered_is_a_field_that_a_markup_formats	Markup('&#39;&lt;&#39;')
 case_not_lowered_is_a_getter_that_the_class_renamed	'local'
 case_not_lowered_is_a_group_with_its_own_spaces	True
 case_not_lowered_is_a_large_integer_of_json	{'a': 123456789012345678901234567890}
 case_not_lowered_is_a_name_bound_twice	2
 case_not_lowered_is_a_nan_in_a_sequence	[0, 1]
+case_not_lowered_is_a_repr_that_a_markup_shows_by_a_name	Markup('&#39;a&#39;')
 case_not_lowered_is_a_space_in_a_repetition	False
 case_not_lowered_is_a_span_of_centuries_in_seconds	-9223372036854.775
 case_not_lowered_is_a_text_that_shorten_cuts	'a text [...]'

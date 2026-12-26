@@ -342,6 +342,7 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> R {
             };
             match seq {
                 Value::Str(s) => return Ok(Value::str(s.repeat(n))),
+                Value::Markup(s) => return Ok(Value::Markup(s.repeat(n).into())),
                 Value::List(l) => return Ok(Value::list(repeat(&l.borrow(), n))),
                 Value::Tuple(t) => return Ok(Value::tuple(repeat(t, n))),
                 _ => {}
@@ -995,6 +996,12 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
             }
             _ => ctx.host.env_attr(env, name),
         },
+        // Midnight, which is the only time of a day that there is here.
+        Value::Builtin("datetime.time.min")
+            if matches!(name, "hour" | "minute" | "second" | "microsecond") =>
+        {
+            Ok(Value::Int(0))
+        }
         Value::Date(_) | Value::DateTime(_) | Value::Span(_) | Value::Delta(_)
             if let Some(part) = crate::date::attr(value, name) =>
         {

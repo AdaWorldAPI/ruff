@@ -2710,3 +2710,25 @@ def case_a_member_of_an_enumeration_is_its_number_in_a_set():
     words = set(['a', 'b', 'c'])
     words ^= set(['b', 'd'])
     return [list(numbers), list({1, 2}.difference([Rank.ONE])), sorted(words), len({Rank.ONE, 1, True})]
+
+
+def _the_same_bytes(given=b'distinct bytes'):
+    return given
+
+
+def case_a_markup_is_repeated_and_joins_what_is_no_text():
+    midnight = datetime.min.time()
+    return [
+        Markup('a') * 2, 2 * Markup('<'), Markup(', ').join([1, None, '<']), Markup('{} {{!}}').format('<'),
+        midnight.hour, midnight.minute, midnight.second, midnight.microsecond,
+        _the_same_bytes() is _the_same_bytes(), textwrap.shorten('a  b', width=20, placeholder='...'),
+        Markup('%%r %s') % '<',
+    ]
+
+
+def case_not_lowered_is_a_repr_that_a_markup_shows_by_a_name():
+    return Markup('%(v)r') % {'v': 'a'}
+
+
+def case_not_lowered_is_a_field_that_a_markup_formats():
+    return Markup('{!r}').format('<')
