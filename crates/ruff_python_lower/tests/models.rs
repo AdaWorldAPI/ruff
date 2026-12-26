@@ -1352,6 +1352,17 @@ fn what_only_a_named_root_reaches_is_redefined_by_nobody() {
     assert_eq!(found(&["m.f", "m.h"], &[]), "f g h k");
     // The order of the two lists in the file changes nothing.
     assert_eq!(found(&["m.f"], &["m.h", "m.f"]), "f g");
+    // What the host answers is not given a body that its callers would find.
+    let mut config = config(
+        &["m.f"],
+        "[boundary]\ncalls = ['k']\ninstead = { k = 'the host has it' }",
+    );
+    config.slice.named = vec!["m.k".into()];
+    let refused = compile(&config, &read).err().map(|e| e.to_string());
+    assert_eq!(
+        refused.as_deref(),
+        Some("[slice] names m.k, which [boundary] has the host answer")
+    );
 }
 
 /// A stub asks the host for nothing.

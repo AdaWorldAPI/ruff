@@ -465,6 +465,15 @@ impl<'a> Lowerer<'a> {
         let config = self.config;
         self.reach(&config.slice.roots)?;
         let run = self.seen.clone();
+        // A body under the name of what the host answers would be found before
+        // the host is asked, by the callers that the boundary cut off.
+        let cut = config.slice.named.iter().find(|root| {
+            root.rsplit_once('.')
+                .is_some_and(|(model, name)| config.boundary.cuts(model, name))
+        });
+        if let Some(root) = cut {
+            anyhow::bail!("[slice] names {root}, which [boundary] has the host answer");
+        }
         self.reach(&config.slice.named)?;
         self.out.named = self.seen.difference(&run).cloned().collect();
         self.out.units.sort_by(|a, b| a.unit.cmp(&b.unit));
