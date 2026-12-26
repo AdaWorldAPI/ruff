@@ -62,6 +62,14 @@ fn text_hash(text: &str) -> i64 {
     if text.is_empty() {
         return 0;
     }
+    let signed = |hash: u64| match i64::from_ne_bytes(hash.to_ne_bytes()) {
+        -1 => -2,
+        hash => hash,
+    };
+    // Most texts are ASCII, which CPython keeps as the bytes they are.
+    if text.is_ascii() {
+        return signed(siphash13(text.as_bytes()));
+    }
     let widest = text.chars().map(u32::from).max().unwrap_or_default();
     let bytes: Vec<u8> = match widest {
         0..=0xff => text
@@ -77,10 +85,7 @@ fn text_hash(text: &str) -> i64 {
             .flat_map(|c| u32::from(c).to_le_bytes())
             .collect(),
     };
-    match i64::from_ne_bytes(siphash13(&bytes).to_ne_bytes()) {
-        -1 => -2,
-        hash => hash,
-    }
+    signed(siphash13(&bytes))
 }
 
 /// What `hash()` gives for a value in CPython 3.12: an integer, a float that
