@@ -1,3 +1,4 @@
+case_a_chain_that_ended_stays_at_its_end	[None, None, [1, 'no iterable'], 'ended', True, True]
 case_a_class_that_is_a_dictionary	[False, True, True, 1, 2, ['b', 'c'], True, False, [1], [True, False], 0, ['b', 'c'], 1, [2]]
 case_a_dictionary_class_is_a_dictionary_in_all_it_does	[6, 1, None, False, 1, False, {'a': 4, 'b': 2, 'c': 3}, [('a', 4), ('b', 2), ('c', 3)], True, True, True, True, True, False, False, 'TypeError', 'TypeError', 'TypeError', 'TypeError', 'TypeError', 'TypeError']
 case_a_dictionary_that_holds_itself_is_equal_to_itself	[True, True, True, None]
@@ -37,6 +38,7 @@ case_assignment_expressions	[[1, 2, 3], 'now', 1.5, 7, 4, 12, 'now', datetime.ti
 case_bytes	[False, True, False]
 case_chain_goes_through_one_iterable_after_another	[0, ['a'], [1, 0], ['a', 'b'], [1, 2, 3, 'a', 'b'], [], [1, (2,), 'c'], 7]
 case_chain_of_what_is_no_iterable	!TypeError
+case_chain_takes_its_iterable_by_position	!TypeError
 case_changed_while_iterating	!RuntimeError
 case_class_attribute_that_is_missing	!AttributeError
 case_class_attribute_that_is_refused	['no frozen', "TypeError('no frozen')", True, True, False]

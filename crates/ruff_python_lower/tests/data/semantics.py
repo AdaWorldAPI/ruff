@@ -2761,3 +2761,32 @@ def case_chain_goes_through_one_iterable_after_another():
 
 def case_chain_of_what_is_no_iterable():
     return list(itertools.chain([1], 2))
+
+
+def the_same_bytes_again():
+    return b'bytes of an expression'
+
+
+def nothing_found():
+    return next((n for n in () if n), ((1, 2), 'a'))
+
+
+def case_a_chain_that_ended_stays_at_its_end():
+    right = []
+    ended = itertools.chain.from_iterable(zip([1, 2], right))
+    first = next(ended, None)
+    right.append(9)
+    failed = itertools.chain([1], 0, [2])
+    seen = [next(failed)]
+    try:
+        next(failed)
+    except TypeError:
+        seen.append('no iterable')
+    return [
+        first, next(ended, None), seen, next(failed, 'ended'),
+        the_same_bytes_again() is the_same_bytes_again(), nothing_found() is nothing_found(),
+    ]
+
+
+def case_chain_takes_its_iterable_by_position():
+    return list(itertools.chain.from_iterable(iterable=[[1]]))

@@ -985,6 +985,15 @@ const TRUE: &str = "rt::Value::Bool(true)";
 const FALSE: &str = "rt::Value::Bool(false)";
 const NONE: &str = "rt::Value::None";
 
+/// Whether a list is written in an expression, at any depth of its tuples.
+fn has_a_list(e: &Expr) -> bool {
+    match e {
+        Expr::List(_) => true,
+        Expr::Tuple(t) => t.elts.iter().any(has_a_list),
+        _ => false,
+    }
+}
+
 impl<'l, 'a> Body<'l, 'a> {
     fn new(l: &'l mut Lowerer<'a>, module: usize, path: &str) -> Self {
         Self {
@@ -1539,15 +1548,7 @@ impl<'l, 'a> Body<'l, 'a> {
             | Expr::BooleanLiteral(_)
             | Expr::NumberLiteral(_)
             | Expr::StringLiteral(_) => self.constant(e),
-            Expr::BytesLiteral(b) => {
-                // Every call gets the same one.
-                let module = &self.l.slice.modules[self.module].name;
-                let key = format!("{module}#{}", b.range().start().to_u32());
-                Ok(format!(
-                    "ctx.global({key:?}, |_| Ok({}))?",
-                    self.constant(e)?
-                ))
-            }
+            Expr::BytesLiteral(_) => self.bytes(e),
             Expr::UnaryOp(u)
                 if u.op == UnaryOp::USub && matches!(&*u.operand, Expr::NumberLiteral(_)) =>
             {
@@ -1571,6 +1572,16 @@ impl<'l, 'a> Body<'l, 'a> {
         }
     }
 
+    /// A bytes literal, which is the same object each time it is come to.
+    fn bytes(&self, e: &Expr) -> R {
+        let module = &self.l.slice.modules[self.module].name;
+        let key = format!("{module}#{}", e.range().start().to_u32());
+        Ok(format!(
+            "ctx.global({key:?}, |_| Ok({}))?",
+            self.constant(e)?
+        ))
+    }
+
     /// A literal, or a tuple or a list of such that is made anew each time,
     /// as `(False, [])` is: nothing in it can show when it was made.
     fn display(&mut self, e: &Expr) -> R {
@@ -1583,12 +1594,8 @@ impl<'l, 'a> Body<'l, 'a> {
         };
         match e {
             Expr::List(l) => Ok(format!("rt::Value::list(vec![{}])", made(self, &l.elts)?)),
-            // One of constants only is the same one each time.
-            Expr::Tuple(t)
-                if t.elts
-                    .iter()
-                    .any(|e| matches!(e, Expr::List(_) | Expr::Tuple(_))) =>
-            {
+            // One without a list anywhere in it is the same one each time.
+            Expr::Tuple(t) if t.elts.iter().any(has_a_list) => {
                 Ok(format!("rt::Value::tuple(vec![{}])", made(self, &t.elts)?))
             }
             _ => self.literal(e),
@@ -2681,8 +2688,8 @@ impl<'l, 'a> Body<'l, 'a> {
             Expr::NoneLiteral(_)
             | Expr::BooleanLiteral(_)
             | Expr::NumberLiteral(_)
-            | Expr::StringLiteral(_)
-            | Expr::BytesLiteral(_) => self.constant(e)?,
+            | Expr::StringLiteral(_) => self.constant(e)?,
+            Expr::BytesLiteral(_) => self.bytes(e)?,
             Expr::Name(n) => self.load(e, n.id.as_str())?,
             Expr::Attribute(a) => {
                 if self.dotted(e).is_some() {

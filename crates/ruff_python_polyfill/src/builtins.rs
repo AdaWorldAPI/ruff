@@ -1047,7 +1047,12 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             Iter::Chain { outer, now: None }.into_value()
         }
         "itertools.chain.from_iterable" => {
-            let outer = Box::new(iter(&p.required("iterable")?)?);
+            // It takes its iterable by position only.
+            let Some(iterable) = p.positional_only() else {
+                let what = "chain.from_iterable() takes exactly one argument (0 given)";
+                return Err(Exc::type_error(what));
+            };
+            let outer = Box::new(iter(&iterable)?);
             Iter::Chain { outer, now: None }.into_value()
         }
         "itertools.islice" => {
