@@ -65,9 +65,14 @@ fn every_case_agrees_with_cpython() {
             .find(|(n, _)| *n == format!("semantics.{name}"))
             .unwrap()
             .1;
+        let mut said = String::new();
         let rust = match f(&ctx, rt::Args::new()) {
             Ok(v) => rt::format::repr(&v),
-            Err(e) => format!("!{}", e.kind),
+            Err(e) => {
+                // What it could not do is said where the two differ.
+                said = format!(" ({})", e.message);
+                format!("!{}", e.kind)
+            }
         };
         // Syntax the compiler refuses, and a value the runtime has not: both must
         // raise, and nothing may catch that.
@@ -77,7 +82,7 @@ fn every_case_agrees_with_cpython() {
             python
         };
         if rust != python {
-            wrong.push(format!("{name}\n  rust   {rust}\n  python {python}"));
+            wrong.push(format!("{name}\n  rust   {rust}{said}\n  python {python}"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
