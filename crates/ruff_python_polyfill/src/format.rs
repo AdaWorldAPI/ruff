@@ -92,14 +92,42 @@ pub(crate) fn quoted(s: &str) -> String {
                 out.push('\\');
                 out.push(c);
             }
-            c if c.is_control() => {
-                let _ = write!(out, "\\x{:02x}", u32::from(c));
+            c if is_printable(c) => out.push(c),
+            c => {
+                let code = u32::from(c);
+                let _ = match code {
+                    0..=0xff => write!(out, "\\x{code:02x}"),
+                    0x100..=0xffff => write!(out, "\\u{code:04x}"),
+                    _ => write!(out, "\\U{code:08x}"),
+                };
             }
-            c => out.push(c),
         }
     }
     out.push(quote);
     out
+}
+
+/// `str.isprintable` of one character: no control, separator, or character
+/// without a meaning. Rust's `Debug` of a text asks the same of each, but
+/// escapes also what joins the character before it, a mark, which Python shows.
+/// Its Unicode can be a newer one than Python's, which shows in characters that
+/// only the newer one has.
+fn is_printable(c: char) -> bool {
+    /// The marks around a character, which no name may have.
+    const AROUND: [std::ops::RangeInclusive<char>; 5] = [
+        '\u{488}'..='\u{489}',
+        '\u{1abe}'..='\u{1abe}',
+        '\u{20dd}'..='\u{20e0}',
+        '\u{20e2}'..='\u{20e4}',
+        '\u{a670}'..='\u{a672}',
+    ];
+    if c.is_ascii() {
+        return c == ' ' || c.is_ascii_graphic();
+    }
+    // The two that join or part what is beside them may stand in a name.
+    (unicode_ident::is_xid_continue(c) && !matches!(c, '\u{200c}' | '\u{200d}'))
+        || AROUND.iter().any(|marks| marks.contains(&c))
+        || c.escape_debug().len() == 1
 }
 
 /// `str(value)`, unless a special method raised.

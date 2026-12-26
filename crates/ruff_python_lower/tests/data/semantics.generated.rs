@@ -1784,6 +1784,104 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_bytes")
 }
 
+/// `semantics.case_calls_and_remainders_of_a_text`, semantics.py:2877-2901
+pub fn semantics__case_calls_and_remainders_of_a_text(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_calls_and_remainders_of_a_text", args);
+p.finish()?;
+let mut l_names = rt::Value::Unbound;
+let mut l_out = rt::Value::Unbound;
+let mut l_text = rt::Value::Unbound;
+l_names = { let mut d1 = rt::Dict::default(); d1.insert(rt::Value::str("word"), rt::Value::str("a-b"))?; d1.insert(rt::Value::str("twice"), {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+let mut l_text = p.optional("text")?.unwrap_or(rt::Value::str("x"));
+let mut l_n = p.optional("n")?.unwrap_or(rt::Value::Int(2));
+p.finish()?;
+Ok(rt::ops::binary(rt::ops::Op::Mul, &rt::call::load(&l_text, "text")?, &rt::call::load(&l_n, "n")?)?)
+})
+})?; d1.insert(rt::Value::str("report"), rt::call::call(ctx, &rt::class::named(ctx, "semantics.Report")?, rt::Args::new().pos(rt::Value::str("INV/1")))?)?; rt::Value::dict(d1) };
+l_out = rt::Value::list(vec![rt::ops::call_method(ctx, &rt::ops::getitem(ctx, &rt::call::load(&l_names, "names")?, &rt::Value::str("report"))?, "title", rt::Args::new())?]);
+if !(rt::ops::truth(&rt::call::load(&l_out, "out")?)?) {
+rt::ops::call_method(ctx, &rt::ops::getitem(ctx, &rt::call::load(&l_names, "names")?, &rt::Value::str("report"))?, "fails", rt::Args::new())?;
+}
+{
+let mut it2 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::str("(report.title())"), rt::Value::str("report.title(word)"), rt::Value::str("twice(word)"), rt::Value::str("twice(report.name, 3)"), rt::Value::str("report.title(report.title()) + word"), rt::Value::str("twice()"), rt::Value::str("'%s: %s' % (word, 1)"), rt::Value::str("'%s' % (word) + '!'"), rt::Value::str("'n' + '%d' % 5"), rt::Value::str("7 % 4 + 1"), rt::Value::str("twice(twice)"), rt::Value::str("missing(1)"), rt::Value::str("report.nope()"), rt::Value::str("report.fails()"), rt::Value::str("1 + twice(1"), rt::Value::str("word()")]))?;
+while let Some(v3) = it2.next()? {
+l_text = v3;
+{
+let flow4: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "eval", rt::Args::new().pos(rt::call::load(&l_text, "text")?).pos(rt::call::load(&l_names, "names")?))?))?;
+Ok(rt::Flow::Next)
+})()) };
+match flow4 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v5)) => {
+return Ok(v5);
+}
+Ok(rt::Flow::Break) => {
+break;
+}
+Ok(rt::Flow::Continue) => {
+continue;
+}
+Err(e6) if matches!(&*e6.kind, "NameError" | "UnboundLocalError") => {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("NameError")))?;
+}
+Err(e6) if matches!(&*e6.kind, "AttributeError") => {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("AttributeError")))?;
+}
+Err(e6) if matches!(&*e6.kind, "TypeError") => {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("TypeError")))?;
+}
+Err(e6) if matches!(&*e6.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("ValueError")))?;
+}
+Err(e6) if matches!(&*e6.kind, "SyntaxError") => {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("SyntaxError")))?;
+}
+Err(e6) => return Err(e6),
+}
+}
+}
+}
+{
+let mut it7 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::str("foo()"), rt::Value::str("'%s' % 1"), rt::Value::str("foo(1).bar")]))?;
+while let Some(v8) = it7.next()? {
+l_text = v8;
+{
+let flow9: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "ast.literal_eval", rt::Args::new().pos(rt::call::load(&l_text, "text")?))?))?;
+Ok(rt::Flow::Next)
+})()) };
+match flow9 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v10)) => {
+return Ok(v10);
+}
+Ok(rt::Flow::Break) => {
+break;
+}
+Ok(rt::Flow::Continue) => {
+continue;
+}
+Err(e11) if matches!(&*e11.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::Value::str("ValueError")))?;
+}
+Err(e11) => return Err(e11),
+}
+}
+}
+}
+return Ok(rt::call::load(&l_out, "out")?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_calls_and_remainders_of_a_text")
+}
+
 /// `semantics.case_chain_goes_through_one_iterable_after_another`, semantics.py:2746-2759
 pub fn semantics__case_chain_goes_through_one_iterable_after_another(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -5728,6 +5826,18 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "semantics.case_repeats_without_making_them")
+}
+
+/// `semantics.case_repr_of_what_is_not_printed`, semantics.py:2904-2905
+pub fn semantics__case_repr_of_what_is_not_printed(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_repr_of_what_is_not_printed", args);
+p.finish()?;
+return Ok(rt::Value::list(vec![rt::Value::str("a\u{a0}b"), rt::Value::str("\u{202f}"), rt::Value::str("\u{feff}"), rt::Value::str("a\u{200d}\u{200c}"), rt::Value::str("\u{2028}"), rt::Value::str("\u{20dd}"), rt::Value::str("\u{7f}\0"), rt::Value::str("\u{ad}"), rt::Value::str("\u{e000}"), rt::Value::str("\u{378}"), rt::Value::str("\u{e0001}"), rt::Value::str("e\u{301}"), rt::Value::str("\u{301}"), rt::Value::str("é €😀"), { let mut d1 = rt::Dict::default(); d1.insert(rt::Value::str("\u{3000}"), rt::Value::str("it's\u{200b}"))?; rt::Value::dict(d1) }]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_repr_of_what_is_not_printed")
 }
 
 /// `semantics.case_round`, semantics.py:67-71
@@ -9763,6 +9873,51 @@ None => Err(rt::Exc::type_error("a property is read of an object")),
 }
 }
 
+/// `semantics.Report.__init__`, semantics.py:2867-2868
+pub fn semantics_Report____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("__init__", args);
+let mut l_self = p.required("self")?;
+let mut l_name = p.required("name")?;
+p.finish()?;
+{
+let v1 = rt::call::load(&l_name, "name")?;
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "name", v1.clone())?;
+}
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.Report.__init__")
+}
+
+/// `semantics.Report.fails`, semantics.py:2873-2874
+pub fn semantics_Report__fails(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("fails", args);
+let mut l_self = p.required("self")?;
+p.finish()?;
+let e = rt::call::exception("ValueError", &rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "name")?));
+return Err(e);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.Report.fails")
+}
+
+/// `semantics.Report.title`, semantics.py:2870-2871
+pub fn semantics_Report__title(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("title", args);
+let mut l_self = p.required("self")?;
+let mut l_mark = p.optional("mark")?.unwrap_or(rt::Value::str(""));
+p.finish()?;
+return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::ops::call_method(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "name")?, "replace", rt::Args::new().pos(rt::Value::str("/")).pos(rt::Value::str("_")))?, &rt::call::load(&l_mark, "mark")?)?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.Report.title")
+}
+
 /// `semantics.Shadowing.name`, semantics.py:2589-2589
 pub fn semantics_Shadowing__name(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
 ctx.global("semantics.Shadowing.name#0.75744", |ctx| {
@@ -10307,6 +10462,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_arguments_are_checked_before_anything_is_done", semantics__case_arguments_are_checked_before_anything_is_done),
     ("semantics.case_assignment_expressions", semantics__case_assignment_expressions),
     ("semantics.case_bytes", semantics__case_bytes),
+    ("semantics.case_calls_and_remainders_of_a_text", semantics__case_calls_and_remainders_of_a_text),
     ("semantics.case_chain_goes_through_one_iterable_after_another", semantics__case_chain_goes_through_one_iterable_after_another),
     ("semantics.case_chain_of_what_is_no_iterable", semantics__case_chain_of_what_is_no_iterable),
     ("semantics.case_chain_takes_its_iterable_by_position", semantics__case_chain_takes_its_iterable_by_position),
@@ -10462,6 +10618,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_relativedelta_algebra", semantics__case_relativedelta_algebra),
     ("semantics.case_repeat_in_place", semantics__case_repeat_in_place),
     ("semantics.case_repeats_without_making_them", semantics__case_repeats_without_making_them),
+    ("semantics.case_repr_of_what_is_not_printed", semantics__case_repr_of_what_is_not_printed),
     ("semantics.case_round", semantics__case_round),
     ("semantics.case_separators_are_spaces", semantics__case_separators_are_spaces),
     ("semantics.case_set_intersection", semantics__case_set_intersection),
@@ -10673,6 +10830,11 @@ pub static CLASSES: &[rt::Class] = &[
     rt::Class { name: "semantics.Renamed", mro: &["semantics.Renamed"], root: rt::Root::Object, missing: &[], items: &[], members: &[
         rt::Member { name: "__init__", bind: rt::Bind::Method, f: semantics_Renamed____init__ },
         rt::Member { name: "shown", bind: rt::Bind::Property, f: semantics_Renamed__shown },
+    ] },
+    rt::Class { name: "semantics.Report", mro: &["semantics.Report"], root: rt::Root::Object, missing: &[], items: &[], members: &[
+        rt::Member { name: "__init__", bind: rt::Bind::Method, f: semantics_Report____init__ },
+        rt::Member { name: "fails", bind: rt::Bind::Method, f: semantics_Report__fails },
+        rt::Member { name: "title", bind: rt::Bind::Method, f: semantics_Report__title },
     ] },
     rt::Class { name: "semantics.Shadowing", mro: &["semantics.Shadowing"], root: rt::Root::Object, missing: &[], items: &[], members: &[
         rt::Member { name: "name", bind: rt::Bind::Value, f: semantics_Shadowing__name },
