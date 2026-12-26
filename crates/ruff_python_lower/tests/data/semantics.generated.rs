@@ -4658,6 +4658,43 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_names_of_functions")
 }
 
+/// `semantics.case_next_gives_a_new_list_when_nothing_is_found`, semantics.py:2643-2649
+pub fn semantics__case_next_gives_a_new_list_when_nothing_is_found(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_next_gives_a_new_list_when_nothing_is_found", args);
+p.finish()?;
+let mut l_found = rt::Value::Unbound;
+let mut l_items = rt::Value::Unbound;
+let mut l_key = rt::Value::Unbound;
+let mut l_wanted = rt::Value::Unbound;
+l_found = rt::Value::list(vec![]);
+{
+let mut it1 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::Int(5), rt::Value::Int(6)]))?;
+while let Some(v2) = it1.next()? {
+l_wanted = v2;
+{
+let v8 = 'g3: { let mut it4 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::Int(2)]))?; let mut l_n = rt::Value::Unbound;
+while let Some(v5) = it4.next()? { l_n = v5;
+if { let c6 = rt::call::load(&l_n, "n")?; let c7 = rt::call::load(&l_wanted, "wanted")?; rt::ops::eq(&c6, &c7)? } { break 'g3 rt::Value::tuple(vec![rt::call::load(&l_n, "n")?, rt::Value::list(vec![rt::call::load(&l_n, "n")?])]); } } rt::Value::tuple(vec![rt::Value::Bool(false), rt::Value::list(vec![])]) };
+let mut u9 = rt::ops::unpack(&v8.clone(), 2)?;
+let i10 = u9.next().unwrap_or(rt::Value::None);
+l_key = i10;
+let i11 = u9.next().unwrap_or(rt::Value::None);
+l_items = i11;
+}
+rt::ops::call_method(ctx, &rt::call::load(&l_items, "items")?, "append", rt::Args::new().pos(rt::call::load(&l_wanted, "wanted")?))?;
+rt::ops::call_method(ctx, &rt::call::load(&l_found, "found")?, "append", rt::Args::new().pos(rt::Value::tuple(vec![rt::call::load(&l_key, "key")?, rt::call::load(&l_items, "items")?])))?;
+}
+}
+return Ok(rt::Value::list(vec![rt::call::load(&l_found, "found")?, 'g12: { let mut it13 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![]))?; let mut l_n = rt::Value::Unbound;
+while let Some(v14) = it13.next()? { l_n = v14;
+if rt::ops::truth(&rt::call::load(&l_n, "n")?)? { break 'g12 rt::call::load(&l_n, "n")?; } } rt::Value::list(vec![rt::Value::Int(1), rt::Value::tuple(vec![rt::Value::Int(2), rt::Value::list(vec![])])]) }, rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::builtins::call(ctx, "iter", rt::Args::new().pos(rt::Value::tuple(vec![])))?).pos(rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::Int(2)])))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_next_gives_a_new_list_when_nothing_is_found")
+}
+
 /// `semantics.case_next_leaves_a_map_to_its_function`, semantics.py:443-449
 pub fn semantics__case_next_leaves_a_map_to_its_function(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -10050,6 +10087,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_moments_as_text", semantics__case_moments_as_text),
     ("semantics.case_moments_read", semantics__case_moments_read),
     ("semantics.case_names_of_functions", semantics__case_names_of_functions),
+    ("semantics.case_next_gives_a_new_list_when_nothing_is_found", semantics__case_next_gives_a_new_list_when_nothing_is_found),
     ("semantics.case_next_leaves_a_map_to_its_function", semantics__case_next_leaves_a_map_to_its_function),
     ("semantics.case_no_first_items_after_an_error", semantics__case_no_first_items_after_an_error),
     ("semantics.case_not_implemented", semantics__case_not_implemented),

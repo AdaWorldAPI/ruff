@@ -1571,6 +1571,30 @@ impl<'l, 'a> Body<'l, 'a> {
         }
     }
 
+    /// A literal, or a tuple or a list of such that is made anew each time,
+    /// as `(False, [])` is: nothing in it can show when it was made.
+    fn display(&mut self, e: &Expr) -> R {
+        let made = |this: &mut Self, elts: &[Expr]| -> R {
+            let parts: Vec<_> = elts
+                .iter()
+                .map(|e| this.display(e))
+                .collect::<Result<_, _>>()?;
+            Ok(parts.join(", "))
+        };
+        match e {
+            Expr::List(l) => Ok(format!("rt::Value::list(vec![{}])", made(self, &l.elts)?)),
+            // One of constants only is the same one each time.
+            Expr::Tuple(t)
+                if t.elts
+                    .iter()
+                    .any(|e| matches!(e, Expr::List(_) | Expr::Tuple(_))) =>
+            {
+                Ok(format!("rt::Value::tuple(vec![{}])", made(self, &t.elts)?))
+            }
+            _ => self.literal(e),
+        }
+    }
+
     fn constant(&self, e: &Expr) -> R {
         Ok(match e {
             Expr::NoneLiteral(_) => NONE.into(),
@@ -3065,7 +3089,7 @@ impl<'l, 'a> Body<'l, 'a> {
                 // Python evaluates the default before it asks for an item; only
                 // a literal is taken, for which the order does not show.
                 let end = match default {
-                    Some(d) => self.literal(d)?,
+                    Some(d) => self.display(d)?,
                     None => "return Err(rt::Exc::new(\"StopIteration\", \"\"))".into(),
                 };
                 (Box::new(move |p| format!("break {l} {};", p[0])), end)
