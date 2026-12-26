@@ -194,27 +194,41 @@ fn unsupported(op: Op, a: &Value, b: &Value) -> Exc {
     ))
 }
 
-fn set_op(op: Op, a: &Set, b: &Set) -> Option<Set> {
-    let mut out = Set::default();
-    let mut take = |from: &Set, keep: &dyn Fn(&Key) -> bool| {
-        for key in from.map.keys().filter(|k| keep(k)) {
-            out.map.insert(key.clone(), ());
-        }
-    };
+/// `a op b` of two sets, which are the same object when `same`: CPython
+/// copies the one then, where it would otherwise go through both.
+fn set_op(op: Op, a: &Set, b: &Set, same: bool) -> Option<Set> {
+    Some(match op {
+        Op::BitOr | Op::BitAnd if same => a.copy(),
+        Op::BitOr => a.union(b),
+        Op::BitAnd => a.intersection(b),
+        Op::Sub => a.difference(b),
+        Op::BitXor => a.symmetric_difference(b),
+        _ => return None,
+    })
+}
+
+/// `a op= b` of two sets.
+fn set_op_in_place(op: Op, a: &mut Set, b: &Set, same: bool) -> Option<()> {
     match op {
-        Op::BitOr => {
-            take(a, &|_| true);
-            take(b, &|_| true);
-        }
-        Op::BitAnd => take(a, &|k| b.map.contains_key(k)),
-        Op::Sub => take(a, &|k| !b.map.contains_key(k)),
-        Op::BitXor => {
-            take(a, &|k| !b.map.contains_key(k));
-            take(b, &|k| !a.map.contains_key(k));
-        }
+        Op::BitOr if same => {}
+        Op::BitOr => a.update(b),
+        Op::BitAnd if same => *a = a.copy(),
+        Op::BitAnd => *a = a.intersection(b),
+        Op::Sub | Op::BitXor if same => a.clear(),
+        Op::Sub => a.difference_update(b),
+        Op::BitXor => a.symmetric_difference_update(b),
         _ => return None,
     }
-    Some(out)
+    Some(())
+}
+
+/// Whether two values are the same set.
+fn same_set(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Set(a), Value::Set(b)) => Rc::ptr_eq(a, b),
+        (Value::FrozenSet(a), Value::FrozenSet(b)) => Rc::ptr_eq(a, b),
+        _ => false,
+    }
 }
 
 /// A set, or a view of keys or items as one.
@@ -364,7 +378,7 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> R {
         _ => {}
     }
     if let (Some(x), Some(y)) = (as_set(a)?, as_set(b)?)
-        && let Some(out) = set_op(op, &x, &y)
+        && let Some(out) = set_op(op, &x, &y, same_set(a, b))
     {
         return Ok(match a {
             Value::FrozenSet(_) => Value::FrozenSet(Rc::new(out)),
@@ -405,8 +419,12 @@ pub fn inplace(op: Op, a: &Value, b: &Value) -> R {
         }
         (_, Value::Set(s)) => {
             let other = as_set(b)?.ok_or_else(|| unsupported(op, a, b))?;
-            let out = set_op(op, &s.borrow(), &other).ok_or_else(|| unsupported(op, a, b))?;
-            *s.borrow_mut() = out;
+            // On a copy, which is put back when it is done: comparing two
+            // items may read the set.
+            let mut changed = s.borrow().clone();
+            set_op_in_place(op, &mut changed, &other, same_set(a, b))
+                .ok_or_else(|| unsupported(op, a, b))?;
+            *s.borrow_mut() = changed;
             Ok(a.clone())
         }
         _ => binary(op, a, b),
@@ -500,13 +518,13 @@ fn order(a: &Value, b: &Value) -> R<Option<Ordering>> {
                 b.with_set(|y| {
                     // As in a sequence, both may hold the same NaN or not. What
                     // has a NaN in it is not equal to itself here.
-                    let has_nan = |s: &Set| s.map.keys().any(|k| !k.0.py_eq(&k.0));
+                    let has_nan = |s: &Set| s.keys().any(|k| !k.0.py_eq(&k.0));
                     if has_nan(x) && has_nan(y) {
                         return Err(Exc::not_lowered("comparing sets that both have a NaN"));
                     }
                     Ok(inclusion(
-                        x.map.keys().all(|k| y.map.contains_key(k)),
-                        y.map.keys().all(|k| x.map.contains_key(k)),
+                        x.keys().all(|k| y.has(k)),
+                        y.keys().all(|k| x.has(k)),
                     ))
                 })
             })
@@ -643,7 +661,7 @@ fn has_item(ctx: &Ctx, container: &Value, item: &Value) -> R<bool> {
         Value::FrozenDict(d) => Ok(d.map.contains_key(&hashed()?)),
         Value::Set(_) | Value::FrozenSet(_) => {
             let key = hashed()?;
-            Ok(container.with_set(|s| s.map.contains_key(&key)))
+            Ok(container.with_set(|s| s.has(&key)))
         }
         Value::Str(s) | Value::Markup(s) => match item {
             Value::Str(part) | Value::Markup(part) => Ok(s.contains(&**part)),
