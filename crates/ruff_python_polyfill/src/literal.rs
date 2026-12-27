@@ -560,6 +560,7 @@ impl Text<'_> {
             if number {
                 break;
             }
+            self.space();
             if self.rest.starts_with('(')
                 && matches!(node, Node::Name(_) | Node::Attr(..) | Node::Call(..))
             {

@@ -1,9 +1,12 @@
 //! `str()`, `repr()`, format specifications and `%` formatting.
 
+use std::cell::RefCell;
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 use crate::call::Args;
-use crate::value::{Dict, Exc, R, Value};
+use crate::iter::Part;
+use crate::value::{Dict, Exc, Key, R, Value};
 
 /// `repr` of a float: the shortest digits that read back, in Python's layout.
 pub fn float_repr(f: f64) -> String {
@@ -142,6 +145,38 @@ pub fn shown(value: &Value) -> R<String> {
     crate::call::settled(Ok(text))
 }
 
+/// A list, a dictionary, or a view of one, by where it is kept.
+type Place = (*const (), Option<Part>);
+
+thread_local! {
+    /// What is shown now, for what holds itself.
+    static SHOWN: RefCell<Vec<Place>> = const { RefCell::new(Vec::new()) };
+}
+
+/// What `show` gives, or `again` while that is still at work on the same.
+fn once<T>(of: &Rc<T>, part: Option<Part>, again: &str, show: impl FnOnce() -> String) -> String {
+    /// Ends the showing, also when it panics.
+    struct Shown;
+    impl Drop for Shown {
+        fn drop(&mut self) {
+            SHOWN.with_borrow_mut(Vec::pop);
+        }
+    }
+    let place = (Rc::as_ptr(of).cast(), part);
+    if SHOWN.with_borrow(|shown| shown.contains(&place)) {
+        return again.to_owned();
+    }
+    SHOWN.with_borrow_mut(|shown| shown.push(place));
+    let _shown = Shown;
+    show()
+}
+
+fn pairs(dict: &Dict) -> String {
+    let shown = dict.map.iter();
+    let shown = shown.map(|(k, v)| format!("{}: {}", repr(&k.0), repr(v)));
+    shown.collect::<Vec<_>>().join(", ")
+}
+
 /// `repr(value)`.
 pub fn repr(value: &Value) -> String {
     let join = |items: &mut dyn Iterator<Item = String>| items.collect::<Vec<_>>().join(", ");
@@ -163,26 +198,19 @@ pub fn repr(value: &Value) -> String {
         Value::Tuple(t) if t.len() == 1 => format!("({},)", repr(&t[0])),
         Value::Tuple(t) => format!("({})", join(&mut t.iter().map(repr))),
         // The text of an object in it may change it meanwhile.
-        Value::List(l) => {
+        Value::List(l) => once(l, None, "[...]", || {
             let item = |at: usize| l.borrow().get(at).cloned();
             let items = (0..).map_while(item).map(|item| repr(&item));
-            format!("[{}]", join(&mut items.into_iter()))
-        }
-        Value::Dict(_) | Value::FrozenDict(_) => {
-            let map = value.with_dict(|d| d.map.clone());
-            let shown =
-                |(k, v): (&crate::value::Key, &Value)| format!("{}: {}", repr(&k.0), repr(v));
-            let body = join(&mut map.iter().map(shown));
-            if let Value::Dict(d) = value
-                && let Some(Value::Builtin("collections.Counter")) = d.borrow().factory
-            {
-                format!("Counter({{{body}}})")
-            } else if matches!(value, Value::Dict(_)) {
-                format!("{{{body}}}")
-            } else {
-                format!("frozendict({{{body}}})")
+            format!("[{}]", items.collect::<Vec<_>>().join(", "))
+        }),
+        Value::Dict(d) => once(d, None, "{...}", || {
+            let body = pairs(&d.borrow().clone());
+            match d.borrow().factory {
+                Some(Value::Builtin("collections.Counter")) => format!("Counter({{{body}}})"),
+                _ => format!("{{{body}}}"),
             }
-        }
+        }),
+        Value::FrozenDict(d) => format!("frozendict({{{}}})", pairs(d)),
         Value::Set(_) | Value::FrozenSet(_) => {
             let items: Vec<Value> = value.with_set(|s| s.values().collect());
             let body = join(&mut items.iter().map(repr));
@@ -200,22 +228,20 @@ pub fn repr(value: &Value) -> String {
                 join(&mut ids.iter().map(ToString::to_string))
             ),
         },
-        Value::View(dict, part) => {
-            use crate::iter::Part;
-            let dict = dict.borrow();
+        // A view is known by its dictionary, so another view of it in the
+        // dictionary ends here too, where Python shows it once more.
+        Value::View(dict, part) => once(dict, Some(*part), "...", || {
+            let dict = dict.borrow().clone();
             let (name, items): (_, Vec<Value>) = match part {
                 Part::Keys => ("keys", dict.map.keys().map(|k| k.0.clone()).collect()),
                 Part::Values => ("values", dict.map.values().cloned().collect()),
                 Part::Items => {
-                    let pair = |(k, v): (&crate::value::Key, &Value)| {
-                        Value::tuple(vec![k.0.clone(), v.clone()])
-                    };
+                    let pair = |(k, v): (&Key, &Value)| Value::tuple(vec![k.0.clone(), v.clone()]);
                     ("items", dict.map.iter().map(pair).collect())
                 }
             };
-            drop(dict);
             format!("dict_{name}({})", repr(&Value::list(items)))
-        }
+        }),
         Value::Func(f) => format!("<function {}>", f.name),
         Value::Builtin("NotImplemented") => "NotImplemented".into(),
         // The two times of day that there are.

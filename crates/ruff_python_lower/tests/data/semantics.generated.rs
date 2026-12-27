@@ -1806,7 +1806,7 @@ if !(rt::ops::truth(&rt::call::load(&l_out, "out")?)?) {
 rt::ops::call_method(ctx, &rt::ops::getitem(ctx, &rt::call::load(&l_names, "names")?, &rt::Value::str("report"))?, "fails", rt::Args::new())?;
 }
 {
-let mut it2 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::str("(report.title())"), rt::Value::str("report.title(word)"), rt::Value::str("twice(word)"), rt::Value::str("twice(report.name, 3)"), rt::Value::str("report.title(report.title()) + word"), rt::Value::str("twice()"), rt::Value::str("'%s: %s' % (word, 1)"), rt::Value::str("'%s' % (word) + '!'"), rt::Value::str("'n' + '%d' % 5"), rt::Value::str("7 % 4 + 1"), rt::Value::str("twice(twice)"), rt::Value::str("missing(1)"), rt::Value::str("report.nope()"), rt::Value::str("report.fails()"), rt::Value::str("1 + twice(1"), rt::Value::str("word()")]))?;
+let mut it2 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::str("(report.title())"), rt::Value::str("report.title(word)"), rt::Value::str("twice(word)"), rt::Value::str("twice(report.name, 3)"), rt::Value::str("report.title(report.title()) + word"), rt::Value::str("twice()"), rt::Value::str("'%s: %s' % (word, 1)"), rt::Value::str("'%s' % (word) + '!'"), rt::Value::str("'n' + '%d' % 5"), rt::Value::str("7 % 4 + 1"), rt::Value::str("twice(twice)"), rt::Value::str("missing(1)"), rt::Value::str("report.nope()"), rt::Value::str("report.fails()"), rt::Value::str("1 + twice(1"), rt::Value::str("word()"), rt::Value::str("twice (word)"), rt::Value::str("report .title ( word ) + word"), rt::Value::str("twice()\n(1)"), rt::Value::str("(twice\n(word))")]))?;
 while let Some(v3) = it2.next()? {
 l_text = v3;
 {
@@ -1847,7 +1847,7 @@ Err(e6) => return Err(e6),
 }
 }
 {
-let mut it7 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::str("foo()"), rt::Value::str("'%s' % 1"), rt::Value::str("foo(1).bar")]))?;
+let mut it7 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![rt::Value::str("foo()"), rt::Value::str("foo (1)"), rt::Value::str("'%s' % 1"), rt::Value::str("foo(1).bar")]))?;
 while let Some(v8) = it7.next()? {
 l_text = v8;
 {
@@ -5840,6 +5840,56 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, args), "semantics.case_repr_of_the_views_of_a_dictionary")
+}
+
+/// `semantics.case_repr_of_what_holds_itself`, semantics.py:2913-2926
+pub fn semantics__case_repr_of_what_holds_itself(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_repr_of_what_holds_itself", args);
+p.finish()?;
+let mut l_d = rt::Value::Unbound;
+let mut l_items = rt::Value::Unbound;
+let mut l_pairs = rt::Value::Unbound;
+let mut l_seen = rt::Value::Unbound;
+let mut l_twice = rt::Value::Unbound;
+let mut l_values = rt::Value::Unbound;
+let mut l_view = rt::Value::Unbound;
+{
+let v2 = rt::Value::tuple(vec![rt::Value::list(vec![rt::Value::Int(1)]), { let mut d1 = rt::Dict::default(); rt::Value::dict(d1) }]);
+let mut u3 = rt::ops::unpack(&v2.clone(), 2)?;
+let i4 = u3.next().unwrap_or(rt::Value::None);
+l_items = i4;
+let i5 = u3.next().unwrap_or(rt::Value::None);
+l_d = i5;
+}
+rt::ops::call_method(ctx, &rt::call::load(&l_items, "items")?, "append", rt::Args::new().pos(rt::call::load(&l_items, "items")?))?;
+rt::ops::call_method(ctx, &rt::call::load(&l_items, "items")?, "append", rt::Args::new().pos(rt::Value::tuple(vec![rt::call::load(&l_items, "items")?])))?;
+{
+let v6 = rt::call::load(&l_d, "d")?;
+rt::ops::setitem(ctx, &rt::call::load(&l_d, "d")?, rt::Value::str("self"), v6.clone())?;
+}
+{
+let v7 = rt::Value::list(vec![rt::call::load(&l_d, "d")?]);
+rt::ops::setitem(ctx, &rt::call::load(&l_d, "d")?, rt::Value::str("items"), v7.clone())?;
+}
+l_values = { let mut d8 = rt::Dict::default(); rt::Value::dict(d8) };
+l_view = rt::ops::call_method(ctx, &rt::call::load(&l_values, "values")?, "values", rt::Args::new())?;
+{
+let v9 = rt::call::load(&l_view, "view")?;
+rt::ops::setitem(ctx, &rt::call::load(&l_values, "values")?, rt::Value::str("self"), v9.clone())?;
+}
+l_twice = rt::Value::list(vec![rt::call::load(&l_items, "items")?, rt::call::load(&l_items, "items")?]);
+l_pairs = { let mut d10 = rt::Dict::default(); rt::Value::dict(d10) };
+l_seen = rt::ops::call_method(ctx, &rt::call::load(&l_pairs, "pairs")?, "items", rt::Args::new())?;
+{
+let v11 = rt::call::load(&l_seen, "seen")?;
+rt::ops::setitem(ctx, &rt::call::load(&l_pairs, "pairs")?, rt::Value::str("self"), v11.clone())?;
+}
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::call::load(&l_items, "items")?))?, rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::call::load(&l_d, "d")?))?, rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::call::load(&l_view, "view")?))?, rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::call::load(&l_twice, "twice")?))?, rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::call::load(&l_seen, "seen")?))?, rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::Value::list(vec![rt::Value::list(vec![]), rt::Value::list(vec![])])))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_repr_of_what_holds_itself")
 }
 
 /// `semantics.case_repr_of_what_is_not_printed`, semantics.py:2904-2905
@@ -10633,6 +10683,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_repeat_in_place", semantics__case_repeat_in_place),
     ("semantics.case_repeats_without_making_them", semantics__case_repeats_without_making_them),
     ("semantics.case_repr_of_the_views_of_a_dictionary", semantics__case_repr_of_the_views_of_a_dictionary),
+    ("semantics.case_repr_of_what_holds_itself", semantics__case_repr_of_what_holds_itself),
     ("semantics.case_repr_of_what_is_not_printed", semantics__case_repr_of_what_is_not_printed),
     ("semantics.case_round", semantics__case_round),
     ("semantics.case_separators_are_spaces", semantics__case_separators_are_spaces),
