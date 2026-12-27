@@ -6488,6 +6488,18 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_an_integer_that_json_has_beyond_64_bits")
 }
 
+/// `semantics.case_not_lowered_is_an_object_of_a_module_with_a_generator`, semantics.py:3356-3357
+pub fn semantics__case_not_lowered_is_an_object_of_a_module_with_a_generator(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_not_lowered_is_an_object_of_a_module_with_a_generator", args);
+p.finish()?;
+return Ok(rt::Value::Bool({ let c1 = rt::ops::attr(ctx, &{ self::semantics__import(ctx)?; self::semantics__const_HOLDER(ctx)? }, "itself")?; let c2 = { self::semantics__import(ctx)?; self::semantics__const_HOLDER(ctx)? }; rt::ops::is(&c1, &c2) }));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_not_lowered_is_an_object_of_a_module_with_a_generator")
+}
+
 /// `semantics.case_not_lowered_is_asking_whether_a_list_is_a_queue`, semantics.py:2559-2560
 pub fn semantics__case_not_lowered_is_asking_whether_a_list_is_a_queue(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -10438,6 +10450,11 @@ pub fn semantics__const_HANDLERS(ctx: &rt::Ctx) -> rt::R {
     ctx.global("semantics.HANDLERS", |ctx| Ok({ let mut d1 = rt::Dict::default(); d1.insert(rt::Value::str("plain"), rt::Value::None)?; rt::Value::dict(d1) }))
 }
 
+/// `semantics.HOLDER`, semantics.py:3353-3353
+pub fn semantics__const_HOLDER(ctx: &rt::Ctx) -> rt::R {
+    ctx.global("semantics.HOLDER", |ctx| Ok(rt::call::call(ctx, &rt::class::named(ctx, "semantics.Holder")?, rt::Args::new().pos({ self::semantics__import(ctx)?; self::semantics___what_raises_before_an_item(ctx, rt::Args::new())? }))?))
+}
+
 /// `semantics.LIMITS`, semantics.py:38-38
 pub fn semantics__const_LIMITS(ctx: &rt::Ctx) -> rt::R {
     ctx.global("semantics.LIMITS", |ctx| Ok({ let mut d1 = rt::Dict::default(); d1.insert(rt::Value::str("low"), rt::Value::Float(0.1f64))?; d1.insert(rt::Value::str("high"), rt::Value::Float(9.5f64))?; rt::Value::dict(d1) }))
@@ -10906,6 +10923,27 @@ pub fn semantics_Hiding__a(ctx: &rt::Ctx, _: rt::Args) -> rt::R {
 ctx.global("semantics.Hiding.a#0.97930", |ctx| {
 Ok(rt::Value::Int(9))
 })
+}
+
+/// `semantics.Holder.__init__`, semantics.py:3348-3350
+pub fn semantics_Holder____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("__init__", args);
+let mut l_self = p.required("self")?;
+let mut l_items = p.required("items")?;
+p.finish()?;
+{
+let v1 = rt::Value::list(vec![rt::call::load(&l_items, "items")?]);
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "items", v1.clone())?;
+}
+{
+let v2 = rt::call::load(&l_self, "self")?;
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "itself", v2.clone())?;
+}
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.Holder.__init__")
 }
 
 /// `semantics.Holding.part`, semantics.py:1824-1824
@@ -12366,6 +12404,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_not_lowered_is_an_import_for_what_is_around", semantics__case_not_lowered_is_an_import_for_what_is_around),
     ("semantics.case_not_lowered_is_an_import_that_may_not_happen", semantics__case_not_lowered_is_an_import_that_may_not_happen),
     ("semantics.case_not_lowered_is_an_integer_that_json_has_beyond_64_bits", semantics__case_not_lowered_is_an_integer_that_json_has_beyond_64_bits),
+    ("semantics.case_not_lowered_is_an_object_of_a_module_with_a_generator", semantics__case_not_lowered_is_an_object_of_a_module_with_a_generator),
     ("semantics.case_not_lowered_is_asking_whether_a_list_is_a_queue", semantics__case_not_lowered_is_asking_whether_a_list_is_a_queue),
     ("semantics.case_not_lowered_is_not_caught", semantics__case_not_lowered_is_not_caught),
     ("semantics.case_not_lowered_is_not_replaced_by_an_exit", semantics__case_not_lowered_is_not_replaced_by_an_exit),
@@ -12543,6 +12582,9 @@ pub static CLASSES: &[rt::Class] = &[
     ] },
     rt::Class { name: "semantics.Hiding", mro: &["semantics.Hiding", "semantics.Pair"], root: rt::Root::NamedTuple, missing: &[], items: &[], members: &[
         rt::Member { name: "a", bind: rt::Bind::Value, f: semantics_Hiding__a },
+    ] },
+    rt::Class { name: "semantics.Holder", mro: &["semantics.Holder"], root: rt::Root::Object, missing: &[], items: &[], members: &[
+        rt::Member { name: "__init__", bind: rt::Bind::Method, f: semantics_Holder____init__ },
     ] },
     rt::Class { name: "semantics.Holding", mro: &["semantics.Holding"], root: rt::Root::Object, missing: &[], items: &[], members: &[
         rt::Member { name: "part", bind: rt::Bind::Value, f: semantics_Holding__part },
