@@ -20,7 +20,8 @@ One TOML file, and nothing else, names the application:
   (`api.constrains`, `api.depends`, `api.ondelete`, `api.onchange`).
   `named` are more roots that get a body under their name and that nothing
   calls where the program runs: what only they reach is compiled like the rest,
-  and `others` leaves out who defines it again.
+  and `others` leaves out who defines it again. `apart` are methods where the way
+  from the roots ends, though one of them calls it: it counts as named.
   `classes` are the classes that are no models, by qualified name or by module.
   A module with `beside = true` is read next to the config file, as one of
   Python's own library.

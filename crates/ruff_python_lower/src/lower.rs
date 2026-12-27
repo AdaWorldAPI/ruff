@@ -278,6 +278,8 @@ pub struct Lowerer<'a> {
     config: &'a Config,
     out: Program,
     queue: VecDeque<Unit>,
+    /// What the roots call of `slice.apart`, until they are done.
+    apart: Option<Vec<Unit>>,
     seen: BTreeSet<Unit>,
     /// What the program reads or calls by name: a class that it reaches is
     /// compiled as far as that.
@@ -355,6 +357,7 @@ impl<'a> Lowerer<'a> {
             config,
             out: Program::default(),
             queue: VecDeque::new(),
+            apart: Some(Vec::new()),
             seen: BTreeSet::new(),
             names: BTreeSet::new(),
             imports: BTreeMap::new(),
@@ -486,8 +489,17 @@ impl<'a> Lowerer<'a> {
     /// Compile the roots and everything they reach.
     pub fn run(mut self) -> anyhow::Result<Program> {
         let config = self.config;
+        for apart in &config.slice.apart {
+            let (model, name) = apart.rsplit_once('.').unwrap_or_default();
+            if self.definitions(model, name).is_empty() {
+                anyhow::bail!("[slice] sets {apart} apart, which is no method of it");
+            }
+        }
         self.reach(&config.slice.roots)?;
         let run = self.seen.clone();
+        for unit in self.apart.take().unwrap_or_default() {
+            self.enqueue(unit);
+        }
         // A body under the name of what the host answers would be found before
         // the host is asked, by the callers that the boundary cut off.
         // Only a method of a model is: `calls` says nothing of a function or of a
@@ -560,6 +572,15 @@ impl<'a> Lowerer<'a> {
     }
 
     fn enqueue(&mut self, unit: Unit) {
+        if let (Some(later), Unit::Method { model, name, .. }) = (&mut self.apart, &unit)
+            && self.config.slice.apart.iter().any(|apart| {
+                let apart = apart.rsplit_once('.');
+                apart.is_some_and(|(of, method)| of == model && method == name)
+            })
+        {
+            later.push(unit);
+            return;
+        }
         if self.seen.insert(unit.clone()) {
             self.queue.push_back(unit);
         }

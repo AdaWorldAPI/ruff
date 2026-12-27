@@ -270,6 +270,9 @@ pub struct Report {
     /// `slice.named`, where the config has any.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub named: Vec<String>,
+    /// `slice.apart`, likewise.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub apart: Vec<String>,
     pub lowered: usize,
     pub not_lowered: usize,
     /// `qualified name` to `path:first-last`.
@@ -310,6 +313,7 @@ pub fn report(config: &Config, compiled: &Compiled) -> Report {
         source_revision: config.source_revision.clone(),
         roots: config.slice.roots.clone(),
         named: config.slice.named.clone(),
+        apart: config.slice.apart.clone(),
         lowered: program.units.len() - not_lowered,
         not_lowered,
         units: program

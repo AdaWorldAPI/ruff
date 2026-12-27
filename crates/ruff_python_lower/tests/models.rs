@@ -1347,6 +1347,21 @@ fn what_only_a_named_root_reaches_is_redefined_by_nobody() {
     assert_eq!(found(&["m.f", "m.h"], &[]), "f g h k");
     // The order of the two lists in the file changes nothing.
     assert_eq!(found(&["m.f"], &["m.h", "m.f"]), "f g");
+    // Nor does it matter who redefines what lies behind a method set apart.
+    let mut apart = config(&["m.f", "m.h"], "");
+    apart.slice.apart = vec!["m.k".into()];
+    apart.slice.others = vec!["parts/*/*.py".into()];
+    let compiled = compile(&apart, &read).unwrap();
+    assert!(emit::lib_rs(&apart, &compiled).contains("fn m__k("));
+    let found = overrides::find(&apart, &compiled, &["parts/a/b.py".into()], &read).unwrap();
+    let names: Vec<&str> = found.iter().map(|o| &*o.name).collect();
+    assert_eq!(names, ["f", "g", "h"]);
+    apart.slice.apart = vec!["m.nothing".into()];
+    let refused = compile(&apart, &read).err().map(|e| e.to_string());
+    assert_eq!(
+        refused.as_deref(),
+        Some("[slice] sets m.nothing apart, which is no method of it")
+    );
     // What the host answers is not given a body that its callers would find.
     let mut config = config(
         &["m.f"],

@@ -69,6 +69,11 @@ pub struct Slice {
     /// redefines it: a definition that never runs is replaced by nobody.
     #[serde(default)]
     pub named: Vec<String>,
+    /// Methods (`model.method`) where the way from the roots ends, as if a
+    /// named root had them: a call that a root's run comes to is refused by the
+    /// host, so who redefines what lies behind it does not matter there.
+    #[serde(default)]
+    pub apart: Vec<String>,
     /// The classes that are no models: each by its qualified name, or all of a
     /// module by the name of that.
     #[serde(default)]
