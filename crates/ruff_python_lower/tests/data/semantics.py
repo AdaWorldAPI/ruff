@@ -3131,6 +3131,18 @@ def nested(tree):
         yield from nested(branch)
 
 
+def case_a_generator_function_within_a_function():
+    base, seen = 10, []
+    def above(n):
+        for i in range(n):
+            seen.append(i)
+            yield base + i
+    first, second = above(2), above(3)
+    out = [next(first), next(second), next(second), list(first)]
+    base = 100
+    return [out, list(second), list(above(1)), seen]
+
+
 def case_generators_within_generators():
     deep = [0]
     for n in range(1, 30):

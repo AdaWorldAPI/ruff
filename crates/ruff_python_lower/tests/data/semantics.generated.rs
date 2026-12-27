@@ -288,6 +288,65 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_a_dictionary_that_holds_itself_is_equal_to_itself")
 }
 
+/// `semantics.case_a_generator_function_within_a_function`, semantics.py:3134-3143
+pub fn semantics__case_a_generator_function_within_a_function(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_a_generator_function_within_a_function", args);
+p.finish()?;
+let mut l_above = rt::Value::Unbound;
+let l_base = rt::unbound();
+let mut l_first = rt::Value::Unbound;
+let mut l_out = rt::Value::Unbound;
+let mut l_second = rt::Value::Unbound;
+let l_seen = rt::unbound();
+{
+let v1 = rt::Value::tuple(vec![rt::Value::Int(10), rt::Value::list(vec![])]);
+let mut u2 = rt::ops::unpack(&v1.clone(), 2)?;
+let i3 = u2.next().unwrap_or(rt::Value::None);
+l_base.set(i3);
+let i4 = u2.next().unwrap_or(rt::Value::None);
+l_seen.set(i4);
+}
+l_above = {
+let l_base = l_base.clone();
+let l_seen = l_seen.clone();
+rt::func("above", move |ctx, args| {
+let mut p = rt::Params::new("above", args);
+let mut l_n = p.required("n")?;
+p.finish()?;
+let mut l_i = rt::Value::Unbound;
+let l_base = l_base.clone();
+let l_seen = l_seen.clone();
+rt::lazy::generator(ctx, move |ctx, items| {
+{
+let mut it5 = rt::builtins::iterate(ctx, &rt::builtins::call(ctx, "range", rt::Args::new().pos(rt::call::load(&l_n, "n")?))?)?;
+while let Some(v6) = it5.next()? {
+l_i = v6;
+rt::ops::call_method(ctx, &l_seen.get("seen")?, "append", rt::Args::new().pos(rt::call::load(&l_i, "i")?))?;
+items.give(rt::ops::binary(rt::ops::Op::Add, &l_base.get("base")?, &rt::call::load(&l_i, "i")?)?)?;
+}
+}
+Ok(())
+})
+})
+};
+{
+let v7 = rt::Value::tuple(vec![rt::call::call(ctx, &rt::call::load(&l_above, "above")?, rt::Args::new().pos(rt::Value::Int(2)))?, rt::call::call(ctx, &rt::call::load(&l_above, "above")?, rt::Args::new().pos(rt::Value::Int(3)))?]);
+let mut u8 = rt::ops::unpack(&v7.clone(), 2)?;
+let i9 = u8.next().unwrap_or(rt::Value::None);
+l_first = i9;
+let i10 = u8.next().unwrap_or(rt::Value::None);
+l_second = i10;
+}
+l_out = rt::Value::list(vec![rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::call::load(&l_first, "first")?))?, rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::call::load(&l_second, "second")?))?, rt::builtins::call(ctx, "next", rt::Args::new().pos(rt::call::load(&l_second, "second")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_first, "first")?))?]);
+l_base.set(rt::Value::Int(100));
+return Ok(rt::Value::list(vec![rt::call::load(&l_out, "out")?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::load(&l_second, "second")?))?, rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::call::call(ctx, &rt::call::load(&l_above, "above")?, rt::Args::new().pos(rt::Value::Int(1)))?))?, l_seen.get("seen")?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_a_generator_function_within_a_function")
+}
+
 /// `semantics.case_a_generator_runs_as_far_as_it_is_asked`, semantics.py:3070-3084
 pub fn semantics__case_a_generator_runs_as_far_as_it_is_asked(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -4424,7 +4483,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_generators_that_read_what_they_feed")
 }
 
-/// `semantics.case_generators_within_generators`, semantics.py:3134-3138
+/// `semantics.case_generators_within_generators`, semantics.py:3146-3150
 pub fn semantics__case_generators_within_generators(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_generators_within_generators", args);
@@ -4474,7 +4533,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_hashes")
 }
 
-/// `semantics.case_id_of_an_object`, semantics.py:3141-3147
+/// `semantics.case_id_of_an_object`, semantics.py:3153-3159
 pub fn semantics__case_id_of_an_object(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_id_of_an_object", args);
@@ -11447,6 +11506,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_a_class_that_is_a_dictionary", semantics__case_a_class_that_is_a_dictionary),
     ("semantics.case_a_dictionary_class_is_a_dictionary_in_all_it_does", semantics__case_a_dictionary_class_is_a_dictionary_in_all_it_does),
     ("semantics.case_a_dictionary_that_holds_itself_is_equal_to_itself", semantics__case_a_dictionary_that_holds_itself_is_equal_to_itself),
+    ("semantics.case_a_generator_function_within_a_function", semantics__case_a_generator_function_within_a_function),
     ("semantics.case_a_generator_runs_as_far_as_it_is_asked", semantics__case_a_generator_runs_as_far_as_it_is_asked),
     ("semantics.case_a_generator_sees_what_changes_meanwhile", semantics__case_a_generator_sees_what_changes_meanwhile),
     ("semantics.case_a_lambda_is_a_default", semantics__case_a_lambda_is_a_default),

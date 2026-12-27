@@ -2,6 +2,7 @@ case_a_chain_that_ended_stays_at_its_end	[None, None, [1, 'no iterable'], 'ended
 case_a_class_that_is_a_dictionary	[False, True, True, 1, 2, ['b', 'c'], True, False, [1], [True, False], 0, ['b', 'c'], 1, [2]]
 case_a_dictionary_class_is_a_dictionary_in_all_it_does	[6, 1, None, False, 1, False, {'a': 4, 'b': 2, 'c': 3}, [('a', 4), ('b', 2), ('c', 3)], True, True, True, True, True, False, False, 'TypeError', 'TypeError', 'TypeError', 'TypeError', 'TypeError', 'TypeError']
 case_a_dictionary_that_holds_itself_is_equal_to_itself	[True, True, True, None]
+case_a_generator_function_within_a_function	[[10, 10, 11, [11]], [102], [100], [0, 0, 1, 1, 2, 0]]
 case_a_generator_runs_as_far_as_it_is_asked	[[0, 10, 20, 'none', ['a', 0, 1]], ['made', 'begins', 'gives 0', 'one', 'gives 1', 'gives 2', 'ends', 'a', 'begins', 'gives 0', 0, 'gives 1', 1, 'ends', 'after', 'b', 'begins', 'gives 0', 'gives 1', 'ends', 'begins', 'gives 0'], [0]]
 case_a_generator_sees_what_changes_meanwhile	[(1, {'seen': 1}), (2, {'seen': 2}), (3, {'seen': 3})]
 case_a_lambda_is_a_default	[True, [(1, [1, 1]), (2, [2])], [(1, [1, 3]), (0, [2])], [('1', [1]), ('2', [2])]]

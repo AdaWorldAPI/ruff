@@ -1414,6 +1414,14 @@ impl<'l, 'a> Body<'l, 'a> {
                  ctx.remember(kept, || {{\n"
             );
         }
+        if how == Some(Yields::Lazily) && self.frames.len() > 1 {
+            // It may be called again, so it keeps what it has from around it.
+            for n in scope.free() {
+                if self.mode(&n).is_some() {
+                    let _ = writeln!(code, "let l_{n} = l_{n}.clone();");
+                }
+            }
+        }
         self.generator.push(how);
         code.push_str(match how {
             Some(Yields::AtOnce) => "let mut yielded: Vec<rt::Value> = Vec::new();\n",
