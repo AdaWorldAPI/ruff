@@ -3342,3 +3342,16 @@ PENDING = _what_raises_before_an_item()
 
 def case_not_lowered_is_a_generator_of_a_module():
     return next(PENDING, None) is None
+
+
+class Holder:
+    def __init__(self, items):
+        self.items = [items]
+        self.itself = self
+
+
+HOLDER = Holder(_what_raises_before_an_item())
+
+
+def case_not_lowered_is_an_object_of_a_module_with_a_generator():
+    return HOLDER.itself is HOLDER
