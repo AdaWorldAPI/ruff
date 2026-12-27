@@ -1012,6 +1012,7 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 Value::List(of) => Rc::as_ptr(&of).addr(),
                 Value::Dict(of) => Rc::as_ptr(&of).addr(),
                 Value::Set(of) => Rc::as_ptr(&of).addr(),
+                Value::Object(of) => Rc::as_ptr(&of).addr(),
                 other => {
                     let what = other.type_name();
                     return Err(Exc::not_lowered(format!("id() of {what}")));

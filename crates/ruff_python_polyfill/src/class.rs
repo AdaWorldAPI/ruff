@@ -824,6 +824,10 @@ pub(crate) fn equal(a: &Value, b: &Value, shown: bool) -> bool {
                 Some(_) if shown => {
                     return Err(Exc::not_lowered("an __eq__ that gives no bool"));
                 }
+                // It may be what is changed right now, which cannot be read.
+                Some(Value::List(_) | Value::Set(_) | Value::Dict(_) | Value::View(..)) => {
+                    return Err(Exc::not_lowered("an __eq__ that gives a container"));
+                }
                 Some(other) => return crate::ops::truth(&other),
                 None => {}
             }

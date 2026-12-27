@@ -452,7 +452,11 @@ pub(crate) fn native(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args)
             let company = p.required("company")?;
             let company = match &company {
                 falsy if !falsy.truthy() => None,
-                Value::Records(c) => Some(id(ctx, c)?),
+                // The host's own number, also of one that is not stored.
+                Value::Records(c) => match &*c.ids {
+                    [company] => Some(Value::Int(*company)),
+                    _ => return Err(expected_singleton(c)),
+                },
                 other => Some(crate::builtins::call(
                     ctx,
                     "int",
@@ -566,6 +570,11 @@ mod tests {
         };
         let found = browse(read(&some, "_ids")).unwrap();
         assert!(found.py_eq(&some));
+        // An environment has the company by the host's number.
+        let company = browse(Value::list(vec![Value::str("new -2")])).unwrap();
+        let given = crate::Args::new().pos(company);
+        let within = crate::ops::call_method(&ctx, &some, "with_company", given).unwrap();
+        assert!(matches!(&within, Value::Records(r) if r.env.company == Some(-2)));
         // One alone is false, and one that nobody knows is none.
         assert!(!browse(Value::str("new -1")).unwrap().truthy());
         assert!(browse(Value::list(vec![Value::str("old")])).is_err());

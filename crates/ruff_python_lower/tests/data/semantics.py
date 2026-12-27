@@ -2979,6 +2979,14 @@ def case_an_equality_that_is_no_bool():
     return [a in [c, b], c in [a, b], len({a, b, c}), [a] == [b], [a] == [c], {a: 1} == {b: 1}, (c,) == (Loose(),), [b, c].index(c)]
 
 
+def case_an_object_is_found_by_itself_first():
+    x, y = Loose(), Loose()
+    return [
+        x in [x], x in [y], [x] == [x], [x] == [y], (y, x).index(x), {x: 1}[x], len({x, y, x}), {x: 1} == {x: 1}, {x: 1} == {y: 1},
+        [y, x].count(x),
+    ]
+
+
 BINARY = memoryview
 
 
@@ -2990,6 +2998,6 @@ def case_id_of_an_object():
     a, b, items, other = Marked(), Marked(), [1], [1]
     same = a
     return [
-        id(a) == id(same), id(a) == id(b), id(items) == id(other), id(items) == id(items), id({}) > 0,
+        id(a) == id(same), id(a) == id(b), id(items) == id(other), id(items) == id(items), id({}) > 0, id(object()) > 0,
         hash(Marked(5)) == hash(Marked(5)), hash(a) == hash(b), len({a, same, b}),
     ]
