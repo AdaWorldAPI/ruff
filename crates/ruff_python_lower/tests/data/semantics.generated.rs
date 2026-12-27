@@ -5828,6 +5828,23 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_repeats_without_making_them")
 }
 
+/// `semantics.case_repr_of_a_dictionary_that_changes_meanwhile`, semantics.py:2929-2933
+pub fn semantics__case_repr_of_a_dictionary_that_changes_meanwhile(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_repr_of_a_dictionary_that_changes_meanwhile", args);
+p.finish()?;
+let mut l_d = rt::Value::Unbound;
+let mut l_first = rt::Value::Unbound;
+l_d = { let mut d1 = rt::Dict::default(); d1.insert(rt::Value::str("a"), rt::Value::Int(1))?; rt::Value::dict(d1) };
+rt::ops::call_method(ctx, &rt::call::load(&l_d, "d")?, "update", rt::Args::new().pos({ let mut d2 = rt::Dict::default(); d2.insert(rt::Value::str("b"), rt::call::call(ctx, &rt::class::named(ctx, "semantics.Meddling")?, rt::Args::new().pos(rt::call::load(&l_d, "d")?))?)?; d2.insert(rt::Value::str("c"), rt::Value::Int(2))?; rt::Value::dict(d2) }))?;
+l_first = rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::call::load(&l_d, "d")?))?;
+return Ok(rt::Value::list(vec![rt::call::load(&l_first, "first")?, rt::call::load(&l_d, "d")?, rt::builtins::call(ctx, "repr", rt::Args::new().pos({ let mut d3 = rt::Dict::default(); d3.insert(rt::Value::str("x"), rt::call::call(ctx, &rt::class::named(ctx, "semantics.Meddling")?, rt::Args::new().pos(rt::Value::list(vec![])))?)?; d3.insert(rt::Value::str("y"), rt::Value::Int(0))?; rt::Value::dict(d3) }))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_repr_of_a_dictionary_that_changes_meanwhile")
+}
+
 /// `semantics.case_repr_of_the_views_of_a_dictionary`, semantics.py:2908-2910
 pub fn semantics__case_repr_of_the_views_of_a_dictionary(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -10682,6 +10699,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_relativedelta_algebra", semantics__case_relativedelta_algebra),
     ("semantics.case_repeat_in_place", semantics__case_repeat_in_place),
     ("semantics.case_repeats_without_making_them", semantics__case_repeats_without_making_them),
+    ("semantics.case_repr_of_a_dictionary_that_changes_meanwhile", semantics__case_repr_of_a_dictionary_that_changes_meanwhile),
     ("semantics.case_repr_of_the_views_of_a_dictionary", semantics__case_repr_of_the_views_of_a_dictionary),
     ("semantics.case_repr_of_what_holds_itself", semantics__case_repr_of_what_holds_itself),
     ("semantics.case_repr_of_what_is_not_printed", semantics__case_repr_of_what_is_not_printed),

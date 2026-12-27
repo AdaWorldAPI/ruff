@@ -194,6 +194,7 @@ case_registered_at_import	[['a', 'aa', 'b', 'bb', 'c', 'd', 'nonenone', 'partly'
 case_relativedelta_algebra	[relativedelta(years=+1, months=+1, days=+5, day=31), relativedelta(months=-2, day=1), relativedelta(years=+1, months=-1, days=+5, day=1), relativedelta(years=+1, months=+3, days=+5, day=31), relativedelta(years=-1, months=-3, days=-5, day=1), relativedelta(years=-1, months=-1, days=-5, day=31), True, False, True, 1, 1, 31, None, datetime.timedelta(days=-2), relativedelta()]
 case_repeat_in_place	[[1, 2, 1, 2], True, (1, 1, 1), (1,)]
 case_repeats_without_making_them	'x'
+case_repr_of_a_dictionary_that_changes_meanwhile	["{'a': 1, 'b': gone}", {}, "{'x': gone, 'y': 0}"]
 case_repr_of_the_views_of_a_dictionary	["dict_keys(['a', 'b'])", 'dict_values([1, [2]])', "dict_items([('a', 1), ('b', [2])])", 'dict_keys([])']
 case_repr_of_what_holds_itself	['[1, [...], ([...],)]', "{'self': {...}, 'items': [{...}]}", 'dict_values([...])', '[[1, [...], ([...],)], [1, [...], ([...],)]]', "dict_items([('self', ...)])", '[[], []]']
 case_repr_of_what_is_not_printed	['a\xa0b', '\u202f', '\ufeff', 'a\u200d\u200c', '\u2028', '⃝', '\x7f\x00', '\xad', '\ue000', '\u0378', '\U000e0001', 'é', '́', 'é €😀', {'\u3000': "it's\u200b"}]

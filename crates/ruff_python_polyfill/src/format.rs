@@ -171,10 +171,17 @@ fn once<T>(of: &Rc<T>, part: Option<Part>, again: &str, show: impl FnOnce() -> S
     show()
 }
 
-fn pairs(dict: &Dict) -> String {
-    let shown = dict.map.iter();
-    let shown = shown.map(|(k, v)| format!("{}: {}", repr(&k.0), repr(v)));
+/// The entries of a dictionary, each asked for by its place once those before
+/// it are shown: the text of an object among them may change the dictionary.
+fn pairs(at: impl Fn(usize) -> Option<(Value, Value)>) -> String {
+    let shown = (0..).map_while(at);
+    let shown = shown.map(|(k, v)| format!("{}: {}", repr(&k), repr(&v)));
     shown.collect::<Vec<_>>().join(", ")
+}
+
+fn entry(dict: &Dict, at: usize) -> Option<(Value, Value)> {
+    let (k, v) = dict.map.get_index(at)?;
+    Some((k.0.clone(), v.clone()))
 }
 
 /// `repr(value)`.
@@ -204,13 +211,13 @@ pub fn repr(value: &Value) -> String {
             format!("[{}]", items.collect::<Vec<_>>().join(", "))
         }),
         Value::Dict(d) => once(d, None, "{...}", || {
-            let body = pairs(&d.borrow().clone());
+            let body = pairs(|at| entry(&d.borrow(), at));
             match d.borrow().factory {
                 Some(Value::Builtin("collections.Counter")) => format!("Counter({{{body}}})"),
                 _ => format!("{{{body}}}"),
             }
         }),
-        Value::FrozenDict(d) => format!("frozendict({{{}}})", pairs(d)),
+        Value::FrozenDict(d) => format!("frozendict({{{}}})", pairs(|at| entry(d, at))),
         Value::Set(_) | Value::FrozenSet(_) => {
             let items: Vec<Value> = value.with_set(|s| s.values().collect());
             let body = join(&mut items.iter().map(repr));

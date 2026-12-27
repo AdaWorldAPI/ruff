@@ -2924,3 +2924,10 @@ def case_repr_of_what_holds_itself():
     seen = pairs.items()
     pairs['self'] = seen
     return [repr(items), repr(d), repr(view), repr(twice), repr(seen), repr([[], []])]
+
+
+def case_repr_of_a_dictionary_that_changes_meanwhile():
+    d = {'a': 1}
+    d.update({'b': Meddling(d), 'c': 2})
+    first = repr(d)
+    return [first, d, repr({'x': Meddling([]), 'y': 0})]
