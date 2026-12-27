@@ -1705,21 +1705,27 @@ fn bytes(ctx: &Ctx, source: Option<Value>, how: (Option<Value>, Option<Value>)) 
     })
 }
 
+/// The most zeros that a program gets at once, 256 MiB. Rust ends the process
+/// when there is no room for a shared slice, so what a program can ask for by a
+/// number stays within what any other value here may take.
+const MOST_BYTES: usize = 1 << 28;
+
 /// So many zeros, as far as there is room for them.
 fn zeros(size: i64) -> R<Rc<[u8]>> {
     /// What an object of `bytes` takes besides its bytes in CPython.
     const HEAD: i64 = 33;
-    let size = usize::try_from(size).map_err(|_| Exc::new("ValueError", "negative count"))?;
-    if i64::try_from(size).is_ok_and(|size| size > i64::MAX - HEAD) {
+    if size > i64::MAX - HEAD {
         return Err(Exc::new("OverflowError", "byte string is too large"));
     }
-    let mut zeros: Vec<u8> = Vec::new();
-    // Twice, since a shared one is made of it.
-    zeros
-        .try_reserve_exact(size.saturating_mul(2))
-        .map_err(|_| Exc::new("MemoryError", ""))?;
-    zeros.resize(size, 0);
-    Ok(zeros.into())
+    let size = usize::try_from(size).map_err(|_| Exc::new("ValueError", "negative count"))?;
+    if size > MOST_BYTES {
+        // Python has them when there is room, and an error when there is none.
+        let room = Vec::<u8>::new().try_reserve_exact(size);
+        room.map_err(|_| Exc::new("MemoryError", ""))?;
+        return Err(Exc::not_lowered(format!("{size} bytes at once")));
+    }
+    // The slice itself is what is allocated, and nothing besides.
+    Ok(std::iter::repeat_n(0, size).collect())
 }
 
 /// `chr(code)`.
@@ -1856,5 +1862,8 @@ mod tests {
     fn there_is_not_always_room() {
         let raised = super::zeros(1 << 61).unwrap_err();
         assert_eq!(&*raised.kind, "MemoryError");
+        let raised = super::zeros(i64::try_from(super::MOST_BYTES).unwrap() + 1).unwrap_err();
+        assert_eq!(&*raised.kind, "NotLoweredError");
+        assert_eq!(super::zeros(3).unwrap().len(), 3);
     }
 }
