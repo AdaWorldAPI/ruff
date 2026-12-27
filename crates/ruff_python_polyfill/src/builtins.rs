@@ -871,35 +871,54 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             }
             Value::Bool(found)
         }
-        "bytes" => match p.positional_only() {
-            None => Value::Bytes(Rc::from([])),
-            Some(bytes @ Value::Bytes(_)) => bytes,
-            Some(Value::Int(size)) => {
-                let size =
-                    usize::try_from(size).map_err(|_| Exc::new("ValueError", "negative count"))?;
-                Value::Bytes(vec![0; size].into())
+        "bytes" => match (
+            p.optional("source")?,
+            p.optional("encoding")?,
+            p.optional("errors")?,
+        ) {
+            (None, None, None) => Value::Bytes(Rc::from([])),
+            (Some(text @ Value::Str(_)), Some(encoding), errors) => {
+                let mut how = Args::new().pos(encoding);
+                if let Some(errors) = errors {
+                    how = how.pos(errors);
+                }
+                ops::call_method(ctx, &text, "encode", how)?
             }
-            Some(Value::Str(_)) => {
+            (Some(Value::Str(_)), None, _) => {
                 return Err(Exc::type_error("string argument without an encoding"));
             }
-            Some(
-                items @ (Value::List(_) | Value::Tuple(_) | Value::Set(_) | Value::FrozenSet(_)),
-            ) => {
-                let byte = |item: &Value| match item {
-                    Value::Int(i) => u8::try_from(*i)
-                        .map_err(|_| Exc::new("ValueError", "bytes must be in range(0, 256)")),
-                    other => Err(Exc::type_error(format!(
-                        "'{}' object cannot be interpreted as an integer",
-                        other.type_name()
-                    ))),
-                };
-                let items = iter(&items)?.collect()?;
-                Value::Bytes(items.iter().map(byte).collect::<R<Vec<u8>>>()?.into())
+            (_, Some(_), _) => {
+                return Err(Exc::type_error("encoding without a string argument"));
             }
-            Some(other) => {
-                let what = other.type_name();
-                return Err(Exc::not_lowered(format!("bytes() of a '{what}'")));
+            (_, _, Some(_)) => {
+                return Err(Exc::type_error("errors without a string argument"));
             }
+            (Some(source), None, None) => match source {
+                bytes @ Value::Bytes(_) => bytes,
+                Value::Int(size) => {
+                    let size = usize::try_from(size)
+                        .map_err(|_| Exc::new("ValueError", "negative count"))?;
+                    Value::Bytes(vec![0; size].into())
+                }
+                items
+                @ (Value::List(_) | Value::Tuple(_) | Value::Set(_) | Value::FrozenSet(_)) => {
+                    let byte = |item: &Value| match item {
+                        Value::Bool(b) => Ok(u8::from(*b)),
+                        Value::Int(i) => u8::try_from(*i)
+                            .map_err(|_| Exc::new("ValueError", "bytes must be in range(0, 256)")),
+                        other => Err(Exc::type_error(format!(
+                            "'{}' object cannot be interpreted as an integer",
+                            other.type_name()
+                        ))),
+                    };
+                    let items = iter(&items)?.collect()?;
+                    Value::Bytes(items.iter().map(byte).collect::<R<Vec<u8>>>()?.into())
+                }
+                other => {
+                    let what = other.type_name();
+                    return Err(Exc::not_lowered(format!("bytes() of a '{what}'")));
+                }
+            },
         },
         "sys.getdefaultencoding" => Value::str("utf-8"),
         "bool" => Value::Bool(p.optional("x")?.is_some_and(|v| v.truthy())),
@@ -1276,9 +1295,17 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             Value::Manager(Rc::new(crate::context::Manager::Null(value)))
         }
         "object" => Value::Object(Rc::new(())),
-        // Only as a type: no value here is one.
-        "chr" => match p.required("i")? {
-            Value::Int(code) => {
+        "chr" => match p.positional_only() {
+            None => {
+                let what = "chr() takes exactly one argument (0 given)";
+                return Err(Exc::type_error(what));
+            }
+            Some(Value::Bool(code)) => Value::str(if code { "\u{1}" } else { "\0" }),
+            Some(Value::Int(code)) if i32::try_from(code).is_err() => {
+                let what = "Python int too large to convert to C int";
+                return Err(Exc::new("OverflowError", what));
+            }
+            Some(Value::Int(code)) => {
                 let Some(code) = u32::try_from(code).ok().filter(|c| *c <= 0x10_FFFF) else {
                     let what = "chr() arg not in range(0x110000)";
                     return Err(Exc::new("ValueError", what));
@@ -1289,11 +1316,12 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 };
                 Value::str(one.to_string())
             }
-            other => {
+            Some(other) => {
                 let what = other.type_name();
                 return Err(Exc::not_lowered(format!("chr() of a '{what}'")));
             }
         },
+        // Only as a type: no value here is one.
         "bytearray" | "memoryview" => return Err(Exc::not_lowered(format!("{name}()"))),
         "range" => {
             let a = p.required("start")?;

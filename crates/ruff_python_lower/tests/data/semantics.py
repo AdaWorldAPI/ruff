@@ -3022,7 +3022,7 @@ def case_the_numbers_in_a_bytearray():
 
 
 def case_bytes_of_numbers():
-    out = [bytes(), bytes(2), bytes([1, 255]), bytes(b'ab'), bytes((104, 105)).decode(), sys.getdefaultencoding()]
+    out = [bytes('é', encoding='utf-8'), bytes('é', 'utf-8'), bytes([False, True]), list(bytearray('é', 'utf-8')), bytes(), bytes(2), bytes([1, 255]), bytes(b'ab'), bytes((104, 105)).decode(), sys.getdefaultencoding()]
     for wrong in ([256], 'text', [None], -1):
         try:
             bytes(wrong)
@@ -3038,7 +3038,12 @@ def case_the_character_of_a_number():
             chr(wrong)
         except ValueError as e:
             out.append(str(e))
-    return out
+    for wrong in (2147483648, -2147483649):
+        try:
+            chr(wrong)
+        except OverflowError as e:
+            out.append(str(e))
+    return out + [chr(True)]
 
 
 def case_id_of_an_object():
