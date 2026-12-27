@@ -5828,6 +5828,20 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_repeats_without_making_them")
 }
 
+/// `semantics.case_repr_of_the_views_of_a_dictionary`, semantics.py:2908-2910
+pub fn semantics__case_repr_of_the_views_of_a_dictionary(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_repr_of_the_views_of_a_dictionary", args);
+p.finish()?;
+let mut l_d = rt::Value::Unbound;
+l_d = { let mut d1 = rt::Dict::default(); d1.insert(rt::Value::str("a"), rt::Value::Int(1))?; d1.insert(rt::Value::str("b"), rt::Value::list(vec![rt::Value::Int(2)]))?; rt::Value::dict(d1) };
+return Ok(rt::Value::list(vec![rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::call::load(&l_d, "d")?, "keys", rt::Args::new())?))?, rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::call::load(&l_d, "d")?, "values", rt::Args::new())?))?, rt::Value::str([rt::format::text(&rt::ops::call_method(ctx, &rt::call::load(&l_d, "d")?, "items", rt::Args::new())?)?].concat()), rt::builtins::call(ctx, "repr", rt::Args::new().pos(rt::ops::call_method(ctx, &{ let mut d2 = rt::Dict::default(); rt::Value::dict(d2) }, "keys", rt::Args::new())?))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_repr_of_the_views_of_a_dictionary")
+}
+
 /// `semantics.case_repr_of_what_is_not_printed`, semantics.py:2904-2905
 pub fn semantics__case_repr_of_what_is_not_printed(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -10618,6 +10632,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_relativedelta_algebra", semantics__case_relativedelta_algebra),
     ("semantics.case_repeat_in_place", semantics__case_repeat_in_place),
     ("semantics.case_repeats_without_making_them", semantics__case_repeats_without_making_them),
+    ("semantics.case_repr_of_the_views_of_a_dictionary", semantics__case_repr_of_the_views_of_a_dictionary),
     ("semantics.case_repr_of_what_is_not_printed", semantics__case_repr_of_what_is_not_printed),
     ("semantics.case_round", semantics__case_round),
     ("semantics.case_separators_are_spaces", semantics__case_separators_are_spaces),

@@ -200,6 +200,22 @@ pub fn repr(value: &Value) -> String {
                 join(&mut ids.iter().map(ToString::to_string))
             ),
         },
+        Value::View(dict, part) => {
+            use crate::iter::Part;
+            let dict = dict.borrow();
+            let (name, items): (_, Vec<Value>) = match part {
+                Part::Keys => ("keys", dict.map.keys().map(|k| k.0.clone()).collect()),
+                Part::Values => ("values", dict.map.values().cloned().collect()),
+                Part::Items => {
+                    let pair = |(k, v): (&crate::value::Key, &Value)| {
+                        Value::tuple(vec![k.0.clone(), v.clone()])
+                    };
+                    ("items", dict.map.iter().map(pair).collect())
+                }
+            };
+            drop(dict);
+            format!("dict_{name}({})", repr(&Value::list(items)))
+        }
         Value::Func(f) => format!("<function {}>", f.name),
         Value::Builtin("NotImplemented") => "NotImplemented".into(),
         // The two times of day that there are.

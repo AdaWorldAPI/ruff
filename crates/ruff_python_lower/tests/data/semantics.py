@@ -2903,3 +2903,8 @@ def case_calls_and_remainders_of_a_text():
 
 def case_repr_of_what_is_not_printed():
     return ['a\xa0b', '\u202f', '\ufeff', 'a\u200d\u200c', '\u2028', '\u20dd', '\x7f\x00', '\xad', '\ue000', '\u0378', '\U000e0001', 'e\u0301', '\u0301', 'é €😀', {'\u3000': "it's\u200b"}]
+
+
+def case_repr_of_the_views_of_a_dictionary():
+    d = {'a': 1, 'b': [2]}
+    return [repr(d.keys()), str(d.values()), f'{d.items()}', repr({}.keys())]
