@@ -20,7 +20,7 @@ import sys
 import textwrap
 import types
 from collections import Counter, defaultdict, deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Sized
 from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import date, datetime, time, timedelta
 from functools import cached_property
@@ -3214,6 +3214,14 @@ def case_a_tuple_has_names():
         '%s-%s' % Pair(1, 2), 2 in Pair(1, 2), 3 in Pair(1, 2), Heir(3, 4).total(), Heir(3, 4) == Pair(3, 4), Heir(3, 4),
         [Pair(1, 2)].index((1, 2)), step.values is values,
     ]
+
+
+def case_what_has_a_length():
+    given = [
+        [], (), {}, set(), frozenset(), '', b'', Markup('a'), {}.items(), Pair(1, 2), Tree(), None, 1, True, 1.5, len,
+        iter([]), Countdown(1), date(2024, 1, 1),
+    ]
+    return [isinstance(one, Sized) for one in given]
 
 
 def case_a_tuple_with_names_lacks_two():

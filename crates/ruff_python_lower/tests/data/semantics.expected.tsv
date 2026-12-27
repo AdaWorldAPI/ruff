@@ -257,6 +257,7 @@ case_unhashable	!TypeError
 case_verbose_patterns	[[True, False, True], [['B', 'desc', None], ['a', 'desc', 'nulls last'], None, None, None, None], [True, True, False, False]]
 case_views_and_sets_compare	[True, True, True, False, True, False, False, False]
 case_what_can_be_called	[True, True, True, True, False, True, True, True, False, False, False, False, True]
+case_what_has_a_length	[True, True, True, True, True, True, True, True, True, True, True, False, False, False, False, False, False, False, False]
 case_what_message_posting_reads_of_python	[datetime.datetime(1, 1, 1, 0, 0), True, True, datetime.datetime(2024, 1, 1, 0, 0), 'a short text', 'fits', b'bytes', 5, b'ab', 'empty', 'café', 'a']
 case_with_an_exit_stack	[('enter', 'first'), 'v', ('enter', 0), ('enter', 1), 'body', ('exit', 1, 104), ('exit', 0, 103), ('exit', 'first', 101), 'open', 'open', ('caught', 'again'), 'closed', ('caught', 'ends'), 'closed', 'after', 'ended', (3, None)]
 case_with_branches	[[('enter', 'inner'), ('enter', 'second'), 7, 'still inside', ('exit', 'second', 102), ('exit', 'inner', 101), 'chosen'], [0], ['no yield', 'did not yield', ('enter', 'inner'), ('enter', 'second'), 'through both']]

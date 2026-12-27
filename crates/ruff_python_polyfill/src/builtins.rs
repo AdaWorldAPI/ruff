@@ -473,6 +473,8 @@ fn is_instance(ctx: &Ctx, value: &Value, class: &Value) -> R<bool> {
             ("collections.abc.Iterable", Value::Instance(_)) => {
                 crate::class::offers(value, "__iter__")
             }
+            ("collections.abc.Sized", Value::Instance(_)) => crate::class::offers(value, "__len__"),
+            ("collections.abc.Sized", value) if len(value).is_ok() => Ok(true),
             (_, Value::Instance(i)) => Ok(i.class.derives_from(class.name)),
             (_, Value::Field(field)) => {
                 let of = crate::class::of_field(ctx, field)?;
@@ -487,8 +489,9 @@ fn is_instance(ctx: &Ctx, value: &Value, class: &Value) -> R<bool> {
                 Ok(matches!(value, Value::Dict(_) | Value::FrozenDict(_)))
             }
             ("collections.abc.Iterable", value) if crate::iter::is_iterable(value) => Ok(true),
+            ("collections.abc.Sized", Value::Iter(_) | Value::Builtin(_)) => Ok(false),
             (
-                "collections.abc.Iterable",
+                "collections.abc.Iterable" | "collections.abc.Sized",
                 Value::None
                 | Value::Bool(_)
                 | Value::Int(_)
