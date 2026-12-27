@@ -680,7 +680,7 @@ impl Value {
     )]
     pub fn py_eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Instance(_), _) | (_, Self::Instance(_)) => class::equal(self, other),
+            (Self::Instance(_), _) | (_, Self::Instance(_)) => class::equal(self, other, false),
             (Self::Class(a), Self::Class(b)) => a.name == b.name,
             (Self::Error(a), Self::Error(b)) => Rc::ptr_eq(a, b),
             (Self::ErrorClass(a), Self::ErrorClass(b)) => a.first() == b.first(),

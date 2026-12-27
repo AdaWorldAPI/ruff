@@ -2960,6 +2960,32 @@ class Marked:
         return self.__hash
 
 
+class Loose:
+    """ Its `__eq__` gives what decided it, which is not always a bool. """
+    def __init__(self, origin=None, ref=None):
+        self.origin, self.ref = origin, ref
+
+    def __eq__(self, other):
+        return isinstance(other, Loose) and (
+            (self.origin and other.origin and self.origin == other.origin) or (self.ref and other.ref and self.ref == other.ref)
+        )
+
+    def __hash__(self):
+        return hash(self.origin or self.ref or 0)
+
+
+def case_an_equality_that_is_no_bool():
+    a, b, c = Loose(1), Loose(1), Loose(None, 'x')
+    return [a in [c, b], c in [a, b], len({a, b, c}), [a] == [b], [a] == [c], {a: 1} == {b: 1}, (c,) == (Loose(),), [b, c].index(c)]
+
+
+BINARY = memoryview
+
+
+def case_a_type_that_no_value_has():
+    return [isinstance(value, BINARY) for value in (b'x', 'x', 1, None)] + [isinstance(b'x', (BINARY, bytes))]
+
+
 def case_id_of_an_object():
     a, b, items, other = Marked(), Marked(), [1], [1]
     same = a

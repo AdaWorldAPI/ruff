@@ -811,15 +811,20 @@ pub(crate) fn operate(a: &Value, b: &Value, name: &str, reflected: &str) -> R<Op
     answer(b, reflected, a)
 }
 
-/// `a == b`, where one is an object of the program.
-pub(crate) fn equal(a: &Value, b: &Value) -> bool {
+/// `a == b`, where one is an object of the program. An `__eq__` may give what
+/// is no bool, which `shown` is an expression that would have it as its value.
+/// Whoever looks for something asks only whether it is true.
+pub(crate) fn equal(a: &Value, b: &Value, shown: bool) -> bool {
     let decide = || -> R<bool> {
         let heir = is_heir(a, b);
         let (first, second) = if heir { (b, a) } else { (a, b) };
         for (this, other) in [(first, second), (second, first)] {
             match answer(this, "__eq__", other)? {
                 Some(Value::Bool(equal)) => return Ok(equal),
-                Some(_) => return Err(Exc::not_lowered("an __eq__ that gives no bool")),
+                Some(_) if shown => {
+                    return Err(Exc::not_lowered("an __eq__ that gives no bool"));
+                }
+                Some(other) => return crate::ops::truth(&other),
                 None => {}
             }
         }

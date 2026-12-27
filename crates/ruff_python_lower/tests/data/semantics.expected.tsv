@@ -30,9 +30,11 @@ case_a_tee_that_is_far_ahead	[19999900000, 0, 1]
 case_a_text_is_parted_at_a_separator	[('a', '@', 'b@c'), ('a@b', '@', 'c'), ('abc', '', ''), ('', '', 'abc'), ('a', '--', 'b'), ('', '@', '')]
 case_a_text_that_is_not_ascii_cannot_be_written_as_ascii	[b'plain', "'ascii' codec can't encode character '\\xef' in position 2: ordinal not in range(128)", b'', 'a ValueError too']
 case_a_time_after_the_last	'date value out of range'
+case_a_type_that_no_value_has	[False, False, False, False, True]
 case_aliasing	[[1, 2, 3], True, [1, 2, 3, 4], {'x': {'n': 1.5, 'items': ['i']}, 'y': {'n': 0.0, 'items': []}}, [[0, 7], [0, 7]], (1,), (1, 2)]
 case_an_alias_goes_before_what_the_slice_defines	[None, True]
 case_an_empty_match_before_characters	[['', '', '', ''], ['', 'a', '', '', 'a', ''], '---b-', ['', '', '', 'aa', '', '', 'b', '', ''], ['', '', 'b', 'x', '', 'b', ''], '-é-a-', ['', '', 'b', ''], 2000000]
+case_an_equality_that_is_no_bool	[True, False, 2, True, False, True, False, 1]
 case_an_except_lets_others_pass	!ZeroDivisionError
 case_an_except_without_a_class_catches_all	['caught', 'caught', 'caught', 3]
 case_an_index_that_is_not_there	['list index out of range', 'tuple index out of range', 'string index out of range', 'list assignment index out of range', 'list assignment index out of range']

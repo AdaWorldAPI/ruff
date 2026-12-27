@@ -599,7 +599,10 @@ pub fn truth(value: &Value) -> R<bool> {
 
 /// `a == b`.
 pub fn eq(a: &Value, b: &Value) -> R<bool> {
-    let equal = a.py_eq(b);
+    let equal = match (a, b) {
+        (Value::Instance(_), _) | (_, Value::Instance(_)) => crate::class::equal(a, b, true),
+        _ => a.py_eq(b),
+    };
     if may_ask(a) || may_ask(b) {
         return crate::call::settled(Ok(equal));
     }

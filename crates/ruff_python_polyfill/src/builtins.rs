@@ -88,6 +88,7 @@ pub const NAMES: &[&str] = &[
     "math.sqrt",
     "math.trunc",
     "max",
+    "memoryview",
     "min",
     "next",
     "object",
@@ -1240,6 +1241,8 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             Value::Manager(Rc::new(crate::context::Manager::Null(value)))
         }
         "object" => Value::Object(Rc::new(())),
+        // Only as a type: no value here is one.
+        "memoryview" => return Err(Exc::not_lowered("memoryview()")),
         "range" => {
             let a = p.required("start")?;
             let (b, step) = (p.optional("stop")?, p.optional("step")?);
