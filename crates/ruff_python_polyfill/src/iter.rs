@@ -3,6 +3,7 @@
 //! changes size raises.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::call::{Args, Ctx, call};
@@ -376,8 +377,9 @@ pub fn generator(items: Vec<Value>) -> Value {
     Iter::Fixed(items.into_iter()).into_value()
 }
 
-/// Whether a generator that is not at its end is in `value`, so many levels down.
-pub(crate) fn goes_on(value: &Value, levels: usize) -> bool {
+/// Whether a generator that is not at its end is in `value`, or in what that
+/// holds, attributes of objects included.
+pub(crate) fn goes_on(value: &Value) -> bool {
     fn within(items: &Iter) -> bool {
         match items {
             Iter::Lazy(generator) => generator.goes_on(),
@@ -390,19 +392,26 @@ pub(crate) fn goes_on(value: &Value, levels: usize) -> bool {
             _ => false,
         }
     }
-    let Some(levels) = levels.checked_sub(1) else {
-        return false;
-    };
-    match value {
-        Value::Iter(items) => within(&items.borrow()),
-        Value::Tuple(items) => items.iter().any(|item| goes_on(item, levels)),
-        Value::List(items) => items.borrow().iter().any(|item| goes_on(item, levels)),
-        Value::Dict(items) => {
-            let items = items.borrow();
-            items.map.values().any(|item| goes_on(item, levels))
+    let mut open = vec![value.clone()];
+    // What holds itself is looked at once.
+    let mut seen = HashSet::new();
+    while let Some(value) = open.pop() {
+        match &value {
+            Value::Iter(items) if within(&items.borrow()) => return true,
+            Value::Tuple(items) => open.extend(items.iter().cloned()),
+            Value::List(items) if seen.insert(Rc::as_ptr(items).cast::<()>()) => {
+                open.extend(items.borrow().iter().cloned());
+            }
+            Value::Dict(items) if seen.insert(Rc::as_ptr(items).cast()) => {
+                open.extend(items.borrow().map.values().cloned());
+            }
+            Value::Instance(object) if seen.insert(Rc::as_ptr(object).cast()) => {
+                open.extend(object.attrs.borrow().values().cloned());
+            }
+            _ => {}
         }
-        _ => false,
     }
+    false
 }
 
 /// Whether [`iter`] takes a value; `false` also where only trying would tell.

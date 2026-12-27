@@ -510,7 +510,7 @@ pub fn installed(ctx: &Ctx, part: &str) -> R<bool> {
 /// Refuse to keep a generator that goes on for as long as the program: it has
 /// the program itself, so neither would ever end.
 fn stays(value: &Value) -> R<()> {
-    if crate::iter::goes_on(value, 8) {
+    if crate::iter::goes_on(value) {
         return Err(Exc::not_lowered("a generator that is kept by its module"));
     }
     Ok(())
