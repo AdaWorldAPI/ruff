@@ -1631,6 +1631,164 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_an_except_without_a_class_catches_all")
 }
 
+/// `semantics.case_an_index_that_is_not_there`, semantics.py:2936-2951
+pub fn semantics__case_an_index_that_is_not_there(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_an_index_that_is_not_there", args);
+p.finish()?;
+let mut l_ask = rt::Value::Unbound;
+let mut l_e = rt::Value::Unbound;
+let l_items = rt::unbound();
+let mut l_out = rt::Value::Unbound;
+{
+let v1 = rt::Value::tuple(vec![rt::Value::list(vec![rt::Value::Int(1)]), rt::Value::list(vec![])]);
+let mut u2 = rt::ops::unpack(&v1.clone(), 2)?;
+let i3 = u2.next().unwrap_or(rt::Value::None);
+l_items.set(i3);
+let i4 = u2.next().unwrap_or(rt::Value::None);
+l_out = i4;
+}
+{
+let mut it5 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![{
+let l_items = l_items.clone();
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::ops::getitem(ctx, &l_items.get("items")?, &rt::Value::Int(1))?)
+})
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::ops::getitem(ctx, &rt::Value::tuple(vec![rt::Value::Int(1), rt::Value::Int(2)]), &rt::ops::neg(&rt::Value::Int(3))?)?)
+})
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::ops::getitem(ctx, &rt::Value::str("ab"), &rt::Value::Int(2))?)
+})
+}]))?;
+while let Some(v6) = it5.next()? {
+l_ask = v6;
+{
+let flow7: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::call::call(ctx, &rt::call::load(&l_ask, "ask")?, rt::Args::new())?;
+Ok(rt::Flow::Next)
+})()) };
+match flow7 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v8)) => {
+return Ok(v8);
+}
+Ok(rt::Flow::Break) => {
+break;
+}
+Ok(rt::Flow::Continue) => {
+continue;
+}
+Err(e9) if matches!(&*e9.kind, "IndexError") => {
+l_e = rt::Value::Error(std::rc::Rc::new(e9.clone()));
+let flow10: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?))?;
+Ok(rt::Flow::Next)
+})()) };
+l_e = rt::Value::Unbound;
+match flow10 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v11)) => {
+return Ok(v11);
+}
+Ok(rt::Flow::Break) => {
+break;
+}
+Ok(rt::Flow::Continue) => {
+continue;
+}
+Err(e12) => return Err(e12),
+}
+}
+Err(e9) => return Err(e9),
+}
+}
+}
+}
+{
+let flow14: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+{
+let v13 = rt::Value::Int(1);
+rt::ops::setitem(ctx, &l_items.get("items")?, rt::Value::Int(3), v13.clone())?;
+}
+Ok(rt::Flow::Next)
+})()) };
+match flow14 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v15)) => {
+return Ok(v15);
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e16) if matches!(&*e16.kind, "IndexError") => {
+l_e = rt::Value::Error(std::rc::Rc::new(e16.clone()));
+let flow17: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?))?;
+Ok(rt::Flow::Next)
+})()) };
+l_e = rt::Value::Unbound;
+match flow17 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v18)) => {
+return Ok(v18);
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e19) => return Err(e19),
+}
+}
+Err(e16) => return Err(e16),
+}
+}
+{
+let flow20: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::delitem(&l_items.get("items")?, &rt::Value::Int(1))?;
+Ok(rt::Flow::Next)
+})()) };
+match flow20 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v21)) => {
+return Ok(v21);
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e22) if matches!(&*e22.kind, "IndexError") => {
+l_e = rt::Value::Error(std::rc::Rc::new(e22.clone()));
+let flow23: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?))?;
+Ok(rt::Flow::Next)
+})()) };
+l_e = rt::Value::Unbound;
+match flow23 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v24)) => {
+return Ok(v24);
+}
+Ok(rt::Flow::Break | rt::Flow::Continue) => {}
+Err(e25) => return Err(e25),
+}
+}
+Err(e22) => return Err(e22),
+}
+}
+return Ok(rt::call::load(&l_out, "out")?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_an_index_that_is_not_there")
+}
+
 /// `semantics.case_arguments_are_checked_before_anything_is_done`, semantics.py:2520-2530
 pub fn semantics__case_arguments_are_checked_before_anything_is_done(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -10540,6 +10698,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_an_empty_match_before_characters", semantics__case_an_empty_match_before_characters),
     ("semantics.case_an_except_lets_others_pass", semantics__case_an_except_lets_others_pass),
     ("semantics.case_an_except_without_a_class_catches_all", semantics__case_an_except_without_a_class_catches_all),
+    ("semantics.case_an_index_that_is_not_there", semantics__case_an_index_that_is_not_there),
     ("semantics.case_arguments_are_checked_before_anything_is_done", semantics__case_arguments_are_checked_before_anything_is_done),
     ("semantics.case_assignment_expressions", semantics__case_assignment_expressions),
     ("semantics.case_bytes", semantics__case_bytes),
