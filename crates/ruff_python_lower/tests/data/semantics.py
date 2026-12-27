@@ -3023,6 +3023,16 @@ def case_the_numbers_in_a_bytearray():
 
 def case_bytes_of_numbers():
     out = [bytes('é', encoding='utf-8'), bytes('é', 'utf-8'), bytes([False, True]), list(bytearray('é', 'utf-8')), bytes(), bytes(2), bytes([1, 255]), bytes(b'ab'), bytes((104, 105)).decode(), sys.getdefaultencoding()]
+    out += [bytes(True), bytes(False)]
+    try:
+        bytes(9223372036854775807)
+    except OverflowError as e:
+        out.append(str(e))
+    for call in (lambda: bytes(-1, 'utf-8', 'strict', 1), lambda: chr(-1, 0)):
+        try:
+            call()
+        except TypeError:
+            out.append('no such argument')
     for wrong in ([256], 'text', [None], -1):
         try:
             bytes(wrong)

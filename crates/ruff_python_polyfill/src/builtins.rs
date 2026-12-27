@@ -871,55 +871,13 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             }
             Value::Bool(found)
         }
-        "bytes" => match (
-            p.optional("source")?,
-            p.optional("encoding")?,
-            p.optional("errors")?,
-        ) {
-            (None, None, None) => Value::Bytes(Rc::from([])),
-            (Some(text @ Value::Str(_)), Some(encoding), errors) => {
-                let mut how = Args::new().pos(encoding);
-                if let Some(errors) = errors {
-                    how = how.pos(errors);
-                }
-                ops::call_method(ctx, &text, "encode", how)?
-            }
-            (Some(Value::Str(_)), None, _) => {
-                return Err(Exc::type_error("string argument without an encoding"));
-            }
-            (_, Some(_), _) => {
-                return Err(Exc::type_error("encoding without a string argument"));
-            }
-            (_, _, Some(_)) => {
-                return Err(Exc::type_error("errors without a string argument"));
-            }
-            (Some(source), None, None) => match source {
-                bytes @ Value::Bytes(_) => bytes,
-                Value::Int(size) => {
-                    let size = usize::try_from(size)
-                        .map_err(|_| Exc::new("ValueError", "negative count"))?;
-                    Value::Bytes(vec![0; size].into())
-                }
-                items
-                @ (Value::List(_) | Value::Tuple(_) | Value::Set(_) | Value::FrozenSet(_)) => {
-                    let byte = |item: &Value| match item {
-                        Value::Bool(b) => Ok(u8::from(*b)),
-                        Value::Int(i) => u8::try_from(*i)
-                            .map_err(|_| Exc::new("ValueError", "bytes must be in range(0, 256)")),
-                        other => Err(Exc::type_error(format!(
-                            "'{}' object cannot be interpreted as an integer",
-                            other.type_name()
-                        ))),
-                    };
-                    let items = iter(&items)?.collect()?;
-                    Value::Bytes(items.iter().map(byte).collect::<R<Vec<u8>>>()?.into())
-                }
-                other => {
-                    let what = other.type_name();
-                    return Err(Exc::not_lowered(format!("bytes() of a '{what}'")));
-                }
-            },
-        },
+        "bytes" => {
+            let source = p.optional("source")?;
+            let how = (p.optional("encoding")?, p.optional("errors")?);
+            // What the call is given is looked at before any of it is used.
+            p.finish()?;
+            return bytes(ctx, source, how);
+        }
         "sys.getdefaultencoding" => Value::str("utf-8"),
         "bool" => Value::Bool(p.optional("x")?.is_some_and(|v| v.truthy())),
         "dict" | "collections.OrderedDict" => {
@@ -1295,32 +1253,11 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             Value::Manager(Rc::new(crate::context::Manager::Null(value)))
         }
         "object" => Value::Object(Rc::new(())),
-        "chr" => match p.positional_only() {
-            None => {
-                let what = "chr() takes exactly one argument (0 given)";
-                return Err(Exc::type_error(what));
-            }
-            Some(Value::Bool(code)) => Value::str(if code { "\u{1}" } else { "\0" }),
-            Some(Value::Int(code)) if i32::try_from(code).is_err() => {
-                let what = "Python int too large to convert to C int";
-                return Err(Exc::new("OverflowError", what));
-            }
-            Some(Value::Int(code)) => {
-                let Some(code) = u32::try_from(code).ok().filter(|c| *c <= 0x10_FFFF) else {
-                    let what = "chr() arg not in range(0x110000)";
-                    return Err(Exc::new("ValueError", what));
-                };
-                // One of the surrogates is a text in Python and none here.
-                let Some(one) = char::from_u32(code) else {
-                    return Err(Exc::not_lowered("chr() of a surrogate"));
-                };
-                Value::str(one.to_string())
-            }
-            Some(other) => {
-                let what = other.type_name();
-                return Err(Exc::not_lowered(format!("chr() of a '{what}'")));
-            }
-        },
+        "chr" => {
+            let code = p.positional_only();
+            p.finish()?;
+            return chr(code);
+        }
         // Only as a type: no value here is one.
         "bytearray" | "memoryview" => return Err(Exc::not_lowered(format!("{name}()"))),
         "range" => {
@@ -1683,6 +1620,98 @@ pub fn len(value: &Value) -> R<i64> {
     i64::try_from(n).map_err(|_| Exc::not_lowered("len()"))
 }
 
+/// `bytes(source, encoding, errors)`.
+fn bytes(ctx: &Ctx, source: Option<Value>, how: (Option<Value>, Option<Value>)) -> R {
+    Ok(match (source, how.0, how.1) {
+        (None, None, None) => Value::Bytes(Rc::from([])),
+        (Some(text @ Value::Str(_)), Some(encoding), errors) => {
+            let mut how = Args::new().pos(encoding);
+            if let Some(errors) = errors {
+                how = how.pos(errors);
+            }
+            ops::call_method(ctx, &text, "encode", how)?
+        }
+        (Some(Value::Str(_)), None, _) => {
+            return Err(Exc::type_error("string argument without an encoding"));
+        }
+        (_, Some(_), _) => {
+            return Err(Exc::type_error("encoding without a string argument"));
+        }
+        (_, _, Some(_)) => {
+            return Err(Exc::type_error("errors without a string argument"));
+        }
+        (Some(source), None, None) => match source {
+            bytes @ Value::Bytes(_) => bytes,
+            Value::Bool(size) => Value::Bytes(zeros(i64::from(size))?),
+            Value::Int(size) => Value::Bytes(zeros(size)?),
+            items @ (Value::List(_) | Value::Tuple(_) | Value::Set(_) | Value::FrozenSet(_)) => {
+                let byte = |item: &Value| match item {
+                    Value::Bool(b) => Ok(u8::from(*b)),
+                    Value::Int(i) => u8::try_from(*i)
+                        .map_err(|_| Exc::new("ValueError", "bytes must be in range(0, 256)")),
+                    other => Err(Exc::type_error(format!(
+                        "'{}' object cannot be interpreted as an integer",
+                        other.type_name()
+                    ))),
+                };
+                let items = iter(&items)?.collect()?;
+                Value::Bytes(items.iter().map(byte).collect::<R<Vec<u8>>>()?.into())
+            }
+            other => {
+                let what = other.type_name();
+                return Err(Exc::not_lowered(format!("bytes() of a '{what}'")));
+            }
+        },
+    })
+}
+
+/// So many zeros, as far as there is room for them.
+fn zeros(size: i64) -> R<Rc<[u8]>> {
+    /// What an object of `bytes` takes besides its bytes in CPython.
+    const HEAD: i64 = 33;
+    let size = usize::try_from(size).map_err(|_| Exc::new("ValueError", "negative count"))?;
+    if i64::try_from(size).is_ok_and(|size| size > i64::MAX - HEAD) {
+        return Err(Exc::new("OverflowError", "byte string is too large"));
+    }
+    let mut zeros: Vec<u8> = Vec::new();
+    // Twice, since a shared one is made of it.
+    zeros
+        .try_reserve_exact(size.saturating_mul(2))
+        .map_err(|_| Exc::new("MemoryError", ""))?;
+    zeros.resize(size, 0);
+    Ok(zeros.into())
+}
+
+/// `chr(code)`.
+fn chr(code: Option<Value>) -> R {
+    Ok(match code {
+        None => {
+            let what = "chr() takes exactly one argument (0 given)";
+            return Err(Exc::type_error(what));
+        }
+        Some(Value::Bool(code)) => Value::str(if code { "\u{1}" } else { "\0" }),
+        Some(Value::Int(code)) if i32::try_from(code).is_err() => {
+            let what = "Python int too large to convert to C int";
+            return Err(Exc::new("OverflowError", what));
+        }
+        Some(Value::Int(code)) => {
+            let Some(code) = u32::try_from(code).ok().filter(|c| *c <= 0x10_FFFF) else {
+                let what = "chr() arg not in range(0x110000)";
+                return Err(Exc::new("ValueError", what));
+            };
+            // One of the surrogates is a text in Python and none here.
+            let Some(one) = char::from_u32(code) else {
+                return Err(Exc::not_lowered("chr() of a surrogate"));
+            };
+            Value::str(one.to_string())
+        }
+        Some(other) => {
+            let what = other.type_name();
+            return Err(Exc::not_lowered(format!("chr() of a '{what}'")));
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1781,5 +1810,11 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 7);
+    }
+
+    #[test]
+    fn there_is_not_always_room() {
+        let raised = super::zeros(1 << 61).unwrap_err();
+        assert_eq!(&*raised.kind, "MemoryError");
     }
 }
