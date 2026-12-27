@@ -1032,6 +1032,18 @@ const TRUE: &str = "rt::Value::Bool(true)";
 const FALSE: &str = "rt::Value::Bool(false)";
 const NONE: &str = "rt::Value::None";
 
+/// Whether nothing in an expression can show when it was made, as
+/// [`Lowerer::display`] takes it.
+fn is_display(e: &Expr) -> bool {
+    match e {
+        Expr::List(l) => l.elts.iter().all(is_display),
+        Expr::Tuple(t) => t.elts.iter().all(is_display),
+        Expr::Dict(d) => d.is_empty(),
+        Expr::UnaryOp(u) => u.op == UnaryOp::USub && matches!(&*u.operand, Expr::NumberLiteral(_)),
+        e => e.is_literal_expr(),
+    }
+}
+
 /// Whether a list is written in an expression, at any depth of its tuples.
 fn has_a_list(e: &Expr) -> bool {
     match e {
@@ -3194,6 +3206,7 @@ impl<'l, 'a> Body<'l, 'a> {
             return Ok(None);
         }
         let label = self.temp("'g");
+        let mut first = String::new();
         let (emit, end): (Emit, String) = match (name, arguments.args.get(1)) {
             ("any", None) => {
                 let l = label.clone();
@@ -3215,10 +3228,20 @@ impl<'l, 'a> Body<'l, 'a> {
             }
             ("next", default) => {
                 let l = label.clone();
-                // Python evaluates the default before it asks for an item; only
-                // a literal is taken, for which the order does not show.
+                // Python evaluates the default before it asks for an item, and
+                // before that what the items come from, which has to be a name
+                // here. Of a literal the order does not show.
                 let end = match default {
-                    Some(d) => self.display(d)?,
+                    Some(d) if is_display(d) => self.display(d)?,
+                    Some(d) => {
+                        let Some(Expr::Name(from)) = g.generators.first().map(|g| &g.iter) else {
+                            return self.syntax(d, "a default beside what the items come from");
+                        };
+                        let from = self.expr(&Expr::Name(from.clone()))?;
+                        let end = self.temp("d");
+                        first = format!("rt::iter(&{from})?; let {end} = {};", self.expr(d)?);
+                        end
+                    }
                     None => "return Err(rt::Exc::new(\"StopIteration\", \"\"))".into(),
                 };
                 (Box::new(move |p| format!("break {l} {};", p[0])), end)
@@ -3226,7 +3249,7 @@ impl<'l, 'a> Body<'l, 'a> {
             _ => return Ok(None),
         };
         let body = self.comprehension(&[&g.elt], &g.generators, emit)?;
-        Ok(Some(format!("{label}: {{ {body} {end} }}")))
+        Ok(Some(format!("{label}: {{ {first} {body} {end} }}")))
     }
 
     fn call(&mut self, c: &ExprCall) -> R {

@@ -2821,6 +2821,21 @@ def reaches(text):
     return PAIR.search(text)
 
 
+def case_next_with_a_default_that_is_computed():
+    seen, items = [], [1, 2]
+    def other(value):
+        seen.append(value)
+        items.append(value)
+        return [value]
+    found = [next((n for n in items if n == wanted), other(wanted)) for wanted in (2, 7)]
+    none = None
+    try:
+        next((n for n in none), other(9))
+    except TypeError as e:
+        seen.append(str(e))
+    return [found, seen, items, next((n for n in seen if n == 'no'), items[0] + 1)]
+
+
 def case_next_with_an_empty_dictionary():
     found = [next((d for d in ({'a': 1}, {}) if d.get(key)), {}) for key in 'ab']
     found[1]['c'] = 2
@@ -2949,3 +2964,55 @@ def case_an_index_that_is_not_there():
     except IndexError as e:
         out.append(str(e))
     return out
+
+
+class Marked:
+    def __init__(self, origin=None):
+        self.origin = origin
+        self.__hash = hash(origin or id(self))
+
+    def __hash__(self):
+        return self.__hash
+
+
+class Loose:
+    """ Its `__eq__` gives what decided it, which is not always a bool. """
+    def __init__(self, origin=None, ref=None):
+        self.origin, self.ref = origin, ref
+
+    def __eq__(self, other):
+        return isinstance(other, Loose) and (
+            (self.origin and other.origin and self.origin == other.origin) or (self.ref and other.ref and self.ref == other.ref)
+        )
+
+    def __hash__(self):
+        return hash(self.origin or self.ref or 0)
+
+
+def case_an_equality_that_is_no_bool():
+    a, b, c = Loose(1), Loose(1), Loose(None, 'x')
+    return [a in [c, b], c in [a, b], len({a, b, c}), [a] == [b], [a] == [c], {a: 1} == {b: 1}, (c,) == (Loose(),), [b, c].index(c)]
+
+
+def case_an_object_is_found_by_itself_first():
+    x, y = Loose(), Loose()
+    return [
+        x in [x], x in [y], [x] == [x], [x] == [y], (y, x).index(x), {x: 1}[x], len({x, y, x}), {x: 1} == {x: 1}, {x: 1} == {y: 1},
+        [y, x].count(x),
+    ]
+
+
+BINARY = memoryview
+
+
+def case_a_type_that_no_value_has():
+    return [isinstance(value, BINARY) for value in (b'x', 'x', 1, None)] + [isinstance(b'x', (BINARY, bytes))]
+
+
+def case_id_of_an_object():
+    a, b, items, other = Marked(), Marked(), [1], [1]
+    same = a
+    return [
+        id(a) == id(same), id(a) == id(b), id(items) == id(other), id(items) == id(items), id({}) > 0, id(object()) > 0,
+        hash(Marked(5)) == hash(Marked(5)), hash(a) == hash(b), len({a, same, b}),
+    ]

@@ -59,6 +59,7 @@ pub const NAMES: &[&str] = &[
     "hasattr",
     "hash",
     "hashlib.sha256",
+    "id",
     "int",
     "isinstance",
     "issubclass",
@@ -87,6 +88,7 @@ pub const NAMES: &[&str] = &[
     "math.sqrt",
     "math.trunc",
     "max",
+    "memoryview",
     "min",
     "next",
     "object",
@@ -1002,6 +1004,22 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
         }
         "copy.deepcopy" => copied(&p.required("x")?, &mut Vec::new())?,
         "hash" => Value::Int(crate::value::hash_number(&p.required("obj")?)?),
+        "id" => {
+            // Only of what is one object here as well: a number or a text that
+            // Python has once can be here several times.
+            let at = match p.required("obj")? {
+                Value::Instance(of) => Rc::as_ptr(&of).addr(),
+                Value::List(of) => Rc::as_ptr(&of).addr(),
+                Value::Dict(of) => Rc::as_ptr(&of).addr(),
+                Value::Set(of) => Rc::as_ptr(&of).addr(),
+                Value::Object(of) => Rc::as_ptr(&of).addr(),
+                other => {
+                    let what = other.type_name();
+                    return Err(Exc::not_lowered(format!("id() of {what}")));
+                }
+            };
+            Value::Int(at.cast_signed() as i64)
+        }
         "object.__new__" => crate::class::new(ctx, &p.required("cls")?)?,
         "object.__setattr__" => {
             let (of, name) = (p.required("self")?, p.required("name")?);
@@ -1224,6 +1242,8 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             Value::Manager(Rc::new(crate::context::Manager::Null(value)))
         }
         "object" => Value::Object(Rc::new(())),
+        // Only as a type: no value here is one.
+        "memoryview" => return Err(Exc::not_lowered("memoryview()")),
         "range" => {
             let a = p.required("start")?;
             let (b, step) = (p.optional("stop")?, p.optional("step")?);

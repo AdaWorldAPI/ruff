@@ -459,7 +459,8 @@ pub fn call(ctx: &Ctx, f: &Value, args: Args) -> R {
             [Value::Env(env), Value::Tuple(ids), _] if args.kw.is_empty() => {
                 let ids = ids.iter().map(|id| match id {
                     Value::Int(id) => Ok(*id),
-                    other => Err(Exc::not_lowered(format!("a record {other:?} of a class"))),
+                    other => (ctx.host.number_of(model, other))
+                        .ok_or_else(|| Exc::not_lowered(format!("a record {other:?} of a class"))),
                 });
                 let ids = ids.collect::<Result<Vec<_>, _>>()?;
                 Ok(Value::records(model, ids, Rc::clone(env)))

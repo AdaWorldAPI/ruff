@@ -672,7 +672,9 @@ impl Value {
         }
     }
 
-    /// `==`. Values of unrelated types are unequal, never an error.
+    /// `==` as whoever holds the values asks it: a list, a set or a dictionary
+    /// finds an object by itself before it asks its `__eq__`. Values of
+    /// unrelated types are unequal, never an error.
     #[expect(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
@@ -680,7 +682,9 @@ impl Value {
     )]
     pub fn py_eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Instance(_), _) | (_, Self::Instance(_)) => class::equal(self, other),
+            (Self::Instance(_), _) | (_, Self::Instance(_)) => {
+                crate::ops::is(self, other) || class::equal(self, other, false)
+            }
             (Self::Class(a), Self::Class(b)) => a.name == b.name,
             (Self::Error(a), Self::Error(b)) => Rc::ptr_eq(a, b),
             (Self::ErrorClass(a), Self::ErrorClass(b)) => a.first() == b.first(),

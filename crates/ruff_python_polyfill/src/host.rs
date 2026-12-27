@@ -105,6 +105,23 @@ pub trait Host {
         Ok(0)
     }
 
+    /// The `id` of a record that is not stored, where the host has an object for
+    /// it, as Odoo's `NewId`. `None` for the number itself.
+    fn new_id(&self, _ctx: &Ctx, _model: &str, _id: i64) -> R<Option<Value>> {
+        Ok(None)
+    }
+
+    /// The number of the record of `model` that such an object is the `id` of,
+    /// also of one that nobody has asked for yet.
+    fn number_of(&self, _model: &str, _id: &Value) -> Option<i64> {
+        None
+    }
+
+    /// The stored record that this one is, or that it stands for.
+    fn origin(&self, _model: &str, id: i64) -> Option<i64> {
+        Some(id)
+    }
+
     /// Whether the class of `model` is or derives from that of `of`, which
     /// `isinstance(records, registry[of])` asks.
     fn model_derives(&self, model: &str, of: &str) -> R<bool> {
