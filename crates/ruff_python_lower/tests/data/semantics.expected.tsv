@@ -159,6 +159,7 @@ case_moments_read	[datetime.datetime(2024, 2, 29, 23, 5, 7), datetime.datetime(2
 case_names_of_functions	[['case_deep_copies', 'len'], '<lambda>', '__call__', 'upper']
 case_next_gives_a_new_list_when_nothing_is_found	[[(False, [5]), (False, [6])], [1, (2, [])], (1, 2)]
 case_next_leaves_a_map_to_its_function	[(1, True, (2, True, (3, True, (4, True, None)))), [1, [2, [3]]], []]
+case_next_with_a_default_that_is_computed	[[2, 7], [2, 7, "'NoneType' object is not iterable"], [1, 2, 2, 7], 2]
 case_next_with_an_empty_dictionary	[{'a': 1}, {'c': 2}, {}]
 case_no_first_items_after_an_error	[[], [7]]
 case_not_implemented	[True, False, True]

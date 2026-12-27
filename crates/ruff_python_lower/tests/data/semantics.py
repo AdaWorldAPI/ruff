@@ -2821,6 +2821,21 @@ def reaches(text):
     return PAIR.search(text)
 
 
+def case_next_with_a_default_that_is_computed():
+    seen, items = [], [1, 2]
+    def other(value):
+        seen.append(value)
+        items.append(value)
+        return [value]
+    found = [next((n for n in items if n == wanted), other(wanted)) for wanted in (2, 7)]
+    none = None
+    try:
+        next((n for n in none), other(9))
+    except TypeError as e:
+        seen.append(str(e))
+    return [found, seen, items, next((n for n in seen if n == 'no'), items[0] + 1)]
+
+
 def case_next_with_an_empty_dictionary():
     found = [next((d for d in ({'a': 1}, {}) if d.get(key)), {}) for key in 'ab']
     found[1]['c'] = 2
