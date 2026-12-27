@@ -38,6 +38,8 @@ impl Items<'_> {
 /// first item is asked for.
 pub fn generator(ctx: &Ctx, run: impl FnOnce(&Ctx, &Items<'_>) -> R<()> + 'static) -> R {
     let ctx = ctx.clone();
+    // Whatever it captures, only so much goes to the new stack by itself.
+    let run = Box::new(run);
     let stack = DefaultStack::new(STACK)
         .map_err(|e| Exc::not_lowered(format!("no stack for a generator: {e}")))?;
     let run = Coroutine::with_stack(stack, move |items: &Yielder<(), Value>, ()| {
@@ -67,4 +69,25 @@ fn ended_early(e: Exc) -> Exc {
         return Exc::new("RuntimeError", "generator raised StopIteration");
     }
     e
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::generator;
+    use crate::{Ctx, MemoryHost, Value, iter};
+
+    /// A function of many local names hands all of them over.
+    #[test]
+    fn a_generator_captures_much() {
+        let ctx = Ctx::new(Rc::new(MemoryHost::default()), &[], 12);
+        let much = [7_i64; 512];
+        let made = generator(&ctx, move |_, items| {
+            items.give(Value::Int(much.iter().sum()))
+        });
+        let mut items = iter(&made.unwrap()).unwrap();
+        assert!(items.next().unwrap().unwrap().py_eq(&Value::Int(7 * 512)));
+        assert!(items.next().unwrap().is_none());
+    }
 }

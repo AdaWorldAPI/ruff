@@ -1076,6 +1076,16 @@ pub fn setattr(ctx: &Ctx, target: &Value, name: &str, value: Value) -> R<()> {
 pub fn call_method(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
     match value {
         Value::Records(r) => crate::recordset::call(ctx, r, name, args),
+        // Of a model that there is, its empty record.
+        Value::Env(_) if name == "get" => {
+            let mut p = crate::Params::new("get", args);
+            let (key, default) = (p.required("key")?, p.optional("default")?);
+            p.finish()?;
+            if contains(ctx, value, &key)? {
+                return getitem(ctx, value, &key);
+            }
+            Ok(default.unwrap_or(Value::None))
+        }
         Value::Env(_) => call(ctx, &attr(ctx, value, name)?, args),
         Value::Field(_) => class::call_field(ctx, value, name, args),
         Value::Class(_) | Value::Instance(_) => class::call_method(ctx, value, name, args),

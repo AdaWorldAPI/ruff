@@ -489,7 +489,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::{attr, contains};
-    use crate::{Ctx, Env, Exc, FieldType, Host, MemoryHost, R, Records, Value};
+    use crate::{Args, Ctx, Env, Exc, FieldType, Host, MemoryHost, R, Records, Value};
 
     /// A host that knows by which field a model is called.
     struct Named;
@@ -524,6 +524,13 @@ mod tests {
         let env = Value::Env(Rc::default());
         let has = |model| crate::ops::contains(&ctx, &env, &Value::str(model)).unwrap();
         assert!(has("m") && !has("n"));
+        let get = |args| crate::ops::call_method(&ctx, &env, "get", args).unwrap();
+        assert!(
+            matches!(get(Args::new().pos(Value::str("m"))), Value::Records(r) if r.ids.is_empty())
+        );
+        assert!(get(Args::new().pos(Value::str("n"))).is_none());
+        let other = Args::new().pos(Value::str("n")).pos(Value::Int(1));
+        assert!(get(other).py_eq(&Value::Int(1)));
     }
 
     /// A record that is not stored has the id that the host has for it, and is
