@@ -21,11 +21,13 @@ pub const NAMES: &[&str] = &[
     "ast.literal_eval",
     "binascii.crc32",
     "bool",
+    "bytearray",
     "bytes",
     "calendar.isleap",
     "calendar.monthrange",
     "calendar.weekday",
     "callable",
+    "chr",
     "collections.Counter",
     "collections.OrderedDict",
     "collections.defaultdict",
@@ -148,6 +150,7 @@ pub const NAMES: &[&str] = &[
     "sorted",
     "str",
     "sum",
+    "sys.getdefaultencoding",
     "textwrap.shorten",
     "tuple",
     "type",
@@ -868,6 +871,14 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             }
             Value::Bool(found)
         }
+        "bytes" => {
+            let source = p.optional("source")?;
+            let how = (p.optional("encoding")?, p.optional("errors")?);
+            // What the call is given is looked at before any of it is used.
+            p.finish()?;
+            return bytes(ctx, source, how);
+        }
+        "sys.getdefaultencoding" => Value::str("utf-8"),
         "bool" => Value::Bool(p.optional("x")?.is_some_and(|v| v.truthy())),
         "dict" | "collections.OrderedDict" => {
             let source = p.positional_only();
@@ -1242,8 +1253,13 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             Value::Manager(Rc::new(crate::context::Manager::Null(value)))
         }
         "object" => Value::Object(Rc::new(())),
+        "chr" => {
+            let code = p.positional_only();
+            p.finish()?;
+            return chr(code);
+        }
         // Only as a type: no value here is one.
-        "memoryview" => return Err(Exc::not_lowered("memoryview()")),
+        "bytearray" | "memoryview" => return Err(Exc::not_lowered(format!("{name}()"))),
         "range" => {
             let a = p.required("start")?;
             let (b, step) = (p.optional("stop")?, p.optional("step")?);
@@ -1604,6 +1620,122 @@ pub fn len(value: &Value) -> R<i64> {
     i64::try_from(n).map_err(|_| Exc::not_lowered("len()"))
 }
 
+/// `bytes(source, encoding, errors)`.
+fn bytes(ctx: &Ctx, source: Option<Value>, how: (Option<Value>, Option<Value>)) -> R {
+    let encoding = crate::methods::codec("bytes", "encoding", how.0)?;
+    let errors = crate::methods::codec("bytes", "errors", how.1)?;
+    let source = match source {
+        // A text of a class of its own is one.
+        Some(Value::Markup(text)) => Some(Value::Str(text)),
+        source => source,
+    };
+    Ok(match (source, encoding, errors) {
+        (None, None, None) => Value::Bytes(Rc::from([])),
+        (Some(text @ Value::Str(_)), Some(encoding), errors) => {
+            let mut how = Args::new().pos(Value::Str(encoding));
+            if let Some(errors) = errors {
+                how = how.pos(Value::Str(errors));
+            }
+            ops::call_method(ctx, &text, "encode", how)?
+        }
+        (Some(Value::Str(_)), None, _) => {
+            return Err(Exc::type_error("string argument without an encoding"));
+        }
+        (_, Some(_), _) => {
+            return Err(Exc::type_error("encoding without a string argument"));
+        }
+        (_, _, Some(_)) => {
+            return Err(Exc::type_error("errors without a string argument"));
+        }
+        (Some(source), None, None) => match source {
+            bytes @ Value::Bytes(_) => bytes,
+            Value::Bool(size) => Value::Bytes(zeros(i64::from(size))?),
+            Value::Int(size) => Value::Bytes(zeros(size)?),
+            // A member of an `IntEnum` is its number.
+            Value::Instance(i) if let Some(size) = i.number => Value::Bytes(zeros(size)?),
+            items @ (Value::List(_) | Value::Tuple(_) | Value::Set(_) | Value::FrozenSet(_)) => {
+                let byte = |item: &Value| {
+                    let number = match item {
+                        Value::Bool(b) => i64::from(*b),
+                        Value::Int(i) => *i,
+                        Value::Instance(i) if let Some(number) = i.number => number,
+                        Value::Instance(_) if crate::class::has(item, "__index__")? => {
+                            return Err(Exc::not_lowered("a byte that __index__ gives"));
+                        }
+                        other => {
+                            return Err(Exc::type_error(format!(
+                                "'{}' object cannot be interpreted as an integer",
+                                other.type_name()
+                            )));
+                        }
+                    };
+                    u8::try_from(number)
+                        .map_err(|_| Exc::new("ValueError", "bytes must be in range(0, 256)"))
+                };
+                let items = iter(&items)?.collect()?;
+                Value::Bytes(items.iter().map(byte).collect::<R<Vec<u8>>>()?.into())
+            }
+            other => {
+                let what = other.type_name();
+                return Err(Exc::not_lowered(format!("bytes() of a '{what}'")));
+            }
+        },
+    })
+}
+
+/// The most zeros that a program gets at once, 256 MiB. Rust ends the process
+/// when there is no room for a shared slice, so what a program can ask for by a
+/// number stays within what any other value here may take.
+const MOST_BYTES: usize = 1 << 28;
+
+/// So many zeros, as far as there is room for them.
+fn zeros(size: i64) -> R<Rc<[u8]>> {
+    /// What an object of `bytes` takes besides its bytes in CPython.
+    const HEAD: i64 = 33;
+    if size > i64::MAX - HEAD {
+        return Err(Exc::new("OverflowError", "byte string is too large"));
+    }
+    let size = usize::try_from(size).map_err(|_| Exc::new("ValueError", "negative count"))?;
+    if size > MOST_BYTES {
+        // Python has them when there is room, and an error when there is none.
+        let room = Vec::<u8>::new().try_reserve_exact(size);
+        room.map_err(|_| Exc::new("MemoryError", ""))?;
+        return Err(Exc::not_lowered(format!("{size} bytes at once")));
+    }
+    // The slice itself is what is allocated, and nothing besides.
+    Ok(std::iter::repeat_n(0, size).collect())
+}
+
+/// `chr(code)`.
+fn chr(code: Option<Value>) -> R {
+    Ok(match code {
+        None => {
+            let what = "chr() takes exactly one argument (0 given)";
+            return Err(Exc::type_error(what));
+        }
+        Some(Value::Bool(code)) => Value::str(if code { "\u{1}" } else { "\0" }),
+        Some(Value::Int(code)) if i32::try_from(code).is_err() => {
+            let what = "Python int too large to convert to C int";
+            return Err(Exc::new("OverflowError", what));
+        }
+        Some(Value::Int(code)) => {
+            let Some(code) = u32::try_from(code).ok().filter(|c| *c <= 0x10_FFFF) else {
+                let what = "chr() arg not in range(0x110000)";
+                return Err(Exc::new("ValueError", what));
+            };
+            // One of the surrogates is a text in Python and none here.
+            let Some(one) = char::from_u32(code) else {
+                return Err(Exc::not_lowered("chr() of a surrogate"));
+            };
+            Value::str(one.to_string())
+        }
+        Some(other) => {
+            let what = other.type_name();
+            return Err(Exc::not_lowered(format!("chr() of a '{what}'")));
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1702,5 +1834,14 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 7);
+    }
+
+    #[test]
+    fn there_is_not_always_room() {
+        let raised = super::zeros(1 << 61).unwrap_err();
+        assert_eq!(&*raised.kind, "MemoryError");
+        let raised = super::zeros(i64::try_from(super::MOST_BYTES).unwrap() + 1).unwrap_err();
+        assert_eq!(&*raised.kind, "NotLoweredError");
+        assert_eq!(super::zeros(3).unwrap().len(), 3);
     }
 }

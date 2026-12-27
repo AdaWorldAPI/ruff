@@ -3252,6 +3252,29 @@ impl<'l, 'a> Body<'l, 'a> {
         Ok(Some(format!("{label}: {{ {first} {body} {end} }}")))
     }
 
+    /// `set(bytearray(x))`: whoever only takes the numbers in it has the same
+    /// ones from `bytes(x)`, which is the object that there is here.
+    fn of_a_bytearray(&mut self, name: &str, arguments: &Arguments) -> R<Option<String>> {
+        let ([Expr::Call(inner)], []) = (&*arguments.args, &*arguments.keywords) else {
+            return Ok(None);
+        };
+        let takes = matches!(
+            name,
+            "frozenset" | "set" | "list" | "tuple" | "sorted" | "sum"
+        );
+        let is_bytearray = |this: &mut Self| {
+            let of = this.dotted(&inner.func).and_then(|q| this.l.resolve(&q));
+            matches!(of, Some(Target::Primitive("bytearray")))
+        };
+        if !takes || !is_bytearray(self) {
+            return Ok(None);
+        }
+        let args = self.args(&inner.arguments, false)?;
+        Ok(Some(format!(
+            "rt::builtins::call(ctx, {name:?}, rt::Args::new().pos(rt::builtins::call(ctx, \"bytes\", {args})?))?"
+        )))
+    }
+
     fn call(&mut self, c: &ExprCall) -> R {
         // `super().name(...)`
         if let Expr::Attribute(a) = &*c.func
@@ -3291,6 +3314,9 @@ impl<'l, 'a> Body<'l, 'a> {
                 }
                 Target::Primitive(name) => {
                     if let Some(code) = self.short_circuit(name, &c.arguments)? {
+                        return Ok(code);
+                    }
+                    if let Some(code) = self.of_a_bytearray(name, &c.arguments)? {
                         return Ok(code);
                     }
                     if let ("getattr", [object, name, ..]) = (name, &*c.arguments.args) {
