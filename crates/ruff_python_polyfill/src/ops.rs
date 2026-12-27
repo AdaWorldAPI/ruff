@@ -829,6 +829,10 @@ pub fn slice(value: &Value, lower: &Value, upper: &Value) -> R {
             let (a, b) = bounds(l.len())?;
             Ok(Value::list(l[a..b].to_vec()))
         }
+        Value::Bytes(bytes) => {
+            let (a, b) = bounds(bytes.len())?;
+            Ok(Value::Bytes(bytes[a..b].into()))
+        }
         Value::Tuple(t) => {
             let (a, b) = bounds(t.len())?;
             Ok(Value::tuple(t[a..b].to_vec()))
