@@ -2880,7 +2880,7 @@ def case_calls_and_remainders_of_a_text():
     out = [names['report'].title()]
     if not out:
         names['report'].fails()
-    for text in ("(report.title())", "report.title(word)", "twice(word)", "twice(report.name, 3)", "report.title(report.title()) + word", "twice()", "'%s: %s' % (word, 1)", "'%s' % (word) + '!'", "'n' + '%d' % 5", "7 % 4 + 1", "twice(twice)", "missing(1)", "report.nope()", "report.fails()", "1 + twice(1", "word()"):
+    for text in ("(report.title())", "report.title(word)", "twice(word)", "twice(report.name, 3)", "report.title(report.title()) + word", "twice()", "'%s: %s' % (word, 1)", "'%s' % (word) + '!'", "'n' + '%d' % 5", "7 % 4 + 1", "twice(twice)", "missing(1)", "report.nope()", "report.fails()", "1 + twice(1", "word()", "twice (word)", "report .title ( word ) + word", "twice()\n(1)", "(twice\n(word))"):
         try:
             out.append(eval(text, names))
         except NameError:
@@ -2893,7 +2893,7 @@ def case_calls_and_remainders_of_a_text():
             out.append('ValueError')
         except SyntaxError:
             out.append('SyntaxError')
-    for text in ('foo()', "'%s' % 1", 'foo(1).bar'):
+    for text in ('foo()', 'foo (1)', "'%s' % 1", 'foo(1).bar'):
         try:
             out.append(ast.literal_eval(text))
         except ValueError:
@@ -2908,3 +2908,26 @@ def case_repr_of_what_is_not_printed():
 def case_repr_of_the_views_of_a_dictionary():
     d = {'a': 1, 'b': [2]}
     return [repr(d.keys()), str(d.values()), f'{d.items()}', repr({}.keys())]
+
+
+def case_repr_of_what_holds_itself():
+    items, d = [1], {}
+    items.append(items)
+    items.append((items,))
+    d['self'] = d
+    d['items'] = [d]
+    values = {}
+    view = values.values()
+    values['self'] = view
+    twice = [items, items]
+    pairs = {}
+    seen = pairs.items()
+    pairs['self'] = seen
+    return [repr(items), repr(d), repr(view), repr(twice), repr(seen), repr([[], []])]
+
+
+def case_repr_of_a_dictionary_that_changes_meanwhile():
+    d = {'a': 1}
+    d.update({'b': Meddling(d), 'c': 2})
+    first = repr(d)
+    return [first, d, repr({'x': Meddling([]), 'y': 0})]
