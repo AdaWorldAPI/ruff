@@ -67,7 +67,7 @@ fn main() -> Result<ExitCode> {
     }
 
     // Also without `others`, so that no table of an earlier run stays behind.
-    let mut found = Vec::new();
+    let (mut found, mut behind) = (Vec::new(), Vec::new());
     if !config.slice.others.is_empty() {
         let all = [
             "ls-tree",
@@ -83,6 +83,13 @@ fn main() -> Result<ExitCode> {
             .filter_map(|p| String::from_utf8(p.to_vec()).ok())
             .collect();
         found = overrides::find(&config, &compiled, &paths, &read)?;
+        behind = overrides::behind(&config, &compiled, &paths, &read)?;
+    }
+    if !config.slice.apart.is_empty() {
+        // A table is enough for whoever asks for what lies there.
+        let [(_, table), _] = overrides::files(&config, &behind);
+        let name = format!("{}.overrides.apart.tsv", config.namespace);
+        std::fs::write(harvest.join(name), table)?;
     }
     for (name, text) in overrides::files(&config, &found) {
         std::fs::write(harvest.join(name), text)?;

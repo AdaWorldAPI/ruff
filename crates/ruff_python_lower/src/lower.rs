@@ -155,6 +155,8 @@ pub struct Program {
     pub terms: BTreeSet<(String, String)>,
     /// The units that only `slice.named` reaches.
     pub named: BTreeSet<Unit>,
+    /// Those of them that a method of `slice.apart` reaches.
+    pub behind: BTreeSet<Unit>,
 }
 
 type R<T = String> = Result<T, Residual>;
@@ -500,6 +502,8 @@ impl<'a> Lowerer<'a> {
         for unit in self.apart.take().unwrap_or_default() {
             self.enqueue(unit);
         }
+        self.reach(&config.slice.apart)?;
+        self.out.behind = self.seen.difference(&run).cloned().collect();
         // A body under the name of what the host answers would be found before
         // the host is asked, by the callers that the boundary cut off.
         // Only a method of a model is: `calls` says nothing of a function or of a

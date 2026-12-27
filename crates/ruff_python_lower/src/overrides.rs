@@ -72,12 +72,36 @@ fn group(pattern: &str, path: &str) -> Option<String> {
     group.filter(|_| wanted.len() == given.len())
 }
 
-/// Search the files `paths` that match a pattern of `slice.others`.
+/// Search the files `paths` that match a pattern of `slice.others` for who has a
+/// say in what the roots reach.
 pub fn find(
     config: &Config,
     compiled: &Compiled,
     paths: &[String],
     read: &dyn Fn(&str) -> Result<String>,
+) -> Result<Vec<Override>> {
+    let program = &compiled.program;
+    let of = |unit: &Unit| !program.named.contains(unit);
+    find_of(config, compiled, paths, read, &of)
+}
+
+/// The same for what a method of `slice.apart` reaches and no root does.
+pub fn behind(
+    config: &Config,
+    compiled: &Compiled,
+    paths: &[String],
+    read: &dyn Fn(&str) -> Result<String>,
+) -> Result<Vec<Override>> {
+    let of = |unit: &Unit| compiled.program.behind.contains(unit);
+    find_of(config, compiled, paths, read, &of)
+}
+
+fn find_of(
+    config: &Config,
+    compiled: &Compiled,
+    paths: &[String],
+    read: &dyn Fn(&str) -> Result<String>,
+    of: &dyn Fn(&Unit) -> bool,
 ) -> Result<Vec<Override>> {
     // Also of the models that inherit it.
     let heirs: BTreeMap<&str, BTreeSet<String>> = compiled
@@ -89,7 +113,7 @@ pub fn find(
     let mut known: BTreeSet<(&str, &str)> = BTreeSet::new();
     for unit in &compiled.program.units {
         if let Unit::Method { model, name, .. } = &unit.unit
-            && !compiled.program.named.contains(&unit.unit)
+            && of(&unit.unit)
         {
             known.insert((model, name));
             let heirs = heirs.get(model.as_str()).into_iter().flatten();

@@ -1356,6 +1356,9 @@ fn what_only_a_named_root_reaches_is_redefined_by_nobody() {
     let found = overrides::find(&apart, &compiled, &["parts/a/b.py".into()], &read).unwrap();
     let names: Vec<&str> = found.iter().map(|o| &*o.name).collect();
     assert_eq!(names, ["f", "g", "h"]);
+    let behind = overrides::behind(&apart, &compiled, &["parts/a/b.py".into()], &read).unwrap();
+    let names: Vec<&str> = behind.iter().map(|o| &*o.name).collect();
+    assert_eq!(names, ["k"]);
     apart.slice.apart = vec!["m.nothing".into()];
     let refused = compile(&apart, &read).err().map(|e| e.to_string());
     assert_eq!(
