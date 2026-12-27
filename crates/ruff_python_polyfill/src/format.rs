@@ -479,7 +479,7 @@ fn number(value: &Value, kind: char, precision: usize) -> R<String> {
 }
 
 /// `format(value, spec)`, for the specifications
-/// `[[fill]align][0][width][.precision][type]` with the types `s d f e x %`.
+/// `[[fill]align][0][width][.precision][type]` with the types `s d f e x X %`.
 pub fn format(value: &Value, spec: &str) -> R<String> {
     if spec.is_empty() {
         return Ok(str(value));
@@ -516,9 +516,15 @@ pub fn format(value: &Value, spec: &str) -> R<String> {
             true,
         ),
         ("d" | "", Value::Int(i)) if precision.is_none() => (i.to_string(), true),
-        ("x", Value::Int(i)) if precision.is_none() => {
+        ("x" | "X", Value::Int(i)) if precision.is_none() => {
             let sign = if *i < 0 { "-" } else { "" };
-            (format!("{sign}{:x}", i.unsigned_abs()), true)
+            let digits = format!("{:x}", i.unsigned_abs());
+            let digits = if rest == "X" {
+                digits.to_uppercase()
+            } else {
+                digits
+            };
+            (sign.to_owned() + &digits, true)
         }
         ("s" | "", Value::Str(s) | Value::Markup(s)) => (
             s.chars().take(precision.unwrap_or(usize::MAX)).collect(),

@@ -42,6 +42,7 @@ case_an_object_is_found_by_itself_first	[True, False, True, False, 1, 1, 2, True
 case_arguments_are_checked_before_anything_is_done	['TypeError', [1, 2], ['UnicodeEncodeError', "'ascii' codec can't encode characters in position 1-2: ordinal not in range(128)"], ['UnicodeEncodeError', "'ascii' codec can't encode character '\\xe9' in position 1: ordinal not in range(128)"], ['TypeError', "encode() argument 'errors' must be str, not int"], ['TypeError', "encode() argument 'encoding' must be str, not int"], 'TypeError', ['ValueError', 'embedded null character'], ['ValueError', 'embedded null character'], 'TypeError', ['TypeError', 'must be str, not int'], 'TypeError', 'TypeError']
 case_assignment_expressions	[[1, 2, 3], 'now', 1.5, 7, 4, 12, 'now', datetime.timedelta(days=3652058), 1, 2]
 case_bytes	[False, True, False]
+case_bytes_of_numbers	[b'', b'\x00\x00', b'\x01\xff', b'ab', 'hi', 'utf-8', 'bytes must be in range(0, 256)', 'string argument without an encoding', "'NoneType' object cannot be interpreted as an integer", 'negative count']
 case_calls_and_remainders_of_a_text	['INV_1', 'INV_1', 'INV_1a-b', 'a-ba-b', 'INV/1INV/1INV/1', 'INV_1INV_1a-b', 'xx', 'a-b: 1', 'a-b!', 'n5', 4, 'TypeError', 'NameError', 'AttributeError', 'ValueError', 'SyntaxError', 'TypeError', 'a-ba-b', 'INV_1a-ba-b', 'SyntaxError', 'a-ba-b', 'ValueError', 'ValueError', 'ValueError', 'ValueError']
 case_chain_goes_through_one_iterable_after_another	[0, ['a'], [1, 0], ['a', 'b'], [1, 2, 3, 'a', 'b'], [], [1, (2,), 'c'], 7]
 case_chain_of_what_is_no_iterable	!TypeError
@@ -230,8 +231,10 @@ case_str_padding	['007', '-007', '+0', 'abc', 'a  |', '00é', 'ab', True, False,
 case_strings	['Total: 5', ['Total:', '5'], ['a', 'b', '', 'c'], 'xxx', 'ABC', 'aBBc', True, True, '1a-b2', True, False]
 case_strings_that_are_no_numbers	['no', 'no', 'no', 'no', 'no', 'no', 'no', 'no', 'no', 'no', 'no', 1.5]
 case_sum_is_compensated	[948209374.5979555, -43994.58020056962, 1.0, 0.0, 1.0, 6.5, 3]
+case_the_character_of_a_number	['a', '€', True, '\x00', 'chr() arg not in range(0x110000)', 'chr() arg not in range(0x110000)']
 case_the_first_items	[[0, 1], 2, [], [], [3, 4, 5], []]
 case_the_least_time_of_day_is_shown_as_a_time	['datetime.time(0, 0)', '00:00:00', 'datetime.time(0, 0)', '23:59:59.999999', 'datetime.time(23, 59, 59, 999999)']
+case_the_numbers_in_a_bytearray	['-000AB -ab A', [32, 47, 58, 97], 'a/%C3%BC %62', [120, 121], False, True, 0, (1, 2), [0, 122], True]
 case_too_many_values	!ValueError
 case_truth	[False, False, False, False, True, False, True, False, False, False, True, True, True, False, True, False, True]
 case_try	[[12, -1, 2, 'stopped', 'none'], ['else', 'not a number', 'a', 'lookup', 'again', 'try', 'outer'], 1014]

@@ -21,11 +21,13 @@ pub const NAMES: &[&str] = &[
     "ast.literal_eval",
     "binascii.crc32",
     "bool",
+    "bytearray",
     "bytes",
     "calendar.isleap",
     "calendar.monthrange",
     "calendar.weekday",
     "callable",
+    "chr",
     "collections.Counter",
     "collections.OrderedDict",
     "collections.defaultdict",
@@ -148,6 +150,7 @@ pub const NAMES: &[&str] = &[
     "sorted",
     "str",
     "sum",
+    "sys.getdefaultencoding",
     "textwrap.shorten",
     "tuple",
     "type",
@@ -868,6 +871,37 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             }
             Value::Bool(found)
         }
+        "bytes" => match p.positional_only() {
+            None => Value::Bytes(Rc::from([])),
+            Some(bytes @ Value::Bytes(_)) => bytes,
+            Some(Value::Int(size)) => {
+                let size =
+                    usize::try_from(size).map_err(|_| Exc::new("ValueError", "negative count"))?;
+                Value::Bytes(vec![0; size].into())
+            }
+            Some(Value::Str(_)) => {
+                return Err(Exc::type_error("string argument without an encoding"));
+            }
+            Some(
+                items @ (Value::List(_) | Value::Tuple(_) | Value::Set(_) | Value::FrozenSet(_)),
+            ) => {
+                let byte = |item: &Value| match item {
+                    Value::Int(i) => u8::try_from(*i)
+                        .map_err(|_| Exc::new("ValueError", "bytes must be in range(0, 256)")),
+                    other => Err(Exc::type_error(format!(
+                        "'{}' object cannot be interpreted as an integer",
+                        other.type_name()
+                    ))),
+                };
+                let items = iter(&items)?.collect()?;
+                Value::Bytes(items.iter().map(byte).collect::<R<Vec<u8>>>()?.into())
+            }
+            Some(other) => {
+                let what = other.type_name();
+                return Err(Exc::not_lowered(format!("bytes() of a '{what}'")));
+            }
+        },
+        "sys.getdefaultencoding" => Value::str("utf-8"),
         "bool" => Value::Bool(p.optional("x")?.is_some_and(|v| v.truthy())),
         "dict" | "collections.OrderedDict" => {
             let source = p.positional_only();
@@ -1243,7 +1277,24 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
         }
         "object" => Value::Object(Rc::new(())),
         // Only as a type: no value here is one.
-        "memoryview" => return Err(Exc::not_lowered("memoryview()")),
+        "chr" => match p.required("i")? {
+            Value::Int(code) => {
+                let Some(code) = u32::try_from(code).ok().filter(|c| *c <= 0x10_FFFF) else {
+                    let what = "chr() arg not in range(0x110000)";
+                    return Err(Exc::new("ValueError", what));
+                };
+                // One of the surrogates is a text in Python and none here.
+                let Some(one) = char::from_u32(code) else {
+                    return Err(Exc::not_lowered("chr() of a surrogate"));
+                };
+                Value::str(one.to_string())
+            }
+            other => {
+                let what = other.type_name();
+                return Err(Exc::not_lowered(format!("chr() of a '{what}'")));
+            }
+        },
+        "bytearray" | "memoryview" => return Err(Exc::not_lowered(format!("{name}()"))),
         "range" => {
             let a = p.required("start")?;
             let (b, step) = (p.optional("stop")?, p.optional("step")?);

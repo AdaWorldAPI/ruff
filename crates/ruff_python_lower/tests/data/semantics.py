@@ -16,6 +16,7 @@ import logging
 import math
 import operator
 import re
+import sys
 import textwrap
 import types
 from collections import Counter, defaultdict, deque
@@ -3007,6 +3008,37 @@ BINARY = memoryview
 
 def case_a_type_that_no_value_has():
     return [isinstance(value, BINARY) for value in (b'x', 'x', 1, None)] + [isinstance(b'x', (BINARY, bytes))]
+
+
+def case_the_numbers_in_a_bytearray():
+    safe = frozenset(bytearray(b'/: ')) | frozenset(b'ab') - set(bytearray(b'b'))
+    signed = f'{-171:06X} {-171:x} {10:X}'
+    table = [chr(c) if c in safe else f'%{c:02X}' for c in range(256)]
+    return [
+        signed, sorted(safe), ''.join([table[c] for c in 'a/ü b'.encode()]), list(bytearray(b'xy')), isinstance(b'x', bytearray),
+        isinstance('x', (bytearray, str)), sum(bytearray(3)), tuple(bytearray([1, 2])),
+        [n for n in b'\x00z'], isinstance(b'', Iterable),
+    ]
+
+
+def case_bytes_of_numbers():
+    out = [bytes(), bytes(2), bytes([1, 255]), bytes(b'ab'), bytes((104, 105)).decode(), sys.getdefaultencoding()]
+    for wrong in ([256], 'text', [None], -1):
+        try:
+            bytes(wrong)
+        except (TypeError, ValueError) as e:
+            out.append(str(e))
+    return out
+
+
+def case_the_character_of_a_number():
+    out = [chr(97), chr(0x20AC), chr(0x10FFFF) == '\U0010ffff', chr(0)]
+    for wrong in (-1, 0x110000):
+        try:
+            chr(wrong)
+        except ValueError as e:
+            out.append(str(e))
+    return out
 
 
 def case_id_of_an_object():

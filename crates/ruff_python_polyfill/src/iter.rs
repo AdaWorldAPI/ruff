@@ -385,6 +385,7 @@ pub(crate) fn is_iterable(value: &Value) -> bool {
             | Value::Set(_)
             | Value::FrozenSet(_)
             | Value::Str(_)
+            | Value::Bytes(_)
             | Value::Records(_)
             | Value::Iter(_)
     )
@@ -426,6 +427,12 @@ pub fn iter(value: &Value) -> R<Iter> {
         Value::Str(s) => Iter::Fixed(
             s.chars()
                 .map(|c| Value::str(c.to_string()))
+                .collect::<Vec<_>>()
+                .into_iter(),
+        ),
+        Value::Bytes(b) => Iter::Fixed(
+            b.iter()
+                .map(|byte| Value::Int(i64::from(*byte)))
                 .collect::<Vec<_>>()
                 .into_iter(),
         ),
