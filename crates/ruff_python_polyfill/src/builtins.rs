@@ -1662,12 +1662,19 @@ pub fn len(value: &Value) -> R<i64> {
 
 /// `bytes(source, encoding, errors)`.
 fn bytes(ctx: &Ctx, source: Option<Value>, how: (Option<Value>, Option<Value>)) -> R {
-    Ok(match (source, how.0, how.1) {
+    let encoding = crate::methods::codec("bytes", "encoding", how.0)?;
+    let errors = crate::methods::codec("bytes", "errors", how.1)?;
+    let source = match source {
+        // A text of a class of its own is one.
+        Some(Value::Markup(text)) => Some(Value::Str(text)),
+        source => source,
+    };
+    Ok(match (source, encoding, errors) {
         (None, None, None) => Value::Bytes(Rc::from([])),
         (Some(text @ Value::Str(_)), Some(encoding), errors) => {
-            let mut how = Args::new().pos(encoding);
+            let mut how = Args::new().pos(Value::Str(encoding));
             if let Some(errors) = errors {
-                how = how.pos(errors);
+                how = how.pos(Value::Str(errors));
             }
             ops::call_method(ctx, &text, "encode", how)?
         }
@@ -1684,15 +1691,26 @@ fn bytes(ctx: &Ctx, source: Option<Value>, how: (Option<Value>, Option<Value>)) 
             bytes @ Value::Bytes(_) => bytes,
             Value::Bool(size) => Value::Bytes(zeros(i64::from(size))?),
             Value::Int(size) => Value::Bytes(zeros(size)?),
+            // A member of an `IntEnum` is its number.
+            Value::Instance(i) if let Some(size) = i.number => Value::Bytes(zeros(size)?),
             items @ (Value::List(_) | Value::Tuple(_) | Value::Set(_) | Value::FrozenSet(_)) => {
-                let byte = |item: &Value| match item {
-                    Value::Bool(b) => Ok(u8::from(*b)),
-                    Value::Int(i) => u8::try_from(*i)
-                        .map_err(|_| Exc::new("ValueError", "bytes must be in range(0, 256)")),
-                    other => Err(Exc::type_error(format!(
-                        "'{}' object cannot be interpreted as an integer",
-                        other.type_name()
-                    ))),
+                let byte = |item: &Value| {
+                    let number = match item {
+                        Value::Bool(b) => i64::from(*b),
+                        Value::Int(i) => *i,
+                        Value::Instance(i) if let Some(number) = i.number => number,
+                        Value::Instance(_) if crate::class::has(item, "__index__")? => {
+                            return Err(Exc::not_lowered("a byte that __index__ gives"));
+                        }
+                        other => {
+                            return Err(Exc::type_error(format!(
+                                "'{}' object cannot be interpreted as an integer",
+                                other.type_name()
+                            )));
+                        }
+                    };
+                    u8::try_from(number)
+                        .map_err(|_| Exc::new("ValueError", "bytes must be in range(0, 256)"))
                 };
                 let items = iter(&items)?.collect()?;
                 Value::Bytes(items.iter().map(byte).collect::<R<Vec<u8>>>()?.into())

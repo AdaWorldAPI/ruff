@@ -160,6 +160,26 @@ pub(crate) fn holds(value: &Value) -> bool {
     )
 }
 
+/// `encoding` or `errors` as `function` is given it: a text, which any kind of
+/// text is, looked at in its turn, its type before what it holds.
+pub(crate) fn codec(function: &str, what: &str, given: Option<Value>) -> R<Option<Rc<str>>> {
+    match given {
+        None => Ok(None),
+        Some(Value::Str(given) | Value::Markup(given)) if given.contains('\0') => {
+            Err(Exc::new("ValueError", "embedded null character"))
+        }
+        Some(Value::Str(given) | Value::Markup(given)) => Ok(Some(given)),
+        Some(other) => {
+            let of = match &other {
+                Value::None => "None",
+                other => other.type_name(),
+            };
+            let why = format!("{function}() argument '{what}' must be str, not {of}");
+            Err(Exc::type_error(why))
+        }
+    }
+}
+
 /// `value.name(...)` for a value that is not a record.
 pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
     if let (Value::ExitStack(stack), "enter_context") = (value, name) {
@@ -567,20 +587,8 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 Value::str(rest.unwrap_or(s))
             }
             "encode" => {
-                // Each in its turn: its type, then what it holds.
-                let named = |what: &str, given: Option<Value>| match given {
-                    None => Ok(None),
-                    Some(Value::Str(given)) if given.contains('\0') => {
-                        Err(Exc::new("ValueError", "embedded null character"))
-                    }
-                    Some(Value::Str(given)) => Ok(Some(given)),
-                    Some(other) => Err(Exc::type_error(format!(
-                        "encode() argument '{what}' must be str, not {}",
-                        other.type_name()
-                    ))),
-                };
-                let to = named("encoding", p.optional("encoding")?)?;
-                let errors_given = named("errors", p.optional("errors")?)?;
+                let to = codec("encode", "encoding", p.optional("encoding")?)?;
+                let errors_given = codec("encode", "errors", p.optional("errors")?)?;
                 p.nothing_left()?;
                 if to
                     .as_deref()
