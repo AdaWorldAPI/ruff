@@ -34,6 +34,9 @@ case_a_text_is_parted_at_a_separator	[('a', '@', 'b@c'), ('a@b', '@', 'c'), ('ab
 case_a_text_of_an_address_is_read	['a b c', 'é +', '100% %zz %4', '�é�', '', Markup(''), Markup('&lt;'), Markup('<'), Markup('0')]
 case_a_text_that_is_not_ascii_cannot_be_written_as_ascii	[b'plain', "'ascii' codec can't encode character '\\xef' in position 2: ordinal not in range(128)", b'', 'a ValueError too']
 case_a_time_after_the_last	'date value out of range'
+case_a_tuple_has_names	['a', {'x': 1}, False, 'a', {'x': 1}, False, '<a>', False, 3, 'a', False, ('a', {'x': 1}), ({'x': 1}, False), ['a', {'x': 1}, False], ('a', {'x': 1}, False), "Step(name='a', values={'x': 1}, scope=False)", 'Pair(a=1, b=2)', 'Pair(a=1, b=2)', False, (1, 2), True, True, False, False, True, True, False, True, (1, 2, 3), (0, 1, 2), (1, 2, 1, 2), True, True, 3, '1-2', True, False, 7, True, Heir(a=3, b=4), 0, True]
+case_a_tuple_with_names_lacks_one	!TypeError
+case_a_tuple_with_names_lacks_two	!TypeError
 case_a_type_that_no_value_has	[False, False, False, False, True]
 case_aliasing	[[1, 2, 3], True, [1, 2, 3, 4], {'x': {'n': 1.5, 'items': ['i']}, 'y': {'n': 0.0, 'items': []}}, [[0, 7], [0, 7]], (1,), (1, 2)]
 case_an_alias_goes_before_what_the_slice_defines	[None, True]
@@ -181,6 +184,8 @@ case_not_lowered_is_a_repr_that_a_markup_shows_by_a_name	Markup('&#39;a&#39;')
 case_not_lowered_is_a_space_in_a_repetition	False
 case_not_lowered_is_a_span_of_centuries_in_seconds	-9223372036854.775
 case_not_lowered_is_a_text_that_shorten_cuts	'a text [...]'
+case_not_lowered_is_a_tuple_with_names_as_a_key	{Pair(a=1, b=2): 1}
+case_not_lowered_is_a_tuple_with_names_that_is_replaced	Pair(a=3, b=2)
 case_not_lowered_is_a_zero_of_json_with_a_sign	[0]
 case_not_lowered_is_an_error	'n=1'
 case_not_lowered_is_an_import_for_what_is_around	True

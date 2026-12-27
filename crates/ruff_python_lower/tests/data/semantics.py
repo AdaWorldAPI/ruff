@@ -26,6 +26,7 @@ from datetime import date, datetime, time, timedelta
 from functools import cached_property
 from itertools import zip_longest
 from operator import attrgetter as reads
+from typing import NamedTuple
 from urllib.parse import unquote_plus
 
 from dateutil.relativedelta import relativedelta
@@ -3175,3 +3176,57 @@ def case_id_of_an_object():
         id(a) == id(same), id(a) == id(b), id(items) == id(other), id(items) == id(items), id({}) > 0, id(object()) > 0,
         hash(Marked(5)) == hash(Marked(5)), hash(a) == hash(b), len({a, same, b}),
     ]
+
+
+class Step(NamedTuple):
+    """What a template goes on with, as Odoo's renderer has it."""
+    name: str
+    values: dict | None
+    scope: bool = False
+
+    def __bool__(self):
+        return bool(self.name)
+
+    @property
+    def shown(self):
+        return f'<{self.name}>'
+
+
+class Pair(NamedTuple):
+    a: int
+    b: int
+
+
+class Heir(Pair):
+    def total(self):
+        return self.a + self.b
+
+
+def case_a_tuple_has_names():
+    step = Step('a', values={'x': 1})
+    name, values, scope = step
+    return [
+        step.name, step.values, step.scope, name, values, scope, step.shown, bool(Step('', None)), len(step), step[0], step[-1],
+        step[0:-1], step[1:], list(step), tuple(step), repr(step), str(Pair(1, 2)), f'{Pair(1, b=2)}', Step(*step).scope,
+        Step(*(step[0:-1] + ((1, 2),))).scope, isinstance(step, tuple), isinstance(step, Step), isinstance(step, (str, list)),
+        isinstance(step, Pair), Pair(1, 2) == (1, 2), (1, 2) == Pair(1, 2), Pair(1, 2) == Pair(1, 3), Pair(1, 2) != [1, 2],
+        Pair(1, 2) + (3,), (0,) + Pair(1, 2), Pair(1, 2) * 2, Pair(1, 2) < Pair(1, 3), (2, 0) > Pair(1, 9), max(Pair(1, 2), Pair(3, 0)).a,
+        '%s-%s' % Pair(1, 2), 2 in Pair(1, 2), 3 in Pair(1, 2), Heir(3, 4).total(), Heir(3, 4) == Pair(3, 4), Heir(3, 4),
+        [Pair(1, 2)].index((1, 2)), step.values is values,
+    ]
+
+
+def case_a_tuple_with_names_lacks_two():
+    return Step()
+
+
+def case_a_tuple_with_names_lacks_one():
+    return Step('a', scope=True)
+
+
+def case_not_lowered_is_a_tuple_with_names_as_a_key():
+    return {Pair(1, 2): 1}
+
+
+def case_not_lowered_is_a_tuple_with_names_that_is_replaced():
+    return Pair(1, 2)._replace(a=3)

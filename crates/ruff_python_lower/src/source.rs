@@ -231,10 +231,17 @@ impl Module {
         if !class.keywords().iter().all(known) {
             out.bases.push("?".into());
         }
-        let is_enum = out.bases.iter().any(|base| {
-            let mut names = config.names(base).filter_map(|n| root(&n));
-            names.any(|root| root != Root::Object)
-        });
+        let roots = |base: &String| {
+            config
+                .names(base)
+                .filter_map(|n| root(&n))
+                .collect::<Vec<_>>()
+        };
+        let roots: Vec<Root> = out.bases.iter().flat_map(roots).collect();
+        let is_enum = roots
+            .iter()
+            .any(|r| matches!(r, Root::Enum | Root::IntEnum));
+        let is_tuple = roots.contains(&Root::NamedTuple);
         let mut bound = BTreeSet::new();
         for (stmt_at, stmt) in class.body.iter().enumerate() {
             // A setter has the name of its property.
@@ -278,6 +285,18 @@ impl Module {
                 }
                 Stmt::Pass(_) => {}
                 Stmt::Expr(e) if e.value.is_string_literal_expr() => {}
+                Stmt::AnnAssign(a) if is_tuple && a.target.is_name_expr() => {
+                    let Expr::Name(field) = &*a.target else {
+                        continue;
+                    };
+                    let name = field.id.to_string();
+                    out.items.push((name.clone(), None));
+                    // What it has when it is not given.
+                    if a.value.is_some() {
+                        let bind = Bind::Value;
+                        out.members.insert(name, PlainMember { id, bind });
+                    }
+                }
                 Stmt::AnnAssign(a) if a.value.is_none() => {}
                 stmt => match assigned(stmt) {
                     // Nothing asks for these.
@@ -804,7 +823,7 @@ pub struct Plain {
     /// Those of them that its body binds more than once.
     pub rebound: BTreeSet<String>,
     /// The members of an enumeration, in the order of the source, each with its
-    /// value where that is an integer.
+    /// value where that is an integer; the fields of a `NamedTuple`.
     pub items: Vec<(String, Option<i64>)>,
     /// What its body defines in a way that is not followed.
     pub open: Vec<String>,
@@ -822,6 +841,7 @@ pub fn root(base: &str) -> Option<Root> {
         "enum.Enum" => Root::Enum,
         "enum.IntEnum" => Root::IntEnum,
         "dict" => Root::Dict,
+        "typing.NamedTuple" => Root::NamedTuple,
         _ => return None,
     })
 }

@@ -290,6 +290,9 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> R {
             return Ok(out);
         }
     }
+    if let Some((a, b)) = class::as_tuples(a, b)? {
+        return binary(op, &a, &b);
+    }
     match (num(a), num(b)) {
         (Some(Num::Int(x)), Some(Num::Int(y))) => {
             if let (Value::Bool(p), Value::Bool(q)) = (a, b) {
@@ -481,6 +484,9 @@ pub fn compare(a: &Value, b: &Value) -> R<Option<Ordering>> {
 }
 
 fn order(a: &Value, b: &Value) -> R<Option<Ordering>> {
+    if let Some((a, b)) = class::as_tuples(a, b)? {
+        return order(&a, &b);
+    }
     match (num(a), num(b)) {
         (Some(Num::Int(x)), Some(Num::Int(y))) => return Ok(Some(x.cmp(&y))),
         (Some(Num::Float(x)), Some(Num::Float(y))) => return Ok(x.partial_cmp(&y)),
@@ -799,6 +805,9 @@ pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
 
 /// `value[lower:upper]`.
 pub fn slice(value: &Value, lower: &Value, upper: &Value) -> R {
+    if let Some(tuple) = class::as_tuple(value)? {
+        return slice(&tuple, lower, upper);
+    }
     let bounds = |len: usize| -> R<(usize, usize)> {
         let clamp = |v: &Value, default: usize| match v {
             Value::None => Ok(default),

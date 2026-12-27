@@ -510,6 +510,9 @@ fn is_instance(ctx: &Ctx, value: &Value, class: &Value) -> R<bool> {
             Value::Records(records) => ctx.host.model_derives(&records.model, of),
             _ => Ok(false),
         },
+        Value::Builtin("tuple") if matches!(value, Value::Instance(_)) => {
+            Ok(crate::class::as_tuple(value)?.is_some())
+        }
         // A member of an `IntEnum` is one.
         Value::Builtin("int") if matches!(value, Value::Instance(i) if i.number.is_some()) => {
             Ok(true)

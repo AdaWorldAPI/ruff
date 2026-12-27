@@ -141,6 +141,7 @@ fn what_is_not_lowered_is_reported() {
             "BODY_NOT_STRUCTURED\tsemantics::semantics::import_for_what_is_around",
             // It calls what the object was given.
             "CALLEE_NOT_NAMED\tsemantics::semantics.Bag::__getitem__",
+            "CALLEE_NOT_NAMED\tsemantics::semantics::case_not_lowered_is_a_tuple_with_names_that_is_replaced",
         ]
     );
 }

@@ -19,8 +19,8 @@ use ruff_python_ast::{
 };
 use ruff_python_parser::{ParseError, parse_expression, parse_expression_range};
 use ruff_python_polyfill as polyfill;
-use ruff_python_polyfill::Bind;
 use ruff_python_polyfill::call::GETTER;
+use ruff_python_polyfill::{Bind, Root};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
 use crate::config::{Config, Decorator};
@@ -832,7 +832,10 @@ impl<'a> Lowerer<'a> {
                     }
                     None => {
                         let range = slice.range(*id);
-                        let item = of.items.iter().find(|(item, _)| item == member);
+                        let root = slice.plain_lineage(class).1;
+                        let is_enum = matches!(root, Root::Enum | Root::IntEnum);
+                        let mut items = of.items.iter().filter(|_| is_enum);
+                        let item = items.find(|(item, _)| item == member);
                         let code = match item {
                             Some((item, number)) => body.enum_item(range, &name, item, *number),
                             None => body.class_attribute(*id, range, &name),
