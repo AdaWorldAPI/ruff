@@ -3216,6 +3216,10 @@ def case_a_tuple_has_names():
     ]
 
 
+def case_a_text_is_counted_in_another():
+    return ['a\nb\n'.count('\n'), 'aaaa'.count('aa'), 'äö'.count(''), ''.count(''), 'a'.count('b'), [1, 1].count(1)]
+
+
 def case_what_has_a_length():
     given = [
         [], (), {}, set(), frozenset(), '', b'', Markup('a'), {}.items(), Pair(1, 2), Tree(), None, 1, True, 1.5, len,

@@ -30,6 +30,7 @@ case_a_set_takes_other_things_in_as_cpython_does	[[0, 35, 7, 42, 14, 49, 21, 56,
 case_a_span_without_an_opposite	['-999999999 days, 0:00:00', 'none']
 case_a_tee_is_asked_while_it_asks	[0, [1], [0, 1], ['cannot re-enter the tee iterator']]
 case_a_tee_that_is_far_ahead	[19999900000, 0, 1]
+case_a_text_is_counted_in_another	[2, 2, 3, 1, 0, 2]
 case_a_text_is_parted_at_a_separator	[('a', '@', 'b@c'), ('a@b', '@', 'c'), ('abc', '', ''), ('', '', 'abc'), ('a', '--', 'b'), ('', '@', '')]
 case_a_text_of_an_address_is_read	['a b c', 'é +', '100% %zz %4', '�é�', '', Markup(''), Markup('&lt;'), Markup('<'), Markup('0')]
 case_a_text_that_is_not_ascii_cannot_be_written_as_ascii	[b'plain', "'ascii' codec can't encode character '\\xef' in position 2: ordinal not in range(128)", b'', 'a ValueError too']
