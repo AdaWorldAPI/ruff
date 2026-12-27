@@ -109,19 +109,36 @@ fn expected_singleton(r: &Records) -> Exc {
 }
 
 /// `records.id`: `False` for no record.
-pub(crate) fn id(r: &Records) -> R {
+pub(crate) fn id(ctx: &Ctx, r: &Records) -> R {
     match &*r.ids {
         [] => Ok(Value::Bool(false)),
-        [id] => Ok(Value::Int(*id)),
+        [id] => shown_id(ctx, r, *id),
         _ => Err(expected_singleton(r)),
     }
+}
+
+/// The id of one record as Python has it.
+fn shown_id(ctx: &Ctx, r: &Records, id: i64) -> R {
+    let new = if id < 0 {
+        ctx.host.new_id(ctx, &r.model, id)?
+    } else {
+        None
+    };
+    Ok(new.unwrap_or(Value::Int(id)))
+}
+
+/// Those that are stored, or stand for one that is.
+fn origins(ctx: &Ctx, r: &Records) -> Vec<i64> {
+    let ids = r.ids.iter();
+    ids.filter_map(|id| ctx.host.origin(&r.model, *id))
+        .collect()
 }
 
 /// A field of a recordset: a relation of several records is the union of
 /// theirs, a scalar of none is the type's falsy value.
 pub(crate) fn field(ctx: &Ctx, r: &Records, name: &str) -> R {
     if name == "id" {
-        return id(r);
+        return id(ctx, r);
     }
     let Some(kind) = ctx.host.field_type(&r.model, name) else {
         return Err(Exc::new(
@@ -159,12 +176,16 @@ pub(crate) fn field(ctx: &Ctx, r: &Records, name: &str) -> R {
 
 pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
     match name {
-        "id" => return id(r),
-        "ids" => return Ok(Value::list(r.ids.iter().map(|i| Value::Int(*i)).collect())),
+        "id" => return id(ctx, r),
+        "ids" => {
+            let ids = origins(ctx, r).into_iter().map(Value::Int);
+            return Ok(Value::list(ids.collect()));
+        }
         "env" => return Ok(Value::Env(Rc::clone(&r.env))),
         // Which records are fetched together is up to the host.
         "_ids" | "_prefetch_ids" => {
-            return Ok(Value::tuple(r.ids.iter().map(|i| Value::Int(*i)).collect()));
+            let ids = r.ids.iter().map(|id| shown_id(ctx, r, *id));
+            return Ok(Value::tuple(ids.collect::<R<_>>()?));
         }
         "_name" => return Ok(Value::Str(Rc::clone(&r.model))),
         "_table"
@@ -173,8 +194,9 @@ pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
         {
             return Ok(Value::str(r.model.replace('.', "_")));
         }
-        // Ids here are of stored records, so a record is its own origin.
-        "_origin" => return Ok(Value::Records(Rc::clone(r))),
+        // A stored record is its own origin.
+        "_origin" if r.ids.iter().all(|id| *id > 0) => return Ok(Value::Records(Rc::clone(r))),
+        "_origin" => return Ok(with_ids(r, origins(ctx, r))),
         "_fields" => {
             let names = ctx.host.field_names(&r.model);
             return Ok(Value::Fields(Rc::clone(&r.model), names));
@@ -247,6 +269,8 @@ pub(crate) fn native(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args)
                 Value::None | Value::Bool(false) => Vec::new(),
                 Value::Int(0) => Vec::new(),
                 Value::Int(i) => vec![i],
+                // A `NewId` is false.
+                one if ctx.host.number_of(&r.model, &one).is_some() => Vec::new(),
                 many => crate::iter(&many)?
                     .collect()?
                     .iter()
@@ -255,7 +279,8 @@ pub(crate) fn native(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args)
                         // `browse([False])`: one record that is none of the
                         // database, by the identifier the host has for it.
                         Value::Bool(false) => ctx.host.placeholder(ctx, r),
-                        _ => Err(Exc::type_error("browse() takes integers")),
+                        other => (ctx.host.number_of(&r.model, other))
+                            .ok_or_else(|| Exc::type_error("browse() takes integers")),
                     })
                     .collect::<R<_>>()?,
             };
@@ -427,7 +452,7 @@ pub(crate) fn native(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args)
             let company = p.required("company")?;
             let company = match &company {
                 falsy if !falsy.truthy() => None,
-                Value::Records(c) => Some(id(c)?),
+                Value::Records(c) => Some(id(ctx, c)?),
                 other => Some(crate::builtins::call(
                     ctx,
                     "int",
@@ -495,6 +520,55 @@ mod tests {
         let env = Value::Env(Rc::default());
         let has = |model| crate::ops::contains(&ctx, &env, &Value::str(model)).unwrap();
         assert!(has("m") && !has("n"));
+    }
+
+    /// A record that is not stored has the id that the host has for it, and is
+    /// found by it; what it stands for is its origin.
+    #[test]
+    fn an_id_may_be_an_object() {
+        struct New;
+        impl Host for New {
+            fn field_type(&self, _: &str, _: &str) -> Option<FieldType> {
+                None
+            }
+
+            fn field(&self, _: &Ctx, _: &Records, name: &str) -> R {
+                Err(Exc::not_lowered(name))
+            }
+
+            fn new_id(&self, _: &Ctx, _: &str, id: i64) -> R<Option<Value>> {
+                Ok(Some(Value::str(format!("new {id}"))))
+            }
+
+            fn number_of(&self, _: &str, id: &Value) -> Option<i64> {
+                match id {
+                    Value::Str(id) => id.strip_prefix("new ")?.parse().ok(),
+                    _ => None,
+                }
+            }
+
+            fn origin(&self, _: &str, id: i64) -> Option<i64> {
+                // -1 stands for no other, -2 for 20.
+                Some(if id > 0 { id } else { id * -10 }).filter(|id| *id != 10)
+            }
+        }
+        let ctx = Ctx::new(Rc::new(New), &[], 12);
+        let env = Rc::new(Env::default());
+        let some = Value::records("m", vec![3, -1, -2], env);
+        let read = |of: &Value, name| crate::ops::attr(&ctx, of, name).unwrap();
+        let shown = |of: &Value, name| crate::format::repr(&read(of, name));
+        assert_eq!(shown(&some, "_ids"), "(3, 'new -1', 'new -2')");
+        assert_eq!(shown(&some, "ids"), "[3, 20]");
+        assert_eq!(shown(&read(&some, "_origin"), "ids"), "[3, 20]");
+        let browse = |ids| {
+            let given = crate::Args::new().pos(ids);
+            crate::ops::call_method(&ctx, &some, "browse", given)
+        };
+        let found = browse(read(&some, "_ids")).unwrap();
+        assert!(found.py_eq(&some));
+        // One alone is false, and one that nobody knows is none.
+        assert!(!browse(Value::str("new -1")).unwrap().truthy());
+        assert!(browse(Value::list(vec![Value::str("old")])).is_err());
     }
 
     #[test]

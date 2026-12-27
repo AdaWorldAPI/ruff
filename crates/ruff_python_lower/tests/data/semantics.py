@@ -2949,3 +2949,21 @@ def case_an_index_that_is_not_there():
     except IndexError as e:
         out.append(str(e))
     return out
+
+
+class Marked:
+    def __init__(self, origin=None):
+        self.origin = origin
+        self.__hash = hash(origin or id(self))
+
+    def __hash__(self):
+        return self.__hash
+
+
+def case_id_of_an_object():
+    a, b, items, other = Marked(), Marked(), [1], [1]
+    same = a
+    return [
+        id(a) == id(same), id(a) == id(b), id(items) == id(other), id(items) == id(items), id({}) > 0,
+        hash(Marked(5)) == hash(Marked(5)), hash(a) == hash(b), len({a, same, b}),
+    ]

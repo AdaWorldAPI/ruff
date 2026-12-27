@@ -4172,6 +4172,36 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_hashes")
 }
 
+/// `semantics.case_id_of_an_object`, semantics.py:2963-2969
+pub fn semantics__case_id_of_an_object(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_id_of_an_object", args);
+p.finish()?;
+let mut l_a = rt::Value::Unbound;
+let mut l_b = rt::Value::Unbound;
+let mut l_items = rt::Value::Unbound;
+let mut l_other = rt::Value::Unbound;
+let mut l_same = rt::Value::Unbound;
+{
+let v1 = rt::Value::tuple(vec![rt::call::call(ctx, &rt::class::named(ctx, "semantics.Marked")?, rt::Args::new())?, rt::call::call(ctx, &rt::class::named(ctx, "semantics.Marked")?, rt::Args::new())?, rt::Value::list(vec![rt::Value::Int(1)]), rt::Value::list(vec![rt::Value::Int(1)])]);
+let mut u2 = rt::ops::unpack(&v1.clone(), 4)?;
+let i3 = u2.next().unwrap_or(rt::Value::None);
+l_a = i3;
+let i4 = u2.next().unwrap_or(rt::Value::None);
+l_b = i4;
+let i5 = u2.next().unwrap_or(rt::Value::None);
+l_items = i5;
+let i6 = u2.next().unwrap_or(rt::Value::None);
+l_other = i6;
+}
+l_same = rt::call::load(&l_a, "a")?;
+return Ok(rt::Value::list(vec![rt::Value::Bool({ let c7 = rt::builtins::call(ctx, "id", rt::Args::new().pos(rt::call::load(&l_a, "a")?))?; let c8 = rt::builtins::call(ctx, "id", rt::Args::new().pos(rt::call::load(&l_same, "same")?))?; rt::ops::eq(&c7, &c8)? }), rt::Value::Bool({ let c9 = rt::builtins::call(ctx, "id", rt::Args::new().pos(rt::call::load(&l_a, "a")?))?; let c10 = rt::builtins::call(ctx, "id", rt::Args::new().pos(rt::call::load(&l_b, "b")?))?; rt::ops::eq(&c9, &c10)? }), rt::Value::Bool({ let c11 = rt::builtins::call(ctx, "id", rt::Args::new().pos(rt::call::load(&l_items, "items")?))?; let c12 = rt::builtins::call(ctx, "id", rt::Args::new().pos(rt::call::load(&l_other, "other")?))?; rt::ops::eq(&c11, &c12)? }), rt::Value::Bool({ let c13 = rt::builtins::call(ctx, "id", rt::Args::new().pos(rt::call::load(&l_items, "items")?))?; let c14 = rt::builtins::call(ctx, "id", rt::Args::new().pos(rt::call::load(&l_items, "items")?))?; rt::ops::eq(&c13, &c14)? }), rt::Value::Bool({ let c15 = rt::builtins::call(ctx, "id", rt::Args::new().pos({ let mut d16 = rt::Dict::default(); rt::Value::dict(d16) }))?; let c17 = rt::Value::Int(0); rt::ops::gt(&c15, &c17)? }), rt::Value::Bool({ let c18 = rt::builtins::call(ctx, "hash", rt::Args::new().pos(rt::call::call(ctx, &rt::class::named(ctx, "semantics.Marked")?, rt::Args::new().pos(rt::Value::Int(5)))?))?; let c19 = rt::builtins::call(ctx, "hash", rt::Args::new().pos(rt::call::call(ctx, &rt::class::named(ctx, "semantics.Marked")?, rt::Args::new().pos(rt::Value::Int(5)))?))?; rt::ops::eq(&c18, &c19)? }), rt::Value::Bool({ let c20 = rt::builtins::call(ctx, "hash", rt::Args::new().pos(rt::call::load(&l_a, "a")?))?; let c21 = rt::builtins::call(ctx, "hash", rt::Args::new().pos(rt::call::load(&l_b, "b")?))?; rt::ops::eq(&c20, &c21)? }), rt::builtins::call(ctx, "len", rt::Args::new().pos(rt::Value::set(rt::Set::collect(vec![rt::call::load(&l_a, "a")?, rt::call::load(&l_same, "same")?, rt::call::load(&l_b, "b")?])?)))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_id_of_an_object")
+}
+
 /// `semantics.case_identifiers`, semantics.py:1779-1784
 pub fn semantics__case_identifiers(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -9697,6 +9727,40 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.Long.__len__")
 }
 
+/// `semantics.Marked.__hash__`, semantics.py:2959-2960
+pub fn semantics_Marked____hash__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("__hash__", args);
+let mut l_self = p.required("self")?;
+p.finish()?;
+return Ok(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_Marked__hash")?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.Marked.__hash__")
+}
+
+/// `semantics.Marked.__init__`, semantics.py:2955-2957
+pub fn semantics_Marked____init__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("__init__", args);
+let mut l_self = p.required("self")?;
+let mut l_origin = p.optional("origin")?.unwrap_or(rt::Value::None);
+p.finish()?;
+{
+let v1 = rt::call::load(&l_origin, "origin")?;
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "origin", v1.clone())?;
+}
+{
+let v3 = rt::builtins::call(ctx, "hash", rt::Args::new().pos({ let b2 = rt::call::load(&l_origin, "origin")?; if rt::ops::truth(&b2)? { b2 } else { rt::builtins::call(ctx, "id", rt::Args::new().pos(rt::call::load(&l_self, "self")?))? } }))?;
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "_Marked__hash", v3.clone())?;
+}
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.Marked.__init__")
+}
+
 /// `semantics.Meddling.__eq__`, semantics.py:2055-2057
 pub fn semantics_Meddling____eq__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -10774,6 +10838,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_generators_that_read_what_they_feed", semantics__case_generators_that_read_what_they_feed),
     ("semantics.case_getattr", semantics__case_getattr),
     ("semantics.case_hashes", semantics__case_hashes),
+    ("semantics.case_id_of_an_object", semantics__case_id_of_an_object),
     ("semantics.case_identifiers", semantics__case_identifiers),
     ("semantics.case_identity", semantics__case_identity),
     ("semantics.case_import_before_what_is_around", semantics__case_import_before_what_is_around),
@@ -11013,6 +11078,10 @@ pub static CLASSES: &[rt::Class] = &[
     rt::Class { name: "semantics.Long", mro: &["semantics.Long"], root: rt::Root::Object, missing: &[], items: &[], members: &[
         rt::Member { name: "__init__", bind: rt::Bind::Method, f: semantics_Long____init__ },
         rt::Member { name: "__len__", bind: rt::Bind::Method, f: semantics_Long____len__ },
+    ] },
+    rt::Class { name: "semantics.Marked", mro: &["semantics.Marked"], root: rt::Root::Object, missing: &[], items: &[], members: &[
+        rt::Member { name: "__hash__", bind: rt::Bind::Method, f: semantics_Marked____hash__ },
+        rt::Member { name: "__init__", bind: rt::Bind::Method, f: semantics_Marked____init__ },
     ] },
     rt::Class { name: "semantics.Meddling", mro: &["semantics.Meddling"], root: rt::Root::Object, missing: &[], items: &[], members: &[
         rt::Member { name: "__eq__", bind: rt::Bind::Method, f: semantics_Meddling____eq__ },
