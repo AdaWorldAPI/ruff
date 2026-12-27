@@ -26,9 +26,10 @@ from datetime import date, datetime, time, timedelta
 from functools import cached_property
 from itertools import zip_longest
 from operator import attrgetter as reads
+from urllib.parse import unquote_plus
 
 from dateutil.relativedelta import relativedelta
-from markupsafe import Markup, escape
+from markupsafe import Markup, escape, escape_silent
 
 import hooks
 import registry
@@ -2706,6 +2707,13 @@ def case_what_message_posting_reads_of_python():
         datetime.min, datetime.min.time() == time.min, datetime.min < datetime(2024, 1, 1), max(datetime.min, datetime(2024, 1, 1)),
         textwrap.shorten('  a short   text ', width=30), textwrap.shorten('fits', 10),
         b'bytes', len(b'bytes'), b'a' + b'b', b'' or 'empty', b'caf\xc3\xa9'.decode(), b'a'.decode('utf-8'),
+    ]
+
+
+def case_a_text_of_an_address_is_read():
+    return [
+        unquote_plus('a+b%20c'), unquote_plus('%C3%a9+%2B'), unquote_plus('100% %zz %4'), unquote_plus('%ff\u00e9%C3'),
+        unquote_plus(''), escape_silent(None), escape_silent('<'), escape_silent(Markup('<')), escape_silent(0),
     ]
 
 

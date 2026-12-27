@@ -81,6 +81,7 @@ pub const NAMES: &[&str] = &[
     "map",
     "markupsafe.Markup",
     "markupsafe.escape",
+    "markupsafe.escape_silent",
     "math.ceil",
     "math.copysign",
     "math.floor",
@@ -159,6 +160,7 @@ pub const NAMES: &[&str] = &[
     // never has.
     "typing.Never",
     "warnings.warn",
+    "urllib.parse.unquote_plus",
     "zip",
 ];
 
@@ -418,6 +420,25 @@ fn sum(ctx: &Ctx, values: &Value, start: Value) -> R {
             }
         }
     }
+}
+
+/// A text of an address as it was before it was quoted: `+` is a blank, `%41`
+/// is a byte, and what is no byte after a `%` stays as it stands.
+fn unquote_plus(text: &str) -> String {
+    let text = text.replace('+', " ");
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let [first, after @ ..] = rest {
+        let digit = |at: usize| after.get(at).and_then(|c| char::from(*c).to_digit(16));
+        if let (b'%', Some(high), Some(low)) = (first, digit(0), digit(1)) {
+            bytes.extend(u8::try_from(high * 16 + low));
+            rest = &after[2..];
+        } else {
+            bytes.push(*first);
+            rest = after;
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 fn round(value: &Value, digits: &Value) -> R {
@@ -1288,6 +1309,10 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
         }
         "markupsafe.Markup" => crate::markup::markup(p.optional("object")?.as_ref()),
         "markupsafe.escape" => crate::markup::escape(&p.required("s")?),
+        "markupsafe.escape_silent" => match p.required("s")? {
+            Value::None => crate::markup::markup(None),
+            given => crate::markup::escape(&given),
+        },
         "str" => Value::str(
             p.optional("object")?
                 .map_or_else(String::new, |v| crate::format::str(&v)),
@@ -1429,6 +1454,15 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 _ => return Err(Exc::type_error("separators of json.dumps()")),
             }
             Value::str(how.dumps(&value)?)
+        }
+        "urllib.parse.unquote_plus" => {
+            let Value::Str(text) = p.required("string")? else {
+                return Err(Exc::not_lowered("unquote_plus() of what is no text"));
+            };
+            if p.optional("encoding")?.is_some() || p.optional("errors")?.is_some() {
+                return Err(Exc::not_lowered("unquote_plus() of another encoding"));
+            }
+            Value::str(unquote_plus(&text))
         }
         "zip" => {
             let strict = p.keyword_only("strict").is_some_and(|v| v.truthy());
