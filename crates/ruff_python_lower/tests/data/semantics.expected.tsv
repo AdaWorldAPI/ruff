@@ -37,6 +37,7 @@ case_a_text_of_an_address_is_read	['a b c', 'é +', '100% %zz %4', '�é�', '
 case_a_text_that_is_not_ascii_cannot_be_written_as_ascii	[b'plain', "'ascii' codec can't encode character '\\xef' in position 2: ordinal not in range(128)", b'', 'a ValueError too']
 case_a_time_after_the_last	'date value out of range'
 case_a_tuple_has_names	['a', {'x': 1}, False, 'a', {'x': 1}, False, '<a>', False, 3, 'a', False, ('a', {'x': 1}), ({'x': 1}, False), ['a', {'x': 1}, False], ('a', {'x': 1}, False), "Step(name='a', values={'x': 1}, scope=False)", 'Pair(a=1, b=2)', 'Pair(a=1, b=2)', False, (1, 2), True, True, False, False, True, True, False, True, (1, 2, 3), (0, 1, 2), (1, 2, 1, 2), True, True, 3, '1-2', True, False, 7, True, Heir(a=3, b=4), 0, True]
+case_a_tuple_with_names_is_a_class_like_others	['lacks one', 'negative', (1, 2), (2, 1), (1,), b'ac', b'dcba', 3, 2, Checked(a=1, b=2), 2, False, [Upside(a=2), Upside(a=1)], 99]
 case_a_tuple_with_names_lacks_one	!TypeError
 case_a_tuple_with_names_lacks_two	!TypeError
 case_a_type_that_no_value_has	[False, False, False, False, True]
@@ -44,6 +45,7 @@ case_aliasing	[[1, 2, 3], True, [1, 2, 3, 4], {'x': {'n': 1.5, 'items': ['i']}, 
 case_an_alias_goes_before_what_the_slice_defines	[None, True]
 case_an_empty_match_before_characters	[['', '', '', ''], ['', 'a', '', '', 'a', ''], '---b-', ['', '', '', 'aa', '', '', 'b', '', ''], ['', '', 'b', 'x', '', 'b', ''], '-é-a-', ['', '', 'b', ''], 2000000]
 case_an_equality_that_is_no_bool	[True, False, 2, True, False, True, False, 1]
+case_an_error_before_an_item_ends_the_generator	['not comparable', 'at its end']
 case_an_error_in_a_generator	[1, 'no', 'ended', 1, 'generator raised StopIteration', 'ended']
 case_an_except_lets_others_pass	!ZeroDivisionError
 case_an_except_without_a_class_catches_all	['caught', 'caught', 'caught', 3]
@@ -176,14 +178,17 @@ case_next_with_a_default_that_is_computed	[[2, 7], [2, 7, "'NoneType' object is 
 case_next_with_an_empty_dictionary	[{'a': 1}, {'c': 2}, {}]
 case_no_first_items_after_an_error	[[], [7]]
 case_not_implemented	[True, False, True]
+case_not_lowered_is_a_comparison_of_its_own_within_a_sequence	False
 case_not_lowered_is_a_digit_after_the_number_of_a_group	True
 case_not_lowered_is_a_field_that_a_markup_formats	Markup('&#39;&lt;&#39;')
+case_not_lowered_is_a_generator_of_a_module	!ValueError
 case_not_lowered_is_a_getter_that_the_class_renamed	'local'
 case_not_lowered_is_a_group_with_its_own_spaces	True
 case_not_lowered_is_a_large_integer_of_json	{'a': 123456789012345678901234567890}
 case_not_lowered_is_a_name_bound_twice	2
 case_not_lowered_is_a_nan_in_a_sequence	[0, 1]
 case_not_lowered_is_a_repr_that_a_markup_shows_by_a_name	Markup('&#39;a&#39;')
+case_not_lowered_is_a_slice_for_a_getitem_of_its_own	99
 case_not_lowered_is_a_space_in_a_repetition	False
 case_not_lowered_is_a_span_of_centuries_in_seconds	-9223372036854.775
 case_not_lowered_is_a_text_that_shorten_cuts	'a text [...]'

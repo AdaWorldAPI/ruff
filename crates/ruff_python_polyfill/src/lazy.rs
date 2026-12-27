@@ -5,6 +5,7 @@
 use corosensei::stack::DefaultStack;
 use corosensei::{Coroutine, CoroutineResult, Yielder};
 
+use crate::call::{pending, settled};
 use crate::{Ctx, Exc, Iter, R, Value, iter};
 
 /// What a generator may need, since methods call each other deeply and a debug
@@ -20,6 +21,9 @@ pub struct Items<'a>(&'a Yielder<(), Value>);
 impl Items<'_> {
     /// `yield item`.
     pub fn give(&self, item: Value) -> R<()> {
+        // What a special method raised on the way here ends the generator, and
+        // not whoever asked for the item.
+        pending()?;
         self.0.suspend(item);
         Ok(())
     }
@@ -49,7 +53,14 @@ pub fn generator(ctx: &Ctx, run: impl FnOnce(&Ctx, &Items<'_>) -> R<()> + 'stati
 }
 
 impl Generator {
+    /// Whether it is not at its end, and so has a program that it belongs to.
+    pub(crate) fn goes_on(&self) -> bool {
+        self.0.is_some()
+    }
+
     pub(crate) fn next(&mut self) -> R<Option<Value>> {
+        // And the other way round.
+        pending()?;
         let Some(mut run) = self.0.take() else {
             return Ok(None);
         };
@@ -58,7 +69,7 @@ impl Generator {
                 self.0 = Some(run);
                 Ok(Some(item))
             }
-            CoroutineResult::Return(done) => done.map(|()| None).map_err(ended_early),
+            CoroutineResult::Return(done) => settled(done).map(|()| None).map_err(ended_early),
         }
     }
 }

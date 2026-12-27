@@ -484,8 +484,17 @@ pub fn compare(a: &Value, b: &Value) -> R<Option<Ordering>> {
 }
 
 fn order(a: &Value, b: &Value) -> R<Option<Ordering>> {
-    if let Some((a, b)) = class::as_tuples(a, b)? {
-        return order(&a, &b);
+    if let Some((x, y)) = class::as_tuples(a, b)? {
+        // Its own comparison was asked first where the two are compared, and
+        // not where they are items of two sequences.
+        for name in ["__lt__", "__le__", "__gt__", "__ge__"] {
+            if class::defines(a, name)? || class::defines(b, name)? {
+                return Err(Exc::not_lowered(format!(
+                    "comparing by {name} within a sequence"
+                )));
+            }
+        }
+        return order(&x, &y);
     }
     match (num(a), num(b)) {
         (Some(Num::Int(x)), Some(Num::Int(y))) => return Ok(Some(x.cmp(&y))),
@@ -803,9 +812,18 @@ pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
     }
 }
 
+/// The tuple that is cut for an object of a `NamedTuple`.
+fn sliced(value: &Value) -> R<Option<Value>> {
+    let tuple = class::as_tuple(value)?;
+    if tuple.is_some() && class::defines(value, "__getitem__")? {
+        return Err(Exc::not_lowered("a slice for a __getitem__"));
+    }
+    Ok(tuple)
+}
+
 /// `value[lower:upper]`.
 pub fn slice(value: &Value, lower: &Value, upper: &Value) -> R {
-    if let Some(tuple) = class::as_tuple(value)? {
+    if let Some(tuple) = sliced(value)? {
         return slice(&tuple, lower, upper);
     }
     let bounds = |len: usize| -> R<(usize, usize)> {
@@ -855,6 +873,9 @@ pub fn slice(value: &Value, lower: &Value, upper: &Value) -> R {
 
 /// `value[lower:upper:step]`.
 pub fn slice_step(value: &Value, lower: &Value, upper: &Value, step: &Value) -> R {
+    if let Some(tuple) = sliced(value)? {
+        return slice_step(&tuple, lower, upper, step);
+    }
     let int = |v: &Value| match v {
         Value::None => Ok(None),
         v => match num(v) {
@@ -865,7 +886,7 @@ pub fn slice_step(value: &Value, lower: &Value, upper: &Value, step: &Value) -> 
     // What cannot be sliced is refused before the bounds are looked at.
     if !matches!(
         value,
-        Value::List(_) | Value::Tuple(_) | Value::Str(_) | Value::Records(_)
+        Value::List(_) | Value::Tuple(_) | Value::Str(_) | Value::Bytes(_) | Value::Records(_)
     ) {
         return Err(Exc::type_error(format!(
             "'{}' object is not subscriptable",
@@ -907,6 +928,10 @@ pub fn slice_step(value: &Value, lower: &Value, upper: &Value, step: &Value) -> 
             Ok(Value::list(
                 picked(l.len()).into_iter().map(|i| l[i].clone()).collect(),
             ))
+        }
+        Value::Bytes(b) => {
+            let bytes: Vec<u8> = picked(b.len()).into_iter().map(|i| b[i]).collect();
+            Ok(Value::Bytes(bytes.into()))
         }
         Value::Tuple(t) => Ok(Value::tuple(
             picked(t.len()).into_iter().map(|i| t[i].clone()).collect(),

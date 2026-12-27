@@ -3263,3 +3263,82 @@ def case_not_lowered_is_a_tuple_with_names_as_a_key():
 
 def case_not_lowered_is_a_tuple_with_names_that_is_replaced():
     return Pair(1, 2)._replace(a=3)
+
+
+class Counted(NamedTuple):
+    count: int
+    index: int = 2
+
+
+class Hiding(Pair):
+    a = 9
+
+
+class Checked(Pair):
+    def __init__(self, a, b):
+        if a < 0:
+            raise ValueError('negative')
+
+
+class Upside(NamedTuple):
+    a: int
+
+    def __lt__(self, other):
+        return self.a > other.a
+
+
+class Always(NamedTuple):
+    a: int
+
+    def __getitem__(self, key):
+        return 99
+
+
+def case_a_tuple_with_names_is_a_class_like_others():
+    pair, out = Pair(1, 2), []
+    for call in (lambda: Hiding(b=2), lambda: Checked(-1, 2)):
+        try:
+            call()
+        except TypeError:
+            out.append('lacks one')
+        except ValueError as e:
+            out.append(str(e))
+    return out + [
+        pair[::1], pair[::-1], pair[::2], b'abcd'[::2], b'abcd'[::-1], Counted(3).count, Counted(3).index, Checked(1, 2),
+        Hiding(1, 2).b, Upside(1) < Upside(2), sorted([Upside(1), Upside(2)]), Always(1)[0],
+    ]
+
+
+def case_not_lowered_is_a_comparison_of_its_own_within_a_sequence():
+    return (Upside(1),) < (Upside(2),)
+
+
+def case_not_lowered_is_a_slice_for_a_getitem_of_its_own():
+    return Always(1)[:]
+
+
+class Unequal:
+    def __eq__(self, other):
+        raise ValueError('not comparable')
+
+
+def _what_raises_before_an_item():
+    yield Unequal() in [1]
+    yield 'not reached'
+
+
+def case_an_error_before_an_item_ends_the_generator():
+    items, out = _what_raises_before_an_item(), []
+    for _ in range(2):
+        try:
+            out.append(next(items, 'at its end'))
+        except ValueError as e:
+            out.append(str(e))
+    return out
+
+
+PENDING = _what_raises_before_an_item()
+
+
+def case_not_lowered_is_a_generator_of_a_module():
+    return next(PENDING, None) is None

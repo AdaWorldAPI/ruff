@@ -70,9 +70,10 @@ pub struct Slice {
     #[serde(default)]
     pub named: Vec<String>,
     /// Methods (`model.method`) where the way from the roots ends, as if a
-    /// named root had them: a call that a root's run comes to is refused by the
-    /// host, so who redefines what lies behind it does not matter there. It is
-    /// in a table of its own.
+    /// named root had them. They are compiled, and a call of a root's run that
+    /// comes to one runs it: it is for the program to refuse what lies behind
+    /// them there, since who redefines it is not among those of the roots but in
+    /// a table of its own.
     #[serde(default)]
     pub apart: Vec<String>,
     /// The classes that are no models: each by its qualified name, or all of a

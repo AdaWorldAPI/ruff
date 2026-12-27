@@ -21,7 +21,8 @@ One TOML file, and nothing else, names the application:
   `named` are more roots that get a body under their name and that nothing
   calls where the program runs: what only they reach is compiled like the rest,
   and `others` leaves out who defines it again. `apart` are methods where the way
-  from the roots ends, though one of them calls it: it counts as named.
+  from the roots ends, though one of them calls it: it counts as named. A call
+  still runs it, so the program has to refuse there what it did not ask for.
   Who defines again what lies behind them is in a table of its own,
   `<namespace>.overrides.apart.tsv`.
   `classes` are the classes that are no models, by qualified name or by module.

@@ -376,6 +376,35 @@ pub fn generator(items: Vec<Value>) -> Value {
     Iter::Fixed(items.into_iter()).into_value()
 }
 
+/// Whether a generator that is not at its end is in `value`, so many levels down.
+pub(crate) fn goes_on(value: &Value, levels: usize) -> bool {
+    fn within(items: &Iter) -> bool {
+        match items {
+            Iter::Lazy(generator) => generator.goes_on(),
+            Iter::First(items, _) => within(&items.borrow()),
+            Iter::Enumerate(items, _) => within(items),
+            Iter::Zip { parts, .. } => parts.iter().any(within),
+            Iter::ZipLongest { parts, .. } => parts.iter().flatten().any(within),
+            Iter::Map { parts, .. } => parts.iter().any(|part| within(&part.borrow())),
+            Iter::Filter { items, .. } => within(&items.borrow()),
+            _ => false,
+        }
+    }
+    let Some(levels) = levels.checked_sub(1) else {
+        return false;
+    };
+    match value {
+        Value::Iter(items) => within(&items.borrow()),
+        Value::Tuple(items) => items.iter().any(|item| goes_on(item, levels)),
+        Value::List(items) => items.borrow().iter().any(|item| goes_on(item, levels)),
+        Value::Dict(items) => {
+            let items = items.borrow();
+            items.map.values().any(|item| goes_on(item, levels))
+        }
+        _ => false,
+    }
+}
+
 /// Whether [`iter`] takes a value; `false` also where only trying would tell.
 pub(crate) fn is_iterable(value: &Value) -> bool {
     matches!(
