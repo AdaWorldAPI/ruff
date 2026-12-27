@@ -696,7 +696,8 @@ fn has_item(ctx: &Ctx, container: &Value, item: &Value) -> R<bool> {
     }
 }
 
-fn index(len: usize, at: &Value) -> R<usize> {
+/// The place in what has that many items, which `of` says in the error.
+fn index(of: &str, len: usize, at: &Value) -> R<usize> {
     let Some(Num::Int(i)) = num(at) else {
         return Err(Exc::type_error("indices must be integers or slices"));
     };
@@ -708,7 +709,7 @@ fn index(len: usize, at: &Value) -> R<usize> {
     usize::try_from(i)
         .ok()
         .filter(|i| *i < len)
-        .ok_or_else(|| Exc::new("IndexError", "index out of range"))
+        .ok_or_else(|| Exc::new("IndexError", format!("{of} index out of range")))
 }
 
 fn key_error(key: &Value) -> Exc {
@@ -759,18 +760,21 @@ pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
             .ok_or_else(|| key_error(key)),
         Value::List(l) => {
             let l = l.borrow();
-            Ok(l[index(l.len(), key)?].clone())
+            Ok(l[index("list", l.len(), key)?].clone())
         }
-        Value::Tuple(t) => Ok(t[index(t.len(), key)?].clone()),
+        Value::Tuple(t) => Ok(t[index("tuple", t.len(), key)?].clone()),
         Value::Str(s) => {
             let chars: Vec<char> = s.chars().collect();
-            Ok(Value::str(chars[index(chars.len(), key)?].to_string()))
+            Ok(Value::str(
+                chars[index("string", chars.len(), key)?].to_string(),
+            ))
         }
         Value::Records(r) => match key {
             Value::Str(field) => crate::recordset::field(ctx, r, field),
             _ => Ok(crate::recordset::with_ids(
                 r,
-                vec![r.ids[index(r.ids.len(), key)?]],
+                // Its ids are a tuple.
+                vec![r.ids[index("tuple", r.ids.len(), key)?]],
             )),
         },
         Value::Fields(model, _) => match key {
@@ -920,7 +924,7 @@ pub fn setitem(ctx: &Ctx, target: &Value, key: Value, value: Value) -> R<()> {
             Ok(())
         }
         Value::List(l) => {
-            let at = index(l.borrow().len(), &key)?;
+            let at = index("list assignment", l.borrow().len(), &key)?;
             l.borrow_mut()[at] = value;
             Ok(())
         }
@@ -950,7 +954,7 @@ pub fn delitem(target: &Value, key: &Value) -> R<()> {
                 .ok_or_else(|| key_error(key))
         }
         Value::List(l) => {
-            let at = index(l.borrow().len(), key)?;
+            let at = index("list assignment", l.borrow().len(), key)?;
             l.borrow_mut().remove(at);
             Ok(())
         }

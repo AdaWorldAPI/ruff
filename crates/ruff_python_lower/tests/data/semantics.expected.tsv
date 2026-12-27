@@ -35,6 +35,7 @@ case_an_alias_goes_before_what_the_slice_defines	[None, True]
 case_an_empty_match_before_characters	[['', '', '', ''], ['', 'a', '', '', 'a', ''], '---b-', ['', '', '', 'aa', '', '', 'b', '', ''], ['', '', 'b', 'x', '', 'b', ''], '-é-a-', ['', '', 'b', ''], 2000000]
 case_an_except_lets_others_pass	!ZeroDivisionError
 case_an_except_without_a_class_catches_all	['caught', 'caught', 'caught', 3]
+case_an_index_that_is_not_there	['list index out of range', 'tuple index out of range', 'string index out of range', 'list assignment index out of range', 'list assignment index out of range']
 case_arguments_are_checked_before_anything_is_done	['TypeError', [1, 2], ['UnicodeEncodeError', "'ascii' codec can't encode characters in position 1-2: ordinal not in range(128)"], ['UnicodeEncodeError', "'ascii' codec can't encode character '\\xe9' in position 1: ordinal not in range(128)"], ['TypeError', "encode() argument 'errors' must be str, not int"], ['TypeError', "encode() argument 'encoding' must be str, not int"], 'TypeError', ['ValueError', 'embedded null character'], ['ValueError', 'embedded null character'], 'TypeError', ['TypeError', 'must be str, not int'], 'TypeError', 'TypeError']
 case_assignment_expressions	[[1, 2, 3], 'now', 1.5, 7, 4, 12, 'now', datetime.timedelta(days=3652058), 1, 2]
 case_bytes	[False, True, False]

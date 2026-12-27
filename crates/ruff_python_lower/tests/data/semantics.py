@@ -2931,3 +2931,21 @@ def case_repr_of_a_dictionary_that_changes_meanwhile():
     d.update({'b': Meddling(d), 'c': 2})
     first = repr(d)
     return [first, d, repr({'x': Meddling([]), 'y': 0})]
+
+
+def case_an_index_that_is_not_there():
+    items, out = [1], []
+    for ask in (lambda: items[1], lambda: (1, 2)[-3], lambda: 'ab'[2]):
+        try:
+            ask()
+        except IndexError as e:
+            out.append(str(e))
+    try:
+        items[3] = 1
+    except IndexError as e:
+        out.append(str(e))
+    try:
+        del items[1]
+    except IndexError as e:
+        out.append(str(e))
+    return out
