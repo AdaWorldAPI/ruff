@@ -12,7 +12,7 @@ case_a_markup_is_repeated_and_joins_what_is_no_text	[Markup('aa'), Markup('<<'),
 case_a_member_of_an_enumeration_is_its_number_in_a_set	[[3], [2], ['a', 'c', 'd'], 1]
 case_a_method_of_what_another_module_has	[[('a', '1'), ('b', '2')], '3', None]
 case_a_module_is_imported_before_its_function_is_called	['touched', ['hooked']]
-case_a_part_of_bytes	[b'i', b'bc', b'b', b'', 'png']
+case_a_part_of_bytes	[b'i', b'<\xc3\xa9>', b'bc', b'b', b'', 'png']
 case_a_partial_function	[[1, 2, (), {'x': 3, 'y': 4}], [1, 5, (6,), {'x': 3, 'y': 7, 'z': 8}], [1, 9, (), {'x': 3, 'y': 4}], 3, 'DOUBLE P', 'DOUBLE Q', 'r', "type 'partial' takes at least one argument", 'the first argument must be callable']
 case_a_partial_function_is_not_bound	['ok', 'ok', 'BAC']
 case_a_partial_function_twice_given	[{'x': 2}, "got multiple values for keyword argument 'x'", "got multiple values for keyword argument 'x'"]

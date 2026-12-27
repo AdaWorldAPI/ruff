@@ -3221,7 +3221,7 @@ def case_a_text_is_counted_in_another():
 
 
 def case_a_part_of_bytes():
-    return [b'iVBOR'[:1], b'abc'[1:], b'abc'[-2:-1], b'abc'[5:], {b'i': 'png'}.get(b'iVBOR'[:1], 'jpg')]
+    return [b'iVBOR'[:1], Markup('<é>').encode(), b'abc'[1:], b'abc'[-2:-1], b'abc'[5:], {b'i': 'png'}.get(b'iVBOR'[:1], 'jpg')]
 
 
 def case_what_has_a_length():
