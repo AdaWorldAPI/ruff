@@ -192,19 +192,23 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                     default
                 }
             }
-            // The fields of a model do not change, so a list of them is what
-            // a view of them shows.
+            // The fields of a model do not change, so a view of all of them
+            // stays right.
             "keys" | "values" | "items" => {
-                let field = |n: &Rc<str>| Value::Field(Rc::new((Rc::clone(model), Rc::clone(n))));
                 let names = names
                     .as_ref()
                     .ok_or_else(|| Exc::not_lowered(format!("the fields of {model}")))?;
-                let each = names.iter().map(|n| match name {
-                    "keys" => Value::Str(Rc::clone(n)),
-                    "values" => field(n),
-                    _ => Value::tuple(vec![Value::Str(Rc::clone(n)), field(n)]),
-                });
-                Value::list(each.collect())
+                let mut fields = crate::Dict::default();
+                for name in names.iter() {
+                    let field = Value::Field(Rc::new((Rc::clone(model), Rc::clone(name))));
+                    fields.insert(Value::Str(Rc::clone(name)), field)?;
+                }
+                let part = match name {
+                    "keys" => Part::Keys,
+                    "values" => Part::Values,
+                    _ => Part::Items,
+                };
+                Value::View(Rc::new(std::cell::RefCell::new(fields)), part)
             }
             _ => return Err(Exc::not_lowered(format!("_fields.{name}()"))),
         },

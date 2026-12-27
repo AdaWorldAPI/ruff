@@ -12,7 +12,7 @@ use crate::value::{Dict, Exc, R, Set, Value};
 /// As many brackets as CPython's tokenizer lets one stand in another.
 const DEPTH: usize = 200;
 
-/// As many sums and attributes as one expression may have. Each of them is one
+/// As many sums, attributes and calls as one expression may have. Each of them is one
 /// level of what is evaluated, which CPython too stops at a depth: it reads a
 /// few thousand and then raises `RecursionError`.
 const LINKS: usize = 1000;
@@ -197,8 +197,10 @@ enum Node {
     Name(String),
     /// An attribute of what stands before the dot.
     Attr(Box<Node>, String),
-    /// A sum.
-    Add(Box<Node>, Box<Node>),
+    /// What a name or an attribute gives when it is called.
+    Call(Box<Node>, Vec<Node>),
+    /// A sum, or a remainder, which of a text is the text filled in.
+    Binary(crate::ops::Op, Box<Node>, Box<Node>),
     List(Vec<Node>),
     Tuple(Vec<Node>),
     Set(Vec<Node>),
@@ -207,7 +209,7 @@ enum Node {
 
 impl Node {
     /// The value of a literal, or with `names` that of an expression of
-    /// literals, names, their attributes and sums.
+    /// literals, names, their attributes, calls and sums.
     fn value(self, names: Option<(&Ctx, &[Value])>) -> R {
         let all = |items: Vec<Node>| {
             let values = items.into_iter().map(|item| item.value(names));
@@ -259,10 +261,17 @@ impl Node {
                     .pos(Value::str(name.as_str()));
                 crate::builtins::call(ctx, "getattr", given)
             }
-            Node::Add(one, other) => {
+            Node::Call(of, given) => {
+                let (ctx, _) = names.ok_or_else(malformed)?;
+                let of = of.value(names)?;
+                let given = all(given)?.into_iter();
+                let given = given.fold(crate::call::Args::new(), crate::call::Args::pos);
+                crate::call::call(ctx, &of, given)
+            }
+            Node::Binary(op, one, other) => {
                 names.ok_or_else(malformed)?;
                 let (one, other) = (one.value(names)?, other.value(names)?);
-                crate::ops::binary(crate::ops::Op::Add, &one, &other)
+                crate::ops::binary(op, &one, &other)
             }
             Node::List(items) => Ok(Value::list(all(items)?)),
             Node::Tuple(items) => Ok(Value::tuple(all(items)?)),
@@ -292,7 +301,7 @@ struct Text<'a> {
     rest: &'a str,
     /// In how many brackets the reader stands, where a line may end.
     depth: usize,
-    /// How many sums and attributes the expression has so far.
+    /// How many sums, attributes and calls the expression has so far.
     links: usize,
 }
 
@@ -415,7 +424,8 @@ impl Text<'_> {
     /// A value, and nothing after it that would make it a part of an
     /// expression.
     fn value(&mut self) -> R<Node> {
-        let mut value = self.term()?;
+        use crate::ops::Op;
+        let mut value = self.product()?;
         loop {
             self.space();
             match self.rest.chars().next() {
@@ -423,7 +433,7 @@ impl Text<'_> {
                 Some('+') if !self.rest.starts_with("+=") => {
                     self.rest = &self.rest[1..];
                     self.link()?;
-                    value = Node::Add(Box::new(value), Box::new(self.term()?));
+                    value = Node::Binary(Op::Add, Box::new(value), Box::new(self.product()?));
                 }
                 Some(c)
                     if c.is_alphabetic()
@@ -431,6 +441,23 @@ impl Text<'_> {
                         || "+-*/%@&|^<>=!~".contains(c) =>
                 {
                     return Err(refused());
+                }
+                _ => return Ok(value),
+            }
+        }
+    }
+
+    /// What a sum adds: a term, or the remainder of some.
+    fn product(&mut self) -> R<Node> {
+        let mut value = self.term()?;
+        loop {
+            self.space();
+            match self.rest.strip_prefix('%') {
+                Some(rest) if !rest.starts_with('=') => {
+                    self.rest = rest;
+                    self.link()?;
+                    let other = Box::new(self.term()?);
+                    value = Node::Binary(crate::ops::Op::Mod, Box::new(value), other);
                 }
                 _ => return Ok(value),
             }
@@ -522,14 +549,31 @@ impl Text<'_> {
                     _ => Node::Name(word.to_owned()),
                 }
             }
+            // Items of a list and of a call may begin with it.
+            '*' => return Err(refused()),
             _ => return Err(syntax()),
         };
-        // What follows a dot is an attribute.
+        // What follows a dot is an attribute, and what follows either in
+        // brackets is what it is called with.
         let mut node = node;
-        while let Some(after) = self.rest.strip_prefix('.')
-            && after.starts_with(|c: char| c.is_alphabetic() || c == '_')
-            && !number
-        {
+        loop {
+            if number {
+                break;
+            }
+            if self.rest.starts_with('(')
+                && matches!(node, Node::Name(_) | Node::Attr(..) | Node::Call(..))
+            {
+                self.link()?;
+                self.open(1)?;
+                node = Node::Call(Box::new(node), self.items(')')?.0);
+                continue;
+            }
+            let Some(after) = self.rest.strip_prefix('.') else {
+                break;
+            };
+            if !after.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+                break;
+            }
             let end = after
                 .find(|c: char| !(c.is_alphanumeric() || c == '_'))
                 .unwrap_or(after.len());
@@ -561,9 +605,9 @@ pub(crate) fn eval(text: &str) -> R {
     parsed(text)?.value(None)
 }
 
-/// `eval(text, names)` of an expression of literals, names, their attributes
-/// and sums, as a domain that is kept as a text has them. Anything else is
-/// refused by name.
+/// `eval(text, names)` of an expression of literals, names, their attributes,
+/// calls and sums, as a domain or the name of a report that is kept as a text
+/// has them. Anything else is refused by name.
 ///
 /// `names` are the dictionaries that a name is looked for in, in their order.
 pub(crate) fn expression(ctx: &Ctx, text: &str, names: &[Value]) -> R {

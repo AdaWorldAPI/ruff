@@ -1008,6 +1008,8 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
             Ok(part)
         }
         Value::Sql(sql) if name != "join" => sql.attr(name),
+        // What the host knows of the class, as `_order`.
+        Value::Model(model) if let Some(known) = ctx.host.model_attr(model, name) => Ok(known),
         other
             if crate::methods::NAMES.contains(&name)
                 && (name != "__contains__" || crate::methods::holds(other)) =>
@@ -1163,6 +1165,34 @@ pub fn unpack_starred(value: &Value, before: usize, after: usize) -> R<std::vec:
     items.push(Value::list(middle));
     items.extend(tail);
     Ok(items.into_iter())
+}
+
+/// The items a sequence pattern takes, `None` when the value does not fit it:
+/// `before` of them, or with a starred part also the list of what is in between
+/// and `after` of them. Only a list and a tuple are sequences to a pattern: a
+/// text is none, and neither is what is only gone through once.
+pub fn sequence(
+    value: &Value,
+    before: usize,
+    after: Option<usize>,
+) -> R<Option<std::vec::IntoIter<Value>>> {
+    let len = match value {
+        Value::List(items) => items.borrow().len(),
+        Value::Tuple(items) => items.len(),
+        // Its class may be one.
+        Value::Instance(_) => {
+            return Err(Exc::not_lowered(format!(
+                "a sequence pattern for a {}",
+                value.type_name()
+            )));
+        }
+        _ => return Ok(None),
+    };
+    match after {
+        None if len == before => unpack(value, before).map(Some),
+        Some(after) if len >= before + after => unpack_starred(value, before, after).map(Some),
+        _ => Ok(None),
+    }
 }
 
 /// `{**value}` into `dict`.

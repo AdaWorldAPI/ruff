@@ -618,11 +618,15 @@ mod tests {
         let names = crate::iter(&fields("m")).unwrap().collect().unwrap();
         assert_eq!(shown(&Value::list(names)), "['id', 'a', 'b']");
         let all = |part| crate::ops::call_method(&ctx, &fields("m"), part, crate::Args::new());
-        assert_eq!(shown(&all("keys").unwrap()), "['id', 'a', 'b']");
-        let Value::List(items) = all("items").unwrap() else {
-            panic!("no list");
-        };
-        let items = items.borrow();
+        let keys = all("keys").unwrap();
+        assert_eq!(shown(&keys), "dict_keys(['id', 'a', 'b'])");
+        // As any keys of a dictionary, they are taken from a set.
+        let some = [Value::str("a"), Value::str("c")];
+        let some = Value::set(crate::Set::collect(some).unwrap());
+        let left = crate::ops::binary(crate::ops::Op::Sub, &some, &keys).unwrap();
+        assert_eq!(shown(&left), "{'c'}");
+        let listed = |part| crate::iter(&all(part).unwrap()).unwrap().collect().unwrap();
+        let items = listed("items");
         let is = |item: &Value, name: &str| match item {
             Value::Tuple(pair) => {
                 pair[0].py_eq(&Value::str(name))
@@ -631,10 +635,7 @@ mod tests {
             _ => false,
         };
         assert!(items.len() == 3 && is(&items[0], "id") && is(&items[2], "b"));
-        let Value::List(values) = all("values").unwrap() else {
-            panic!("no list");
-        };
-        assert!(matches!(&values.borrow()[1], Value::Field(f) if &*f.1 == "a"));
+        assert!(matches!(&listed("values")[1], Value::Field(f) if &*f.1 == "a"));
         // Of another model the host says nothing, and nothing is made up.
         let unknown = crate::iter(&fields("n")).map(|_| ()).unwrap_err();
         assert_eq!(&*unknown.kind, "NotLoweredError");

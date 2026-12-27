@@ -2825,3 +2825,86 @@ def case_next_with_an_empty_dictionary():
     found = [next((d for d in ({'a': 1}, {}) if d.get(key)), {}) for key in 'ab']
     found[1]['c'] = 2
     return found + [next((d for d in ()), {})]
+
+
+def case_match_sequences():
+    def kind(v):
+        a = rest = 'kept'
+        match v:
+            case []:
+                return 'empty'
+            case [1, a]:
+                found = 'one and'
+            case [a, 9] | [9, a]:
+                found = 'beside nine'
+            case ('x' as a, *rest) if not rest:
+                found = 'an x'
+            case [a]:
+                found = 'one'
+            case [a, *rest, 3]:
+                found = 'to three'
+            case [[a, _], *_]:
+                found = 'nested'
+            case a if a == 'ab':
+                found = 'a text'
+            case _:
+                found = 'else'
+        return [found, a, rest]
+    given = [[], (), [1, 2], (4, 9), [9, 5], (7,), [None], [1, 2, 3], (0, 3), [[1, 2]], [[1, 2], 5], 'ab', '', b'ab', {}, {1}, None, [1, 2, 4]]
+    return [kind(v) for v in given]
+
+
+def case_match_binds_when_all_of_it_fits():
+    a = 'before'
+    match [1, 2]:
+        case [a, 3]:
+            pass
+        case [_, b]:
+            return [a, b]
+
+
+class Report:
+    def __init__(self, name):
+        self.name = name
+
+    def title(self, mark=''):
+        return self.name.replace('/', '_') + mark
+
+    def fails(self):
+        raise ValueError(self.name)
+
+
+def case_calls_and_remainders_of_a_text():
+    names = {'word': 'a-b', 'twice': lambda text='x', n=2: text * n, 'report': Report('INV/1')}
+    # What only a text names is not compiled, so they are named here too.
+    out = [names['report'].title()]
+    if not out:
+        names['report'].fails()
+    for text in ("(report.title())", "report.title(word)", "twice(word)", "twice(report.name, 3)", "report.title(report.title()) + word", "twice()", "'%s: %s' % (word, 1)", "'%s' % (word) + '!'", "'n' + '%d' % 5", "7 % 4 + 1", "twice(twice)", "missing(1)", "report.nope()", "report.fails()", "1 + twice(1", "word()"):
+        try:
+            out.append(eval(text, names))
+        except NameError:
+            out.append('NameError')
+        except AttributeError:
+            out.append('AttributeError')
+        except TypeError:
+            out.append('TypeError')
+        except ValueError:
+            out.append('ValueError')
+        except SyntaxError:
+            out.append('SyntaxError')
+    for text in ('foo()', "'%s' % 1", 'foo(1).bar'):
+        try:
+            out.append(ast.literal_eval(text))
+        except ValueError:
+            out.append('ValueError')
+    return out
+
+
+def case_repr_of_what_is_not_printed():
+    return ['a\xa0b', '\u202f', '\ufeff', 'a\u200d\u200c', '\u2028', '\u20dd', '\x7f\x00', '\xad', '\ue000', '\u0378', '\U000e0001', 'e\u0301', '\u0301', 'é €😀', {'\u3000': "it's\u200b"}]
+
+
+def case_repr_of_the_views_of_a_dictionary():
+    d = {'a': 1, 'b': [2]}
+    return [repr(d.keys()), str(d.values()), f'{d.items()}', repr({}.keys())]
