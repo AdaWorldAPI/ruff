@@ -2637,10 +2637,9 @@ impl<'l, 'a> Body<'l, 'a> {
                 self.block(&case.body)?
             );
         }
-        let parts: String = parts
-            .iter()
-            .map(|part| format!("let mut {part} = rt::Value::Unbound;\n"))
-            .collect();
+        let parts = parts.iter().fold(String::new(), |all, part| {
+            all + "let mut " + part + " = rt::Value::Unbound;\n"
+        });
         Ok(format!("{{\nlet {subject} = {given};\n{parts}{code}\n}}\n"))
     }
 
@@ -2718,10 +2717,9 @@ impl<'l, 'a> Body<'l, 'a> {
                     Some(at) => (at, format!("Some({})", s.patterns.len() - at - 1)),
                     None => (s.patterns.len(), "None".into()),
                 };
-                let taken: String = taken
-                    .iter()
-                    .map(|part| format!("{part} = items.next().unwrap_or(rt::Value::None); "))
-                    .collect();
+                let taken = taken.iter().fold(String::new(), |all, part| {
+                    all + part + " = items.next().unwrap_or(rt::Value::None); "
+                });
                 let mut test = format!(
                     "match rt::ops::sequence(&{subject}, {before}, {after})? {{ Some(mut items) => {{ {taken}true }} None => false }}"
                 );

@@ -453,6 +453,19 @@ pub fn call(ctx: &Ctx, f: &Value, args: Args) -> R {
             let kind = kinds.first().copied().unwrap_or_default();
             Ok(Value::Error(Rc::new(exception(kind, &args))))
         }
+        // `Model(env, ids, prefetch_ids)`. What to read together with a record
+        // is the host's to know.
+        Value::Model(model) => match &*args.pos {
+            [Value::Env(env), Value::Tuple(ids), _] if args.kw.is_empty() => {
+                let ids = ids.iter().map(|id| match id {
+                    Value::Int(id) => Ok(*id),
+                    other => Err(Exc::not_lowered(format!("a record {other:?} of a class"))),
+                });
+                let ids = ids.collect::<Result<Vec<_>, _>>()?;
+                Ok(Value::records(model, ids, Rc::clone(env)))
+            }
+            _ => Err(Exc::not_lowered(format!("{model}() with these arguments"))),
+        },
         other => Err(not_callable(other)),
     }
 }
@@ -534,4 +547,30 @@ pub fn exception(kind: &str, args: &Args) -> Exc {
 /// The body of a function the compiler could not lower.
 pub fn not_lowered(what: &str) -> R {
     Err(Exc::not_lowered(what))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_model_is_called_for_its_records() {
+        let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), &[], 12);
+        let model = Value::Model("shape".into());
+        let env = || Args::new().pos(Value::Env(Rc::default()));
+        let ids = Value::tuple(vec![Value::Int(3), Value::Int(1)]);
+        let given = env().pos(ids.clone()).pos(ids.clone());
+        let Ok(Value::Records(records)) = call(&ctx, &model, given) else {
+            panic!("no records");
+        };
+        assert_eq!((&*records.model, &*records.ids), ("shape", &[3, 1][..]));
+        // What Python would refuse, or what is no id, is named.
+        for args in [
+            env().pos(ids),
+            env().pos(Value::tuple(vec![Value::None])).pos(Value::None),
+        ] {
+            let refused = call(&ctx, &model, args).err().unwrap();
+            assert_eq!(&*refused.kind, crate::value::NOT_LOWERED);
+        }
+    }
 }

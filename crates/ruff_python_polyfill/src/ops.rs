@@ -1008,6 +1008,8 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
             Ok(part)
         }
         Value::Sql(sql) if name != "join" => sql.attr(name),
+        // What the host knows of the class, as `_order`.
+        Value::Model(model) if let Some(known) = ctx.host.model_attr(model, name) => Ok(known),
         other
             if crate::methods::NAMES.contains(&name)
                 && (name != "__contains__" || crate::methods::holds(other)) =>
