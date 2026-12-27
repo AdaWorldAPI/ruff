@@ -47,6 +47,9 @@ pub enum Root {
     IntEnum,
     /// `dict`: an object of the class is a dictionary too.
     Dict,
+    /// `typing.NamedTuple`: an object of the class is a tuple of what its fields
+    /// have.
+    NamedTuple,
     /// A class that the source does not define.
     Unknown,
 }
@@ -64,6 +67,192 @@ fn items_of(object: &Value) -> R<Value> {
     }
     Err(Exc::type_error("a dictionary is needed"))
 }
+
+/// The class of a line that has the fields of a `NamedTuple`, which only one has.
+fn with_fields(ctx: &Ctx, class: &'static Class) -> R<&'static Class> {
+    for of in class.mro {
+        let of = named_class(ctx, of)?;
+        if !of.items.is_empty() {
+            return Ok(of);
+        }
+    }
+    Ok(class)
+}
+
+fn fields_of(ctx: &Ctx, class: &'static Class) -> R<&'static [&'static str]> {
+    Ok(with_fields(ctx, class)?.items)
+}
+
+/// Whether the class of an object, or one that it derives from, has `name` in its
+/// own source.
+pub(crate) fn defines(value: &Value, name: &str) -> R<bool> {
+    let Value::Instance(i) = value else {
+        return Ok(false);
+    };
+    let ctx = i.ctx()?;
+    for of in i.class.mro {
+        let of = named_class(&ctx, of)?;
+        if of.members.iter().any(|m| m.name == name) || of.missing.contains(&name) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The tuple that `value` is, when it is an object of a `NamedTuple`.
+pub(crate) fn as_tuple(value: &Value) -> R<Option<Value>> {
+    let Value::Instance(i) = value else {
+        return Ok(None);
+    };
+    if i.class.root != Root::NamedTuple {
+        return Ok(None);
+    }
+    let attrs = i.attrs.borrow();
+    let fields = fields_of(&i.ctx()?, i.class)?.iter();
+    let values = fields.map(|name| {
+        let value = attrs.get(*name).cloned();
+        value.ok_or_else(|| Exc::not_lowered(format!("{}.{name}", i.class.name)))
+    });
+    values.collect::<R<_>>().map(Value::tuple).map(Some)
+}
+
+/// Both operands with an object of a `NamedTuple` as the tuple that it is;
+/// `None` when neither is one.
+pub(crate) fn as_tuples(a: &Value, b: &Value) -> R<Option<(Value, Value)>> {
+    Ok(match (as_tuple(a)?, as_tuple(b)?) {
+        (None, None) => None,
+        (x, y) => Some((
+            x.unwrap_or_else(|| a.clone()),
+            y.unwrap_or_else(|| b.clone()),
+        )),
+    })
+}
+
+/// An object of a `NamedTuple` from what its class is called with.
+fn named_tuple(ctx: &Ctx, class: &'static Class, args: Args) -> R {
+    if find(ctx, class, "__new__", None, false)?.is_some() {
+        let what = format!("{}.__new__", class.name);
+        return Err(Exc::not_lowered(what));
+    }
+    let init = find(ctx, class, "__init__", None, false)?;
+    let given = init.map(|_| args.clone());
+    let mut p = crate::Params::new("__new__", args);
+    let made = Instance::new(ctx, class, None);
+    let mut lacking = Vec::new();
+    // What a class that derives from it says of a field is no default.
+    let of = with_fields(ctx, class)?;
+    for name in of.items {
+        let default = of.members.iter().find(|m| m.name == *name);
+        let value = match (p.optional(name)?, default) {
+            (Some(value), _) => value,
+            (None, Some(member)) => (member.f)(ctx, Args::new())?,
+            (None, None) => {
+                lacking.push(format!("'{name}'"));
+                continue;
+            }
+        };
+        made.attrs.borrow_mut().insert((*name).into(), value);
+    }
+    p.finish()?;
+    if let Some((last, before)) = lacking.split_last() {
+        let names = match before {
+            [] => last.clone(),
+            [one] => format!("{one} and {last}"),
+            many => format!("{}, and {last}", many.join(", ")),
+        };
+        let plural = if before.is_empty() { "" } else { "s" };
+        return Err(Exc::type_error(format!(
+            "{}.__new__() missing {} required positional argument{plural}: {names}",
+            class.short(),
+            lacking.len()
+        )));
+    }
+    let made = Value::Instance(made);
+    if let (Some(init), Some(mut args)) = (init, given) {
+        args.pos.insert(0, made.clone());
+        (init.f)(ctx, args)?;
+    }
+    Ok(made)
+}
+
+/// What `NamedTuple` gives a class: each is the same of the tuple that the
+/// object is. The rest of what a tuple has is refused by [`find`].
+fn of_named_tuple(name: &str) -> Option<&'static Member> {
+    fn tuple(args: &Args) -> R {
+        let object = args.pos.first().map(as_tuple).transpose()?.flatten();
+        object.ok_or_else(|| Exc::type_error("a method of a tuple needs one"))
+    }
+    fn other(args: &Args) -> R<&Value> {
+        let other = args.pos.get(1);
+        other.ok_or_else(|| Exc::type_error("expected 1 argument, got 0"))
+    }
+    macro_rules! member {
+        ($name:literal, $f:expr) => {
+            Member {
+                name: $name,
+                bind: Bind::Method,
+                f: $f,
+            }
+        };
+    }
+    static MEMBERS: &[Member] = &[
+        member!("__iter__", |_, args| {
+            crate::iter(&tuple(&args)?).map(crate::Iter::into_value)
+        }),
+        member!("__len__", |ctx, args| {
+            crate::builtins::call(ctx, "len", Args::new().pos(tuple(&args)?))
+        }),
+        member!("__getitem__", |ctx, args| {
+            crate::ops::getitem(ctx, &tuple(&args)?, other(&args)?)
+        }),
+        member!("__contains__", |ctx, args| {
+            crate::ops::contains(ctx, &tuple(&args)?, other(&args)?).map(Value::Bool)
+        }),
+        member!("__eq__", |_, args| {
+            let (this, other) = (tuple(&args)?, other(&args)?);
+            match as_tuple(other)?.unwrap_or_else(|| other.clone()) {
+                other @ Value::Tuple(_) => crate::ops::eq(&this, &other).map(Value::Bool),
+                _ => Ok(Value::Builtin("NotImplemented")),
+            }
+        }),
+        member!("__repr__", |_, args| {
+            tuple(&args)?;
+            let Some(Value::Instance(i)) = args.pos.first() else {
+                return Err(Exc::type_error("a method of a tuple needs one"));
+            };
+            let attrs = i.attrs.borrow();
+            let mut shown = Vec::new();
+            for name in fields_of(&i.ctx()?, i.class)? {
+                let value = attrs.get(*name).map(crate::format::repr);
+                shown.push(format!("{name}={}", value.unwrap_or_default()));
+            }
+            Ok(Value::str(format!(
+                "{}({})",
+                i.class.short(),
+                shown.join(", ")
+            )))
+        }),
+    ];
+    MEMBERS.iter().find(|m| m.name == name)
+}
+
+/// What a tuple of names has besides, and nobody has asked for.
+const REFUSED: &[&str] = &[
+    "__add__",
+    "__mul__",
+    "__rmul__",
+    "__reversed__",
+    "__hash__",
+    "__new__",
+    "__init__",
+    "_asdict",
+    "_field_defaults",
+    "_fields",
+    "_make",
+    "_replace",
+    "count",
+    "index",
+];
 
 /// What `dict` gives a class that derives from it: each is the same of the
 /// dictionary that the object is.
@@ -347,6 +536,9 @@ fn find(
     if class.root == Root::Dict && !setter {
         return Ok(of_dict(name));
     }
+    if class.root == Root::NamedTuple && !setter {
+        return Ok(of_named_tuple(name));
+    }
     Ok(None)
 }
 
@@ -443,6 +635,9 @@ pub(crate) fn attr(ctx: &Ctx, value: &Value, name: &str) -> R<Option<Value>> {
     }
     if let Some(member) = member? {
         return read(ctx, member, this, &own).map(Some);
+    }
+    if class.root == Root::NamedTuple && REFUSED.contains(&name) {
+        return Err(Exc::not_lowered(format!("{name} of a NamedTuple")));
     }
     if this.is_some()
         && let Some(fallback) = find(ctx, class, "__getattr__", None, false)?
@@ -553,6 +748,9 @@ pub(crate) fn set_plainly(ctx: &Ctx, value: &Value, name: &str, new: Value) -> R
             value.type_name()
         )));
     };
+    if instance.class.root == Root::NamedTuple {
+        return Err(Exc::not_lowered("an attribute that a NamedTuple is given"));
+    }
     if let Some(setter) = find(ctx, instance.class, name, None, true)? {
         let args = Args::new().pos(value.clone()).pos(new);
         return (setter.f)(ctx, args).map(|_| ());
@@ -652,6 +850,9 @@ pub(crate) fn construct(ctx: &Ctx, class: &'static Class, args: Args) -> R {
         let shown = crate::format::repr(&wanted);
         let message = format!("{shown} is not a valid {}", class.short());
         return Err(Exc::new("ValueError", message));
+    }
+    if class.root == Root::NamedTuple {
+        return named_tuple(ctx, class, args);
     }
     let init = find(ctx, class, "__init__", None, false)?;
     let made = match find(ctx, class, "__new__", None, false)? {
@@ -861,6 +1062,11 @@ pub(crate) fn check_hashable(value: &Value) -> R<()> {
     let Value::Instance(i) = value else {
         return Ok(());
     };
+    if let Some(tuple) = as_tuple(value)? {
+        // It has the hash of the tuple, which it is equal to.
+        crate::value::Key::new(tuple)?;
+        return Err(Exc::not_lowered("the hash of a NamedTuple"));
+    }
     let ctx = i.ctx()?;
     let place = |name| -> R<Option<usize>> {
         for (at, of) in i.class.mro.iter().enumerate() {

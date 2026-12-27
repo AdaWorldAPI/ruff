@@ -222,6 +222,8 @@ pub fn method(ctx: &Ctx, text: &Rc<str>, name: &'static str, mut args: Args) -> 
             }
             wrapped(crate::methods::call(ctx, &plain, name, args)?)
         }
+        // Bytes are no text any more.
+        "encode" => crate::methods::call(ctx, &plain, name, args),
         _ => Err(Exc::not_lowered(format!("Markup.{name}()"))),
     }
 }

@@ -20,15 +20,17 @@ import sys
 import textwrap
 import types
 from collections import Counter, defaultdict, deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Sized
 from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import date, datetime, time, timedelta
 from functools import cached_property
 from itertools import zip_longest
 from operator import attrgetter as reads
+from typing import NamedTuple
+from urllib.parse import unquote_plus
 
 from dateutil.relativedelta import relativedelta
-from markupsafe import Markup, escape
+from markupsafe import Markup, escape, escape_silent
 
 import hooks
 import registry
@@ -2709,6 +2711,13 @@ def case_what_message_posting_reads_of_python():
     ]
 
 
+def case_a_text_of_an_address_is_read():
+    return [
+        unquote_plus('a+b%20c'), unquote_plus('%C3%a9+%2B'), unquote_plus('100% %zz %4'), unquote_plus('%ff\u00e9%C3'),
+        unquote_plus(''), escape_silent(None), escape_silent('<'), escape_silent(Markup('<')), escape_silent(0),
+    ]
+
+
 def case_not_lowered_is_a_text_that_shorten_cuts():
     return textwrap.shorten('a text that is far too long for it', width=12)
 
@@ -3073,6 +3082,110 @@ def case_the_character_of_a_number():
     return out + [chr(True)]
 
 
+def counted(upto, log):
+    """ Says what it does and when. """
+    log.append('begins')
+    for n in range(upto):
+        log.append(f'gives {n}')
+        try:
+            yield n
+        except ValueError:
+            log.append('not here')
+    log.append('ends')
+
+
+def chained(log, stop=None):
+    yield 'a'
+    yield from counted(2, log)
+    if stop:
+        return
+    log.append('after')
+    yield 'b'
+
+
+def case_a_generator_runs_as_far_as_it_is_asked():
+    log = []
+    first = counted(3, log)
+    log.append('made')
+    out = [next(first)]
+    log.append('one')
+    out += [n * 10 for n in first]
+    out.append(next(first, 'none'))
+    for item in chained(log):
+        log.append(item)
+    out.append(list(chained(log, stop=True)))
+    # One that nobody finishes.
+    left = counted(5, log)
+    next(left)
+    return [out, log, [a for a, b in zip(counted(3, []), counted(1, []))]]
+
+
+def shared(values):
+    """ Reads what its caller changes between two items. """
+    while values:
+        values['seen'] = values.get('seen', 0) + 1
+        yield values.pop('next', None)
+
+
+def case_a_generator_sees_what_changes_meanwhile():
+    values, out = {'next': 1}, []
+    for item in shared(values):
+        out.append((item, dict(values)))
+        if item == 3:
+            values.clear()
+        elif item:
+            values['next'] = item + 1
+    return out
+
+
+def failing():
+    yield 1
+    raise ValueError('no')
+
+
+def stopping():
+    yield 1
+    next(iter(()))
+
+
+def case_an_error_in_a_generator():
+    out = []
+    for make in (failing, stopping):
+        items = make()
+        try:
+            for item in items:
+                out.append(item)
+        except (ValueError, RuntimeError) as e:
+            out.append(str(e))
+        out.append(next(items, 'ended'))
+    return out
+
+
+def nested(tree):
+    yield tree[0]
+    for branch in tree[1:]:
+        yield from nested(branch)
+
+
+def case_a_generator_function_within_a_function():
+    base, seen = 10, []
+    def above(n):
+        for i in range(n):
+            seen.append(i)
+            yield base + i
+    first, second = above(2), above(3)
+    out = [next(first), next(second), next(second), list(first)]
+    base = 100
+    return [out, list(second), list(above(1)), seen]
+
+
+def case_generators_within_generators():
+    deep = [0]
+    for n in range(1, 30):
+        deep = [n, deep, [n * 100]]
+    return [list(nested([1, [2, [3]], [4]])), sum(nested(deep)), len(list(nested(deep)))]
+
+
 def case_id_of_an_object():
     a, b, items, other = Marked(), Marked(), [1], [1]
     same = a
@@ -3080,3 +3193,152 @@ def case_id_of_an_object():
         id(a) == id(same), id(a) == id(b), id(items) == id(other), id(items) == id(items), id({}) > 0, id(object()) > 0,
         hash(Marked(5)) == hash(Marked(5)), hash(a) == hash(b), len({a, same, b}),
     ]
+
+
+class Step(NamedTuple):
+    """What a template goes on with, as Odoo's renderer has it."""
+    name: str
+    values: dict | None
+    scope: bool = False
+
+    def __bool__(self):
+        return bool(self.name)
+
+    @property
+    def shown(self):
+        return f'<{self.name}>'
+
+
+class Pair(NamedTuple):
+    a: int
+    b: int
+
+
+class Heir(Pair):
+    def total(self):
+        return self.a + self.b
+
+
+def case_a_tuple_has_names():
+    step = Step('a', values={'x': 1})
+    name, values, scope = step
+    return [
+        step.name, step.values, step.scope, name, values, scope, step.shown, bool(Step('', None)), len(step), step[0], step[-1],
+        step[0:-1], step[1:], list(step), tuple(step), repr(step), str(Pair(1, 2)), f'{Pair(1, b=2)}', Step(*step).scope,
+        Step(*(step[0:-1] + ((1, 2),))).scope, isinstance(step, tuple), isinstance(step, Step), isinstance(step, (str, list)),
+        isinstance(step, Pair), Pair(1, 2) == (1, 2), (1, 2) == Pair(1, 2), Pair(1, 2) == Pair(1, 3), Pair(1, 2) != [1, 2],
+        Pair(1, 2) + (3,), (0,) + Pair(1, 2), Pair(1, 2) * 2, Pair(1, 2) < Pair(1, 3), (2, 0) > Pair(1, 9), max(Pair(1, 2), Pair(3, 0)).a,
+        '%s-%s' % Pair(1, 2), 2 in Pair(1, 2), 3 in Pair(1, 2), Heir(3, 4).total(), Heir(3, 4) == Pair(3, 4), Heir(3, 4),
+        [Pair(1, 2)].index((1, 2)), step.values is values,
+    ]
+
+
+def case_a_text_is_counted_in_another():
+    return ['a\nb\n'.count('\n'), 'aaaa'.count('aa'), 'äö'.count(''), ''.count(''), 'a'.count('b'), [1, 1].count(1)]
+
+
+def case_a_part_of_bytes():
+    return [b'iVBOR'[:1], Markup('<é>').encode(), b'abc'[1:], b'abc'[-2:-1], b'abc'[5:], {b'i': 'png'}.get(b'iVBOR'[:1], 'jpg')]
+
+
+def case_what_has_a_length():
+    given = [
+        [], (), {}, set(), frozenset(), '', b'', Markup('a'), {}.items(), Pair(1, 2), Tree(), None, 1, True, 1.5, len,
+        iter([]), Countdown(1), date(2024, 1, 1),
+    ]
+    return [isinstance(one, Sized) for one in given]
+
+
+def case_a_tuple_with_names_lacks_two():
+    return Step()
+
+
+def case_a_tuple_with_names_lacks_one():
+    return Step('a', scope=True)
+
+
+def case_not_lowered_is_a_tuple_with_names_as_a_key():
+    return {Pair(1, 2): 1}
+
+
+def case_not_lowered_is_a_tuple_with_names_that_is_replaced():
+    return Pair(1, 2)._replace(a=3)
+
+
+class Counted(NamedTuple):
+    count: int
+    index: int = 2
+
+
+class Hiding(Pair):
+    a = 9
+
+
+class Checked(Pair):
+    def __init__(self, a, b):
+        if a < 0:
+            raise ValueError('negative')
+
+
+class Upside(NamedTuple):
+    a: int
+
+    def __lt__(self, other):
+        return self.a > other.a
+
+
+class Always(NamedTuple):
+    a: int
+
+    def __getitem__(self, key):
+        return 99
+
+
+def case_a_tuple_with_names_is_a_class_like_others():
+    pair, out = Pair(1, 2), []
+    for call in (lambda: Hiding(b=2), lambda: Checked(-1, 2)):
+        try:
+            call()
+        except TypeError:
+            out.append('lacks one')
+        except ValueError as e:
+            out.append(str(e))
+    return out + [
+        pair[::1], pair[::-1], pair[::2], b'abcd'[::2], b'abcd'[::-1], Counted(3).count, Counted(3).index, Checked(1, 2),
+        Hiding(1, 2).b, Upside(1) < Upside(2), sorted([Upside(1), Upside(2)]), Always(1)[0],
+    ]
+
+
+def case_not_lowered_is_a_comparison_of_its_own_within_a_sequence():
+    return (Upside(1),) < (Upside(2),)
+
+
+def case_not_lowered_is_a_slice_for_a_getitem_of_its_own():
+    return Always(1)[:]
+
+
+class Unequal:
+    def __eq__(self, other):
+        raise ValueError('not comparable')
+
+
+def _what_raises_before_an_item():
+    yield Unequal() in [1]
+    yield 'not reached'
+
+
+def case_an_error_before_an_item_ends_the_generator():
+    items, out = _what_raises_before_an_item(), []
+    for _ in range(2):
+        try:
+            out.append(next(items, 'at its end'))
+        except ValueError as e:
+            out.append(str(e))
+    return out
+
+
+PENDING = _what_raises_before_an_item()
+
+
+def case_not_lowered_is_a_generator_of_a_module():
+    return next(PENDING, None) is None

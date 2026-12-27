@@ -548,6 +548,14 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 let at = at.map_or(Ok(-1), i64::try_from);
                 Value::Int(at.map_err(|_| Exc::not_lowered("a position"))?)
             }
+            "count" => {
+                let part = text(&p.required("sub")?)?;
+                if p.optional("start")?.is_some() || p.optional("end")?.is_some() {
+                    return Err(Exc::not_lowered("count() in a part of a text"));
+                }
+                let n = s.matches(&*part).count();
+                Value::Int(i64::try_from(n).map_err(|_| Exc::not_lowered("count()"))?)
+            }
             "isidentifier" => {
                 let mut chars = s.chars();
                 let start = |c| c == '_' || unicode_ident::is_xid_start(c);

@@ -20,7 +20,11 @@ One TOML file, and nothing else, names the application:
   (`api.constrains`, `api.depends`, `api.ondelete`, `api.onchange`).
   `named` are more roots that get a body under their name and that nothing
   calls where the program runs: what only they reach is compiled like the rest,
-  and `others` leaves out who defines it again.
+  and `others` leaves out who defines it again. `apart` are methods where the way
+  from the roots ends, though one of them calls it: it counts as named. A call
+  still runs it, so the program has to refuse there what it did not ask for.
+  Who defines again what lies behind them is in a table of its own,
+  `<namespace>.overrides.apart.tsv`.
   `classes` are the classes that are no models, by qualified name or by module.
   A module with `beside = true` is read next to the config file, as one of
   Python's own library.
@@ -50,7 +54,9 @@ One TOML file, and nothing else, names the application:
   as in `sql = ["odoo/sql_db.py"]`. What the slice does not define is looked up
   there.
 - `[generators.eager]`: generator functions and expressions (`<path>.<genexpr>`) that may run to their end before
-  their consumer starts, each with the reason why that makes no difference.
+  their consumer starts, each with the reason why that makes no difference. An
+  expression has to be here. A function that is not runs up to each `yield` as it
+  is asked, on a stack of its own, as in Python.
 - `[exceptions]`: the application's exception classes and what each derives
   from, so that an `except` catches what it does in Python.
 

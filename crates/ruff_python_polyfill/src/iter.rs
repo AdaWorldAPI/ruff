@@ -69,6 +69,8 @@ pub enum Iter {
     Shared(Rc<RefCell<Iter>>),
     /// An object with `__next__`.
     Object(Value),
+    /// A generator function that is run up to its next item.
+    Lazy(crate::lazy::Generator),
 }
 
 /// What the parts of a `tee` go over.
@@ -281,6 +283,7 @@ impl Iter {
                 Err(e) if &*e.kind == "StopIteration" => None,
                 given => given?,
             },
+            Self::Lazy(generator) => generator.next()?,
             Self::Map { ctx, f, parts } => mapped(ctx, f, parts)?,
             Self::Filter { ctx, f, items } => filtered(ctx, f, items)?,
             Self::Chain { outer, now } => loop {
@@ -371,6 +374,35 @@ impl Iter {
 /// The result of a generator function whose items were computed up front.
 pub fn generator(items: Vec<Value>) -> Value {
     Iter::Fixed(items.into_iter()).into_value()
+}
+
+/// Whether a generator that is not at its end is in `value`, so many levels down.
+pub(crate) fn goes_on(value: &Value, levels: usize) -> bool {
+    fn within(items: &Iter) -> bool {
+        match items {
+            Iter::Lazy(generator) => generator.goes_on(),
+            Iter::First(items, _) => within(&items.borrow()),
+            Iter::Enumerate(items, _) => within(items),
+            Iter::Zip { parts, .. } => parts.iter().any(within),
+            Iter::ZipLongest { parts, .. } => parts.iter().flatten().any(within),
+            Iter::Map { parts, .. } => parts.iter().any(|part| within(&part.borrow())),
+            Iter::Filter { items, .. } => within(&items.borrow()),
+            _ => false,
+        }
+    }
+    let Some(levels) = levels.checked_sub(1) else {
+        return false;
+    };
+    match value {
+        Value::Iter(items) => within(&items.borrow()),
+        Value::Tuple(items) => items.iter().any(|item| goes_on(item, levels)),
+        Value::List(items) => items.borrow().iter().any(|item| goes_on(item, levels)),
+        Value::Dict(items) => {
+            let items = items.borrow();
+            items.map.values().any(|item| goes_on(item, levels))
+        }
+        _ => false,
+    }
 }
 
 /// Whether [`iter`] takes a value; `false` also where only trying would tell.

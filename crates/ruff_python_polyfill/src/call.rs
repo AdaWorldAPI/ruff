@@ -88,6 +88,7 @@ impl Ctx {
             return Ok(value);
         }
         let value = make(self)?;
+        stays(&value)?;
         self.globals.borrow_mut().insert(name, value.clone());
         Ok(value)
     }
@@ -116,6 +117,7 @@ impl Ctx {
             }
         }
         let made = make()?;
+        stays(&made)?;
         let mut results = self.results.borrow_mut();
         let alike = results.entry(place).or_default();
         alike.push((key, made.clone()));
@@ -503,6 +505,15 @@ pub fn model_of(records: &Value) -> R<Rc<str>> {
 /// Whether the host has a part of the application, for a method of that part.
 pub fn installed(ctx: &Ctx, part: &str) -> R<bool> {
     ctx.host.installed(part)
+}
+
+/// Refuse to keep a generator that goes on for as long as the program: it has
+/// the program itself, so neither would ever end.
+fn stays(value: &Value) -> R<()> {
+    if crate::iter::goes_on(value, 8) {
+        return Err(Exc::not_lowered("a generator that is kept by its module"));
+    }
+    Ok(())
 }
 
 /// What a special method raised where nothing could say so belongs to who
