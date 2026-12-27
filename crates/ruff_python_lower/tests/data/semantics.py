@@ -3041,6 +3041,23 @@ def case_bytes_of_numbers():
     return out
 
 
+def case_bytes_of_other_kinds_of_text_and_number():
+    out = [
+        bytes(Markup('é'), 'utf-8'), bytes('é', Markup('utf-8'), Markup('strict')), 'é'.encode(Markup('utf-8')),
+        bytes([Level.MIDDLE, 2]), bytes((Level.LOW,)), bytes(Level.HIGH),
+    ]
+    for call in (
+        lambda: bytes(encoding='\0'), lambda: bytes(errors='\0'), lambda: bytes('x', errors='\0'), lambda: bytes(3, encoding=5),
+        lambda: bytes(encoding='\0', errors=5), lambda: bytes(encoding='utf-8'), lambda: bytes(errors='x'),
+        lambda: bytes(Markup('x')), lambda: bytes(encoding=None), lambda: bytes('x', 'utf-8', None),
+    ):
+        try:
+            call()
+        except (TypeError, ValueError) as e:
+            out.append(str(e))
+    return out
+
+
 def case_the_character_of_a_number():
     out = [chr(97), chr(0x20AC), chr(0x10FFFF) == '\U0010ffff', chr(0)]
     for wrong in (-1, 0x110000):

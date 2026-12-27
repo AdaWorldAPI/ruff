@@ -2142,6 +2142,130 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_bytes_of_numbers")
 }
 
+/// `semantics.case_bytes_of_other_kinds_of_text_and_number`, semantics.py:3044-3058
+pub fn semantics__case_bytes_of_other_kinds_of_text_and_number(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("case_bytes_of_other_kinds_of_text_and_number", args);
+p.finish()?;
+let mut l_call = rt::Value::Unbound;
+let mut l_e = rt::Value::Unbound;
+let mut l_out = rt::Value::Unbound;
+l_out = rt::Value::list(vec![rt::builtins::call(ctx, "bytes", rt::Args::new().pos(rt::builtins::call(ctx, "markupsafe.Markup", rt::Args::new().pos(rt::Value::str("é")))?).pos(rt::Value::str("utf-8")))?, rt::builtins::call(ctx, "bytes", rt::Args::new().pos(rt::Value::str("é")).pos(rt::builtins::call(ctx, "markupsafe.Markup", rt::Args::new().pos(rt::Value::str("utf-8")))?).pos(rt::builtins::call(ctx, "markupsafe.Markup", rt::Args::new().pos(rt::Value::str("strict")))?))?, rt::ops::call_method(ctx, &rt::Value::str("é"), "encode", rt::Args::new().pos(rt::builtins::call(ctx, "markupsafe.Markup", rt::Args::new().pos(rt::Value::str("utf-8")))?))?, rt::builtins::call(ctx, "bytes", rt::Args::new().pos(rt::Value::list(vec![rt::ops::attr(ctx, &rt::class::named(ctx, "semantics.Level")?, "MIDDLE")?, rt::Value::Int(2)])))?, rt::builtins::call(ctx, "bytes", rt::Args::new().pos(rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::class::named(ctx, "semantics.Level")?, "LOW")?])))?, rt::builtins::call(ctx, "bytes", rt::Args::new().pos(rt::ops::attr(ctx, &rt::class::named(ctx, "semantics.Level")?, "HIGH")?))?]);
+{
+let mut it1 = rt::builtins::iterate(ctx, &rt::Value::tuple(vec![{
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::builtins::call(ctx, "bytes", rt::Args::new().kw("encoding", rt::Value::str("\0")))?)
+})
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::builtins::call(ctx, "bytes", rt::Args::new().kw("errors", rt::Value::str("\0")))?)
+})
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::builtins::call(ctx, "bytes", rt::Args::new().pos(rt::Value::str("x")).kw("errors", rt::Value::str("\0")))?)
+})
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::builtins::call(ctx, "bytes", rt::Args::new().pos(rt::Value::Int(3)).kw("encoding", rt::Value::Int(5)))?)
+})
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::builtins::call(ctx, "bytes", rt::Args::new().kw("encoding", rt::Value::str("\0")).kw("errors", rt::Value::Int(5)))?)
+})
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::builtins::call(ctx, "bytes", rt::Args::new().kw("encoding", rt::Value::str("utf-8")))?)
+})
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::builtins::call(ctx, "bytes", rt::Args::new().kw("errors", rt::Value::str("x")))?)
+})
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::builtins::call(ctx, "bytes", rt::Args::new().pos(rt::builtins::call(ctx, "markupsafe.Markup", rt::Args::new().pos(rt::Value::str("x")))?))?)
+})
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::builtins::call(ctx, "bytes", rt::Args::new().kw("encoding", rt::Value::None))?)
+})
+}, {
+rt::func("<lambda>", move |ctx, args| {
+let mut p = rt::Params::new("<lambda>", args);
+p.finish()?;
+Ok(rt::builtins::call(ctx, "bytes", rt::Args::new().pos(rt::Value::str("x")).pos(rt::Value::str("utf-8")).pos(rt::Value::None))?)
+})
+}]))?;
+while let Some(v2) = it1.next()? {
+l_call = v2;
+{
+let flow3: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::call::call(ctx, &rt::call::load(&l_call, "call")?, rt::Args::new())?;
+Ok(rt::Flow::Next)
+})()) };
+match flow3 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v4)) => {
+return Ok(v4);
+}
+Ok(rt::Flow::Break) => {
+break;
+}
+Ok(rt::Flow::Continue) => {
+continue;
+}
+Err(e5) if matches!(&*e5.kind, "TypeError" | "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
+l_e = rt::Value::Error(std::rc::Rc::new(e5.clone()));
+let flow6: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
+rt::ops::call_method(ctx, &rt::call::load(&l_out, "out")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?))?;
+Ok(rt::Flow::Next)
+})()) };
+l_e = rt::Value::Unbound;
+match flow6 {
+Ok(rt::Flow::Next) => {
+}
+Ok(rt::Flow::Return(v7)) => {
+return Ok(v7);
+}
+Ok(rt::Flow::Break) => {
+break;
+}
+Ok(rt::Flow::Continue) => {
+continue;
+}
+Err(e8) => return Err(e8),
+}
+}
+Err(e5) => return Err(e5),
+}
+}
+}
+}
+return Ok(rt::call::load(&l_out, "out")?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "semantics.case_bytes_of_other_kinds_of_text_and_number")
+}
+
 /// `semantics.case_calls_and_remainders_of_a_text`, semantics.py:2893-2917
 pub fn semantics__case_calls_and_remainders_of_a_text(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -4372,7 +4496,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_hashes")
 }
 
-/// `semantics.case_id_of_an_object`, semantics.py:3059-3065
+/// `semantics.case_id_of_an_object`, semantics.py:3076-3082
 pub fn semantics__case_id_of_an_object(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_id_of_an_object", args);
@@ -7102,7 +7226,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "semantics.case_sum_is_compensated")
 }
 
-/// `semantics.case_the_character_of_a_number`, semantics.py:3044-3056
+/// `semantics.case_the_character_of_a_number`, semantics.py:3061-3073
 pub fn semantics__case_the_character_of_a_number(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("case_the_character_of_a_number", args);
@@ -11241,6 +11365,7 @@ pub static FUNCTIONS: &[rt::Function] = &[
     ("semantics.case_assignment_expressions", semantics__case_assignment_expressions),
     ("semantics.case_bytes", semantics__case_bytes),
     ("semantics.case_bytes_of_numbers", semantics__case_bytes_of_numbers),
+    ("semantics.case_bytes_of_other_kinds_of_text_and_number", semantics__case_bytes_of_other_kinds_of_text_and_number),
     ("semantics.case_calls_and_remainders_of_a_text", semantics__case_calls_and_remainders_of_a_text),
     ("semantics.case_chain_goes_through_one_iterable_after_another", semantics__case_chain_goes_through_one_iterable_after_another),
     ("semantics.case_chain_of_what_is_no_iterable", semantics__case_chain_of_what_is_no_iterable),
