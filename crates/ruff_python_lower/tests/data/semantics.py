@@ -3046,6 +3046,98 @@ def case_the_character_of_a_number():
     return out + [chr(True)]
 
 
+def counted(upto, log):
+    """ Says what it does and when. """
+    log.append('begins')
+    for n in range(upto):
+        log.append(f'gives {n}')
+        try:
+            yield n
+        except ValueError:
+            log.append('not here')
+    log.append('ends')
+
+
+def chained(log, stop=None):
+    yield 'a'
+    yield from counted(2, log)
+    if stop:
+        return
+    log.append('after')
+    yield 'b'
+
+
+def case_a_generator_runs_as_far_as_it_is_asked():
+    log = []
+    first = counted(3, log)
+    log.append('made')
+    out = [next(first)]
+    log.append('one')
+    out += [n * 10 for n in first]
+    out.append(next(first, 'none'))
+    for item in chained(log):
+        log.append(item)
+    out.append(list(chained(log, stop=True)))
+    # One that nobody finishes.
+    left = counted(5, log)
+    next(left)
+    return [out, log, [a for a, b in zip(counted(3, []), counted(1, []))]]
+
+
+def shared(values):
+    """ Reads what its caller changes between two items. """
+    while values:
+        values['seen'] = values.get('seen', 0) + 1
+        yield values.pop('next', None)
+
+
+def case_a_generator_sees_what_changes_meanwhile():
+    values, out = {'next': 1}, []
+    for item in shared(values):
+        out.append((item, dict(values)))
+        if item == 3:
+            values.clear()
+        elif item:
+            values['next'] = item + 1
+    return out
+
+
+def failing():
+    yield 1
+    raise ValueError('no')
+
+
+def stopping():
+    yield 1
+    next(iter(()))
+
+
+def case_an_error_in_a_generator():
+    out = []
+    for make in (failing, stopping):
+        items = make()
+        try:
+            for item in items:
+                out.append(item)
+        except (ValueError, RuntimeError) as e:
+            out.append(str(e))
+        out.append(next(items, 'ended'))
+    return out
+
+
+def nested(tree):
+    yield tree[0]
+    for branch in tree[1:]:
+        yield from nested(branch)
+
+
+def case_generators_within_generators():
+    deep = [0]
+    for n in range(1, 30):
+        deep = [n, deep, [n * 100]]
+    return [list(nested([1, [2, [3]], [4]])), sum(nested(deep)), len(list(nested(deep)))]
+
+
 def case_id_of_an_object():
     a, b, items, other = Marked(), Marked(), [1], [1]
     same = a

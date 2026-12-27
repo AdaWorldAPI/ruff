@@ -69,6 +69,8 @@ pub enum Iter {
     Shared(Rc<RefCell<Iter>>),
     /// An object with `__next__`.
     Object(Value),
+    /// A generator function that is run up to its next item.
+    Lazy(crate::lazy::Generator),
 }
 
 /// What the parts of a `tee` go over.
@@ -281,6 +283,7 @@ impl Iter {
                 Err(e) if &*e.kind == "StopIteration" => None,
                 given => given?,
             },
+            Self::Lazy(generator) => generator.next()?,
             Self::Map { ctx, f, parts } => mapped(ctx, f, parts)?,
             Self::Filter { ctx, f, items } => filtered(ctx, f, items)?,
             Self::Chain { outer, now } => loop {

@@ -37,7 +37,7 @@ pub enum Reason {
     /// A method of no slice model, no primitive and not in the boundary. The
     /// call is lowered and asks the host, which refuses it by default.
     UnknownMethod,
-    /// A generator function not declared in `[generators]`.
+    /// A generator expression not declared in `[generators]`.
     Generator,
     /// `super()` with no further definition in the slice.
     Super,
@@ -1015,7 +1015,7 @@ struct Body<'l, 'a> {
     /// The variables of the exceptions being handled, for a bare `raise`.
     handling: Vec<String>,
     /// Set while a generator function is lowered.
-    generator: Vec<bool>,
+    generator: Vec<Option<Yields>>,
     calls: BTreeSet<Call>,
     fresh: usize,
 }
@@ -1375,18 +1375,21 @@ impl<'l, 'a> Body<'l, 'a> {
         name: &str,
     ) -> R {
         let context_manager = self.context_manager && self.frames.is_empty();
+        let mut how = None;
         if scope.yields && !context_manager {
             let path = self.path.join(".");
-            if !self.l.config.generators.eager.contains_key(&path) {
-                let Some(first) = body.first() else {
-                    return Ok(String::new());
-                };
-                return self.fail(first, Reason::Generator, path);
+            if self.l.config.generators.eager.contains_key(&path) {
+                self.l.out.eager.insert(path);
+                how = Some(Yields::AtOnce);
+            } else if let Some(within) = body.iter().find_map(yields_within) {
+                // Python runs what surrounds it when nobody asks any more.
+                return self.syntax(within, "a yield in a with or a try with finally");
+            } else {
+                how = Some(Yields::Lazily);
             }
-            self.l.out.eager.insert(path);
         }
         let mut code = self.enter(parameters, scope, name)?;
-        let yields = scope.yields && !context_manager;
+        let yields = how.is_some();
         // Of the function itself, not of one within.
         let kept = self.kept.take_if(|_| self.frames.len() == 1);
         if let Some(by) = &kept {
@@ -1411,10 +1414,12 @@ impl<'l, 'a> Body<'l, 'a> {
                  ctx.remember(kept, || {{\n"
             );
         }
-        self.generator.push(yields);
-        if yields {
-            code.push_str("let mut yielded: Vec<rt::Value> = Vec::new();\n");
-        }
+        self.generator.push(how);
+        code.push_str(match how {
+            Some(Yields::AtOnce) => "let mut yielded: Vec<rt::Value> = Vec::new();\n",
+            Some(Yields::Lazily) => "rt::lazy::generator(ctx, move |ctx, items| {\n",
+            None => "",
+        });
         let blocks = std::mem::take(&mut self.blocks);
         let handling = std::mem::take(&mut self.handling);
         let statements = if context_manager {
@@ -1432,10 +1437,12 @@ impl<'l, 'a> Body<'l, 'a> {
         code.push_str(&statements?);
         code.push_str(if context_manager {
             ""
-        } else if yields {
-            "Ok(rt::generator(yielded))\n"
         } else {
-            "Ok(rt::Value::None)\n"
+            match how {
+                Some(Yields::AtOnce) => "Ok(rt::generator(yielded))\n",
+                Some(Yields::Lazily) => "Ok(())\n})\n",
+                None => "Ok(rt::Value::None)\n",
+            }
         });
         if kept.is_some() {
             code.push_str("})\n");
@@ -2002,7 +2009,7 @@ impl<'l, 'a> Body<'l, 'a> {
             }
             Stmt::Expr(e) => match &*e.value {
                 Expr::StringLiteral(_) => String::new(),
-                Expr::Yield(y) if self.generator.last() == Some(&false) => {
+                Expr::Yield(y) if self.generator.last() == Some(&None) => {
                     if self.frames.len() > 1 || self.part != Part::Exit {
                         return self.syntax(stmt, "this yield of a context manager");
                     }
@@ -2011,16 +2018,22 @@ impl<'l, 'a> Body<'l, 'a> {
                 }
                 Expr::Yield(y) => {
                     let v = self.yielded(y.value.as_deref())?;
-                    format!("yielded.push({v});\n")
+                    match self.generator.last() {
+                        Some(Some(Yields::Lazily)) => format!("items.give({v})?;\n"),
+                        _ => format!("yielded.push({v});\n"),
+                    }
                 }
-                Expr::YieldFrom(y) if self.generator.last() == Some(&true) => {
+                Expr::YieldFrom(y) if matches!(self.generator.last(), Some(Some(_))) => {
                     let from = self.expr(&y.value)?;
-                    format!("yielded.extend(rt::iter(&{from})?.collect()?);\n")
+                    match self.generator.last() {
+                        Some(Some(Yields::Lazily)) => format!("items.give_all(&{from})?;\n"),
+                        _ => format!("yielded.extend(rt::iter(&{from})?.collect()?);\n"),
+                    }
                 }
                 value => format!("{};\n", self.expr(value)?),
             },
             Stmt::Return(r) => {
-                if self.generator.last() == Some(&true) {
+                if matches!(self.generator.last(), Some(Some(_))) {
                     if r.value.is_some() {
                         return self.syntax(stmt, "a value returned by a generator");
                     }
@@ -2224,8 +2237,11 @@ impl<'l, 'a> Body<'l, 'a> {
             format!("return Ok(rt::context::Entry::Left(rt::Flow::Return({value})));\n")
         } else if own && self.part == Part::Exit {
             format!("return Ok(rt::Flow::Return({value}));\n")
-        } else if self.generator.last() == Some(&true) {
-            "return Ok(rt::generator(yielded));\n".into()
+        } else if let Some(Some(how)) = self.generator.last() {
+            match how {
+                Yields::AtOnce => "return Ok(rt::generator(yielded));\n".into(),
+                Yields::Lazily => "return Ok(());\n".into(),
+            }
         } else {
             format!("return Ok({value});\n")
         }
@@ -3854,6 +3870,46 @@ fn entered(at: &str, inner: &str) -> String {
     format!(
         "let {at}: rt::R<rt::context::Entry> = (|| {{\n{inner}}})();\nlet {at} = match {at} {{\nOk(rt::context::Entry::At(at)) => at,\ndone => {{\nlet done = done.map(rt::context::Entry::left);\n"
     )
+}
+
+/// How a generator function gives its items.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Yields {
+    /// All of them are made when it is called, which has to be declared.
+    AtOnce,
+    /// Each when it is asked for.
+    Lazily,
+}
+
+/// The first statement with a `yield` in it that something surrounds which is
+/// to be done afterwards, however that ends.
+fn yields_within(stmt: &Stmt) -> Option<&Stmt> {
+    let surrounds = match stmt {
+        Stmt::With(_) => true,
+        Stmt::Try(t) => !t.finalbody.is_empty(),
+        _ => false,
+    };
+    if surrounds {
+        return yields(stmt).then_some(stmt);
+    }
+    match stmt {
+        Stmt::If(s) => {
+            let others = s.elif_else_clauses.iter().flat_map(|c| &c.body);
+            s.body.iter().chain(others).find_map(yields_within)
+        }
+        Stmt::For(s) => s.body.iter().chain(&s.orelse).find_map(yields_within),
+        Stmt::While(s) => s.body.iter().chain(&s.orelse).find_map(yields_within),
+        Stmt::Match(s) => s.cases.iter().flat_map(|c| &c.body).find_map(yields_within),
+        Stmt::Try(t) => {
+            let handled = t.handlers.iter().flat_map(|h| {
+                let ruff_python_ast::ExceptHandler::ExceptHandler(h) = h;
+                &h.body
+            });
+            let all = t.body.iter().chain(handled).chain(&t.orelse);
+            all.into_iter().find_map(yields_within)
+        }
+        _ => None,
+    }
 }
 
 /// Whether a statement of this function yields.

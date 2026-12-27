@@ -889,15 +889,10 @@ class M(Model):
 }
 
 #[test]
-fn a_generator_needs_a_declaration() {
+fn a_generator_runs_as_it_is_asked_unless_it_is_declared() {
     let (code, _, slag) = run(&config(&["shape.names"], ""));
-    assert_eq!(slag.len(), 1);
-    assert!(
-        slag[0].starts_with("generator_not_declared_eager:")
-            && slag[0].contains("shape.names.each"),
-        "{slag:?}"
-    );
-    assert!(code.contains("rt::call::not_lowered("));
+    assert!(slag.is_empty(), "{slag:?}");
+    assert!(code.contains("items.give(") && !code.contains("yielded.push("));
 
     let eager = "[generators.eager]\n'shape.names.each' = 'list() reads it to its end'";
     let (code, _, slag) = run(&config(&["shape.names"], eager));
@@ -2022,4 +2017,30 @@ class Again(Model):
     let f = body("m__f");
     assert!(f.contains("with more than one method below m"), "{f}");
     assert!(!f.contains("rt::call::installed"), "{f}");
+}
+
+/// What surrounds a `yield` and is to be done afterwards would not be done when
+/// nobody asks for the next item.
+#[test]
+fn a_yield_that_something_is_done_after_is_refused() {
+    let slag = |body: &str| {
+        let text = format!("def f(self):\n    for n in (1, 2):\n{body}\n");
+        let text = format!(
+            "class M(models.Model):\n    _name = 'm'\n    {}",
+            text.replace('\n', "\n    ")
+        );
+        let config = config(&["m.f"], "");
+        let read = |p: &str| Ok(if p == "base.py" { text.as_str() } else { "" }.to_owned());
+        let compiled = compile(&config, &read).unwrap();
+        format!("{:?}", report::report(&config, &compiled).slag)
+    };
+    let why = "a yield in a with or a try with finally";
+    let tried = |last: &str| {
+        slag(&format!(
+            "        try:\n            yield n\n        {last}:\n            self.x = n"
+        ))
+    };
+    assert!(tried("finally").contains(why));
+    assert!(slag("        with self.env.x():\n            yield n").contains(why));
+    assert_eq!(tried("except ValueError"), "[]");
 }

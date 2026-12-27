@@ -1,0 +1,70 @@
+//! Generator functions that run as far as they are asked to. Each has a stack of
+//! its own, which it leaves at a `yield` and comes back to for the next item, so
+//! that what it does falls between what its caller does just as in Python.
+
+use corosensei::stack::DefaultStack;
+use corosensei::{Coroutine, CoroutineResult, Yielder};
+
+use crate::{Ctx, Exc, Iter, R, Value, iter};
+
+/// What a generator may need, since methods call each other deeply and a debug
+/// build needs much for each. Memory is taken only for what is used of it.
+const STACK: usize = 128 << 20;
+
+/// A generator between two items.
+pub struct Generator(Option<Coroutine<(), Value, R<()>>>);
+
+/// Where a generator gives its items.
+pub struct Items<'a>(&'a Yielder<(), Value>);
+
+impl Items<'_> {
+    /// `yield item`.
+    pub fn give(&self, item: Value) -> R<()> {
+        self.0.suspend(item);
+        Ok(())
+    }
+
+    /// `yield from items`.
+    pub fn give_all(&self, items: &Value) -> R<()> {
+        let mut items = iter(items)?;
+        while let Some(item) = items.next()? {
+            self.give(item)?;
+        }
+        Ok(())
+    }
+}
+
+/// The result of a generator function: nothing of `run` happens before the
+/// first item is asked for.
+pub fn generator(ctx: &Ctx, run: impl FnOnce(&Ctx, &Items<'_>) -> R<()> + 'static) -> R {
+    let ctx = ctx.clone();
+    let stack = DefaultStack::new(STACK)
+        .map_err(|e| Exc::not_lowered(format!("no stack for a generator: {e}")))?;
+    let run = Coroutine::with_stack(stack, move |items: &Yielder<(), Value>, ()| {
+        run(&ctx, &Items(items))
+    });
+    Ok(Iter::Lazy(Generator(Some(run))).into_value())
+}
+
+impl Generator {
+    pub(crate) fn next(&mut self) -> R<Option<Value>> {
+        let Some(mut run) = self.0.take() else {
+            return Ok(None);
+        };
+        match run.resume(()) {
+            CoroutineResult::Yield(item) => {
+                self.0 = Some(run);
+                Ok(Some(item))
+            }
+            CoroutineResult::Return(done) => done.map(|()| None).map_err(ended_early),
+        }
+    }
+}
+
+/// A `StopIteration` that leaves a generator is an error, not its end.
+fn ended_early(e: Exc) -> Exc {
+    if &*e.kind == "StopIteration" {
+        return Exc::new("RuntimeError", "generator raised StopIteration");
+    }
+    e
+}
