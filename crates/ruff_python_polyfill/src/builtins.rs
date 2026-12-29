@@ -1016,7 +1016,7 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             _ => return Err(Exc::not_lowered("issubclass() of what is no model")),
         },
         "callable" => Value::Bool(match p.required("obj")? {
-            Value::Func(_) | Value::Class(_) | Value::ErrorClass(_) => true,
+            Value::Func(_) | Value::Class(_) | Value::ErrorClass(_) | Value::Env(_) => true,
             Value::Builtin(name) => name != "NotImplemented" && !name.starts_with("datetime.time."),
             of => crate::class::offers(&of, "__call__")?,
         }),

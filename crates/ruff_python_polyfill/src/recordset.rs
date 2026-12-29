@@ -818,6 +818,12 @@ mod tests {
         };
         let above = called(&env, by_name("su", Value::Bool(true))).unwrap();
         assert_eq!(seen(&above), (Some(7), true, 1));
+        let partial = by_name("su", Value::Bool(true)).pos(Value::Env(Rc::clone(&env)));
+        let partial = crate::builtins::call(&ctx, "functools.partial", partial).unwrap();
+        let Ok(Value::Env(later)) = crate::call::call(&ctx, &partial, crate::Args::new()) else {
+            panic!("no environment");
+        };
+        assert_eq!(seen(&later), (Some(7), true, 1));
         let same = called(&env, crate::Args::new()).unwrap();
         assert_eq!(seen(&same), (Some(7), false, 2));
         let first = called(&env, by_name("user", Value::Int(1))).unwrap();
