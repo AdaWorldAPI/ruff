@@ -841,6 +841,7 @@ pub fn root(base: &str) -> Option<Root> {
         "enum.Enum" => Root::Enum,
         "enum.IntEnum" => Root::IntEnum,
         "dict" => Root::Dict,
+        "float" => Root::Float,
         "typing.NamedTuple" => Root::NamedTuple,
         _ => return None,
     })

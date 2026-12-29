@@ -75,6 +75,7 @@ pub const NAMES: &[&str] = &[
     "iter",
     "itertools.chain",
     "itertools.chain.from_iterable",
+    "itertools.count",
     "itertools.islice",
     "itertools.repeat",
     "itertools.starmap",
@@ -102,6 +103,7 @@ pub const NAMES: &[&str] = &[
     "min",
     "next",
     "object",
+    "float.__new__",
     "object.__new__",
     "object.__setattr__",
     "odoo.Command.clear",
@@ -269,6 +271,7 @@ fn float_arg(value: &Value) -> R<f64> {
         Value::Float(f) => Ok(*f),
         Value::Int(i) => Ok(ops::float(*i)),
         Value::Bool(b) => Ok(f64::from(u8::from(*b))),
+        Value::Instance(i) if let Some(real) = i.real => Ok(real),
         other => Err(Exc::type_error(format!(
             "must be real number, not {}",
             other.type_name()
@@ -572,6 +575,7 @@ fn base64(bytes: &[u8]) -> String {
 
 fn round(value: &Value, digits: &Value) -> R {
     match (value, digits) {
+        (Value::Instance(i), _) if let Some(real) = i.real => round(&Value::Float(real), digits),
         (Value::Int(_) | Value::Bool(_), Value::None) => {
             ops::binary(Op::Add, value, &Value::Int(0))
         }
@@ -647,6 +651,9 @@ fn is_instance(ctx: &Ctx, value: &Value, class: &Value) -> R<bool> {
         }
         // A member of an `IntEnum` is one.
         Value::Builtin("int") if matches!(value, Value::Instance(i) if i.number.is_some()) => {
+            Ok(true)
+        }
+        Value::Builtin("float") if matches!(value, Value::Instance(i) if i.real.is_some()) => {
             Ok(true)
         }
         Value::Tuple(classes) => {
@@ -1124,6 +1131,7 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             Some(Value::Str(s)) => parse_int(&s)?,
             Some(v @ (Value::Int(_) | Value::Bool(_))) => ops::binary(Op::Add, &v, &Value::Int(0))?,
             Some(Value::Instance(i)) if let Some(n) = i.number => Value::Int(n),
+            Some(Value::Instance(i)) if let Some(real) = i.real => to_int(real.trunc())?,
             Some(v) => {
                 return Err(Exc::type_error(format!(
                     "int() argument must be a number, not '{}'",
@@ -1195,6 +1203,15 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 }
             };
             Value::Int(at.cast_signed() as i64)
+        }
+        "float.__new__" => {
+            let class = p.required("cls")?;
+            let number = match p.optional("x")? {
+                None => 0.0,
+                Some(Value::Str(s)) => float_arg(&parse_float(&s)?)?,
+                Some(v) => float_arg(&v)?,
+            };
+            crate::class::new_float(ctx, &class, number)?
         }
         "object.__new__" => crate::class::new(ctx, &p.required("cls")?)?,
         "object.__setattr__" => {
@@ -1304,6 +1321,14 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 )));
             }
         },
+        "itertools.count" => {
+            let start = p.optional("start")?.unwrap_or(Value::Int(0));
+            let step = p.optional("step")?.unwrap_or(Value::Int(1));
+            let (Value::Int(start), Value::Int(step)) = (&start, &step) else {
+                return Err(Exc::not_lowered("count() of what is no integer"));
+            };
+            Iter::Count(Some(*start), *step).into_value()
+        }
         "itertools.repeat" => {
             let object = p.required("object")?;
             let Some(times) = p.optional("times")? else {

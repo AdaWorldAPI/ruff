@@ -66,7 +66,10 @@ fn num(value: &Value) -> Option<Num> {
         Value::Bool(b) => Num::Int(i64::from(*b)),
         Value::Int(i) => Num::Int(*i),
         Value::Float(f) => Num::Float(*f),
-        Value::Instance(i) => Num::Int(i.number?),
+        Value::Instance(i) => match i.real {
+            Some(real) => Num::Float(real),
+            None => Num::Int(i.number?),
+        },
         _ => return None,
     })
 }

@@ -38,6 +38,8 @@ pub enum Iter {
     First(Rc<RefCell<Iter>>, usize),
     /// The same value so many times, or without an end.
     Repeat(Value, Option<i64>),
+    /// The next number, unless it leaves 64 bits, and how far it is to the one after.
+    Count(Option<i64>, i64),
     /// With the next index, unless it leaves 64 bits.
     Enumerate(Box<Iter>, Option<i64>),
     Zip {
@@ -231,6 +233,13 @@ impl Iter {
                 *left -= 1;
                 value.clone()
             }),
+            Self::Count(n, step) => {
+                let Some(at) = *n else {
+                    return Err(Exc::not_lowered("an integer beyond 64 bits"));
+                };
+                *n = at.checked_add(*step);
+                Some(Value::Int(at))
+            }
             Self::Enumerate(inner, n) => match inner.next()? {
                 Some(item) => {
                     let Some(at) = *n else {

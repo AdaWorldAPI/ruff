@@ -78,6 +78,7 @@ pub const NAMES: &[&str] = &[
     "setdefault",
     "sort",
     "split",
+    "splitlines",
     "start",
     "startswith",
     "strftime",
@@ -99,6 +100,27 @@ pub const NAMES: &[&str] = &[
 /// `str.isspace` of a character, and what `\s` of a pattern takes.
 pub(crate) fn is_space(c: char) -> bool {
     c.is_whitespace() || ('\x1c'..='\x1f').contains(&c)
+}
+
+/// The lines of a text, with what ends them if that is `kept`. More than a newline
+/// ends one, and at the end of the text none begins.
+fn lines(text: &str, kept: bool) -> Vec<&str> {
+    const ENDS: [char; 10] = [
+        '\n', '\r', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\u{85}', '\u{2028}', '\u{2029}',
+    ];
+    let (mut rest, mut out) = (text, Vec::new());
+    while !rest.is_empty() {
+        let end = rest.find(ENDS).unwrap_or(rest.len());
+        let (line, after) = rest.split_at(end);
+        let ended = match after.chars().next() {
+            Some('\r') if after.starts_with("\r\n") => 2,
+            Some(c) => c.len_utf8(),
+            None => 0,
+        };
+        out.push(if kept { &rest[..end + ended] } else { line });
+        rest = &rest[end + ended..];
+    }
+    out
 }
 
 /// The words of a text, of which the last of `most + 1` is all that is left; from
@@ -626,6 +648,10 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 // All that a text holds can be written so, whatever is to be
                 // done about what cannot.
                 Value::Bytes(s.as_bytes().into())
+            }
+            "splitlines" => {
+                let kept = p.optional("keepends")?.is_some_and(|v| v.truthy());
+                Value::list(lines(s, kept).into_iter().map(Value::str).collect())
             }
             "partition" | "rpartition" => {
                 // The separator has no name.

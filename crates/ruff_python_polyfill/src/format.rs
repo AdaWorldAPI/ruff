@@ -349,6 +349,7 @@ fn json_text(value: &Value, outer: &mut Vec<Value>, how: &Json) -> R<String> {
         Value::Bool(b) => b.to_string(),
         Value::Int(i) => i.to_string(),
         Value::Instance(i) if let Some(n) = i.number => n.to_string(),
+        Value::Instance(i) if let Some(real) = i.real => number(real),
         Value::Float(f) => number(*f),
         Value::Str(s) => json_quoted(s, how.ascii),
         Value::Tuple(_) | Value::List(_) => {
@@ -460,6 +461,7 @@ fn as_float(value: &Value) -> R<f64> {
         Value::Float(f) => Ok(*f),
         Value::Int(i) => Ok(crate::ops::float(*i)),
         Value::Bool(b) => Ok(f64::from(u8::from(*b))),
+        Value::Instance(i) if let Some(real) = i.real => Ok(real),
         other => Err(Exc::type_error(format!(
             "must be real number, not {}",
             other.type_name()
