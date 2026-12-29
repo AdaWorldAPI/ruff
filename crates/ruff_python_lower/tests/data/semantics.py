@@ -4,6 +4,7 @@ Every function named case_* takes nothing. `record.py` runs them on CPython and
 writes what they return, or the exception they raise.
 """
 import ast
+import base64
 import binascii
 import calendar
 import copy
@@ -3070,6 +3071,46 @@ def case_parts_of_an_address():
     out.append(urllib.parse.urlunsplit(('', '', '//p', 'q', '')))
     out.append([urllib.parse.unquote(text) for text in ('a%20b+c', '%C3%A9é%', '%zz%4', '%ff')])
     out.append(urllib.parse.unquote('%2E%2e/x', errors='strict'))
+    return out
+
+
+def case_a_token_of_bytes():
+    at = datetime(2026, 12, 29, 9, 30, 15, 250000)
+    stamp = int(at.timestamp())
+    said = json.dumps([5, [], None, 'signup é'])
+    signed = hashlib.sha256(said.encode()).hexdigest()
+    token = b"\x01" + stamp.to_bytes(8, 'little') + bytes.fromhex(signed) + said.encode()
+    out = [at.timestamp(), datetime(1969, 12, 31).timestamp(), base64.urlsafe_b64encode(token).decode().rstrip('=')]
+    out.append(max(map(datetime.timestamp, [at, datetime(1970, 1, 1)])))
+    out.append([base64.urlsafe_b64encode(given) for given in (b'', b'a', b'ab', b'abc', b'\xff\xfe\xfd')])
+    out.append([(258).to_bytes(2, 'big'), (0).to_bytes(0, 'big'), (255).to_bytes(), (2 ** 62).to_bytes(8, 'big'), bytes.fromhex('00fF')])
+    out.append([(1).to_bytes(1, 'big', signed=False), bytes.fromhex(Markup('00ff')), datetime(1, 1, 2).timestamp()])
+    for number, length, order in (
+        (256, 1, 'big'), (1, 0, 'big'), (-1, 1, 'big'), (1, 1, 'middle'), (-1, 1, 'middle'),
+        (256, 1, 'middle'), (1, -1, 'middle'), (-1, -1, 'big'),
+    ):
+        try:
+            number.to_bytes(length, order)
+        except (OverflowError, ValueError) as e:
+            out.append(str(e))
+    try:
+        datetime(1, 1, 1, 23).timestamp()
+    except ValueError as e:
+        out.append(str(e))
+    refused = 0
+    try:
+        (-1).to_bytes(1, 'big', False)
+    except TypeError:
+        refused += 1
+    try:
+        bytes.fromhex(string='00')
+    except TypeError:
+        refused += 1
+    try:
+        bytes.fromhex('00', '00')
+    except TypeError:
+        refused += 1
+    out.append(refused)
     return out
 
 

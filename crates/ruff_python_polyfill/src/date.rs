@@ -643,10 +643,25 @@ fn strptime(text: &str, format: &str) -> R<DateTime> {
     DateTime::new(date, [part('H', 0), part('M', 0), part('S', 0), 0])
 }
 
+/// The seconds since 1970 where the process has its zone, which is UTC as for
+/// `now()`.
+fn timestamp(at: &DateTime) -> R {
+    // Python also looks at the day before, for a zone that changes.
+    if at.date.ordinal() == 1 {
+        return Err(Exc::new("ValueError", "year 0 is out of range"));
+    }
+    let [hour, minute, second, micro] = at.parts();
+    let days = at.date.ordinal() - Date::new(1970, 1, 1)?.ordinal();
+    let seconds = days * 86_400 + hour * 3600 + minute * 60 + second;
+    #[expect(clippy::cast_precision_loss)]
+    Ok(Value::Float(seconds as f64 + micro as f64 / 1e6))
+}
+
 /// `datetime.name(...)`; `None` when a time has no such method here.
 pub(crate) fn moment(at: &DateTime, name: &'static str, p: &mut Params) -> R<Option<Value>> {
     Ok(Some(match name {
         "date" => Value::Date(at.date),
+        "timestamp" => timestamp(at)?,
         // Of a time of day only midnight is here.
         "time" if at.parts() == [0; 4] => Value::Builtin("datetime.time.min"),
         "isoformat" => Value::str(at.to_string().replacen(' ', "T", 1)),
@@ -798,6 +813,10 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
             let zone = p.optional("tz")?.filter(|zone| !zone.is_none());
             Value::DateTime(Rc::new(ctx.host.now(zone.as_ref())?))
         }
+        "datetime.datetime.timestamp" => match p.positional_only() {
+            Some(Value::DateTime(at)) => timestamp(&at)?,
+            _ => return Err(Exc::type_error("timestamp() of what is no datetime")),
+        },
         // Midnight, which is the least time of day.
         "datetime.datetime.min.time" => {
             p.nothing_left()?;

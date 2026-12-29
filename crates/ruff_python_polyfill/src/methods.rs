@@ -83,6 +83,8 @@ pub const NAMES: &[&str] = &[
     "strftime",
     "strip",
     "sub",
+    "timestamp",
+    "to_bytes",
     "toordinal",
     "total_seconds",
     "union",
@@ -772,6 +774,44 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
         }
         Value::Float(f) if name == "is_integer" => Value::Bool(f.is_finite() && f.fract() == 0.0),
         Value::Int(_) if name == "is_integer" => Value::Bool(true),
+        Value::Int(i) if name == "to_bytes" => {
+            let length = p.optional("length")?.unwrap_or(Value::Int(1));
+            let order = p.optional("byteorder")?.unwrap_or(Value::str("big"));
+            let signed = p
+                .keyword_only("signed")
+                .is_some_and(|signed| signed.truthy());
+            p.nothing_left()?;
+            let (Value::Int(length), Value::Str(order)) = (&length, &order) else {
+                return Err(Exc::not_lowered("to_bytes() of these"));
+            };
+            // Python looks at the order first, then at the length.
+            if !matches!(&**order, "little" | "big") {
+                let why = "byteorder must be either 'little' or 'big'";
+                return Err(Exc::new("ValueError", why));
+            }
+            if *length < 0 {
+                let why = "length argument must be non-negative";
+                return Err(Exc::new("ValueError", why));
+            }
+            if signed {
+                return Err(Exc::not_lowered("to_bytes() with a sign"));
+            }
+            let number = u64::try_from(*i)
+                .map_err(|_| Exc::new("OverflowError", "can't convert negative int to unsigned"))?;
+            let Ok(length @ 0..=8) = usize::try_from(*length) else {
+                return Err(Exc::not_lowered(format!("to_bytes() of {length} bytes")));
+            };
+            let all = number.to_le_bytes();
+            let (bytes, left) = all.split_at(length);
+            if left.iter().any(|byte| *byte != 0) {
+                return Err(Exc::new("OverflowError", "int too big to convert"));
+            }
+            let mut bytes = bytes.to_vec();
+            if &**order == "big" {
+                bytes.reverse();
+            }
+            Value::Bytes(bytes.into())
+        }
         _ => return Err(missing()),
     };
     p.finish()?;
