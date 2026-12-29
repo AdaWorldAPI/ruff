@@ -1641,20 +1641,28 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 Value::List(_) | Value::Tuple(_) => query,
                 _ => return Err(Exc::not_lowered("urlencode() of these")),
             };
-            let pair = |pair: Value| match &iter(&pair)?.collect()?[..] {
-                [key, value] => Ok((key.clone(), value.clone())),
-                _ => Err(Exc::not_lowered("urlencode() of what are no pairs")),
-            };
-            let pairs = iter(&pairs)?.collect()?.into_iter().map(pair);
-            let pairs = pairs.collect::<R<Vec<_>>>()?;
             let quoted = |value: &Value| match value {
                 Value::Bytes(bytes) => quote_plus(bytes),
                 value => quote_plus(crate::format::str(value).as_bytes()),
             };
-            let parts = pairs
-                .iter()
-                .map(|(key, value)| format!("{}={}", quoted(key), quoted(value)));
-            Value::str(parts.collect::<Vec<_>>().join("&"))
+            // One after the other, as what makes a text of one may change the next.
+            let mut parts = Vec::new();
+            let mut pairs = iter(&pairs)?;
+            while let Some(pair) = pairs.next()? {
+                // Python looks at the first only.
+                if parts.is_empty() && !matches!(pair, Value::Tuple(_)) {
+                    let why = "not a valid non-string sequence or mapping object";
+                    return Err(Exc::type_error(why));
+                }
+                let (Value::Tuple(_) | Value::List(_)) = &pair else {
+                    return Err(Exc::not_lowered("urlencode() of what are no pairs"));
+                };
+                let [key, value] = &iter(&pair)?.collect()?[..] else {
+                    return Err(Exc::new("ValueError", "expected 2 values to unpack"));
+                };
+                parts.push(format!("{}={}", quoted(key), quoted(value)));
+            }
+            Value::str(parts.join("&"))
         }
         "urllib.parse.urlsplit" => {
             let Value::Str(url) = p.required("url")? else {
