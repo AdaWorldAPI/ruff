@@ -47,6 +47,8 @@ pub enum Root {
     IntEnum,
     /// `dict`: an object of the class is a dictionary too.
     Dict,
+    /// `float`: an object of the class is a number too.
+    Float,
     /// `typing.NamedTuple`: an object of the class is a tuple of what its fields
     /// have.
     NamedTuple,
@@ -448,15 +450,22 @@ pub struct Instance {
     pub attrs: RefCell<IndexMap<Rc<str>, Value>>,
     /// The number that a member of an `IntEnum` is.
     pub number: Option<i64>,
+    /// The number that an object is whose class derives from `float`.
+    pub real: Option<f64>,
     within: Within,
 }
 
 impl Instance {
     fn new(ctx: &Ctx, class: &'static Class, number: Option<i64>) -> Rc<Self> {
-        Rc::new(Self {
+        Rc::new(Self::plain(ctx, class, number))
+    }
+
+    fn plain(ctx: &Ctx, class: &'static Class, number: Option<i64>) -> Self {
+        Self {
             class,
             attrs: RefCell::default(),
             number,
+            real: None,
             within: Within {
                 host: Rc::downgrade(&ctx.host),
                 globals: Rc::downgrade(&ctx.globals),
@@ -465,7 +474,7 @@ impl Instance {
                 classes: ctx.classes,
                 python_minor: ctx.python_minor,
             },
-        })
+        }
     }
 
     fn ctx(&self) -> R<Ctx> {
@@ -784,6 +793,7 @@ pub fn super_attr(ctx: &Ctx, of: &str, first: &Value, name: &str) -> R {
     // What `object` has.
     let first = first.clone();
     Ok(match name {
+        "__new__" if class.root == Root::Float => Value::Builtin("float.__new__"),
         "__new__" => Value::Builtin("object.__new__"),
         "__init__" => func(name, |_, args: Args| {
             if args.pos.is_empty() && args.kw.is_empty() {
@@ -832,6 +842,21 @@ pub(crate) fn new(ctx: &Ctx, class: &Value) -> R {
     }
 }
 
+/// `float.__new__(class, number)`.
+pub(crate) fn new_float(ctx: &Ctx, class: &Value, number: f64) -> R {
+    match class {
+        Value::Class(class) if class.root == Root::Float => {
+            let mut made = Instance::plain(ctx, class, None);
+            made.real = Some(number);
+            Ok(Value::Instance(Rc::new(made)))
+        }
+        other => Err(Exc::not_lowered(format!(
+            "float.__new__ of {}",
+            crate::format::repr(other)
+        ))),
+    }
+}
+
 /// `class(...)`.
 pub(crate) fn construct(ctx: &Ctx, class: &'static Class, args: Args) -> R {
     let own = Value::Class(class);
@@ -860,6 +885,11 @@ pub(crate) fn construct(ctx: &Ctx, class: &'static Class, args: Args) -> R {
             let mut args = args.clone();
             args.pos.insert(0, own);
             (make.f)(ctx, args)?
+        }
+        None if class.root == Root::Float => {
+            let mut args = args.clone();
+            args.pos.insert(0, own);
+            crate::builtins::call(ctx, "float.__new__", args)?
         }
         None if init.is_none() && !(args.pos.is_empty() && args.kw.is_empty()) => {
             let message = format!("{}() takes no arguments", class.short());
@@ -1035,7 +1065,7 @@ pub(crate) fn equal(a: &Value, b: &Value, shown: bool) -> bool {
         }
         // Numbers, or the same object.
         let number = |v: &Value| match v {
-            Value::Instance(i) => i.number.map(Value::Int),
+            Value::Instance(i) => i.number.map(Value::Int).or(i.real.map(Value::Float)),
             v => Some(v.clone()),
         };
         Ok(crate::ops::is(a, b)
@@ -1066,6 +1096,9 @@ pub(crate) fn check_hashable(value: &Value) -> R<()> {
         // It has the hash of the tuple, which it is equal to.
         crate::value::Key::new(tuple)?;
         return Err(Exc::not_lowered("the hash of a NamedTuple"));
+    }
+    if i.real.is_some() {
+        return Err(Exc::not_lowered(format!("the hash of a {}", i.class.name)));
     }
     let ctx = i.ctx()?;
     let place = |name| -> R<Option<usize>> {
@@ -1121,7 +1154,7 @@ pub(crate) fn truthy(value: &Value) -> bool {
         if let Some(length) = len(value)? {
             return Ok(length != 0);
         }
-        Ok(!matches!(value, Value::Instance(i) if i.number == Some(0)))
+        Ok(!matches!(value, Value::Instance(i) if i.number == Some(0) || i.real == Some(0.0)))
     };
     kept(decide(), true)
 }
@@ -1137,6 +1170,9 @@ pub(crate) fn text(value: &Value, name: &str) -> String {
         let Value::Instance(i) = value else {
             return Ok(String::new());
         };
+        if let Some(real) = i.real {
+            return Ok(crate::format::repr(&Value::Float(real)));
+        }
         let attrs = i.attrs.borrow();
         let shown = |attr| attrs.get(attr).map(crate::format::repr).unwrap_or_default();
         let item = attrs.get("name").map(crate::format::str);

@@ -1627,6 +1627,13 @@ impl<'l, 'a> Body<'l, 'a> {
         Ok(code)
     }
 
+    /// A value that is made once, for the default `e`.
+    fn kept(&self, e: &Expr, made: &str) -> String {
+        let module = &self.l.slice.modules[self.module].name;
+        let key = format!("{module}#{}", e.range().start().to_u32());
+        format!("ctx.global({key:?}, |ctx| Ok({made}))?")
+    }
+
     /// A literal whose value does not depend on when it is evaluated and that
     /// nothing can change. So is a lambda that takes nothing from outside, as a
     /// default of a function that is defined once.
@@ -1685,13 +1692,14 @@ impl<'l, 'a> Body<'l, 'a> {
                     .map(|e| self.literal(e))
                     .collect::<Result<_, _>>()?;
                 // Every call gets the same one.
-                let module = &self.l.slice.modules[self.module].name;
-                let key = format!("{module}#{}", t.range().start().to_u32());
-                Ok(format!(
-                    "ctx.global({key:?}, |ctx| Ok(rt::Value::tuple(vec![{}])))?",
-                    parts.join(", ")
-                ))
+                let made = format!("rt::Value::tuple(vec![{}])", parts.join(", "));
+                Ok(self.kept(e, &made))
             }
+            // One that is empty at the first call, and that every call gets.
+            Expr::Dict(d) if d.items.is_empty() => {
+                Ok(self.kept(e, "rt::Value::dict(rt::Dict::default())"))
+            }
+            Expr::List(l) if l.elts.is_empty() => Ok(self.kept(e, "rt::Value::list(Vec::new())")),
             _ => self.syntax(e, "a parameter default that is not a literal"),
         }
     }

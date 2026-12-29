@@ -318,12 +318,49 @@ fn text(value: &Value) -> R<Rc<str>> {
     }
 }
 
+/// `re.sub` of bytes, each of which is looked at as the character of its number.
+/// A class such as `\w` has only ASCII in it there, and an escape or a group with
+/// flags is not taken.
+fn in_bytes(ctx: &Ctx, name: &str, pattern: &[u8], p: &mut Params) -> R {
+    let chars = |bytes: &[u8]| -> String { bytes.iter().map(|b| char::from(*b)).collect() };
+    let pattern = chars(pattern);
+    if name != "sub" || pattern.contains('\\') || pattern.contains("(?") {
+        return Err(Exc::not_lowered(format!(
+            "re.{name}() of the bytes {pattern:?}"
+        )));
+    }
+    let (by, whole) = (p.required("repl")?, p.required("string")?);
+    let (by, whole) = match (&by, &whole) {
+        (Value::Bytes(by), Value::Bytes(whole)) => (chars(by), chars(whole)),
+        (_, Value::Str(_) | Value::Markup(_)) => {
+            let why = "cannot use a bytes pattern on a string-like object";
+            return Err(Exc::type_error(why));
+        }
+        _ => return Err(Exc::not_lowered("this replacement in bytes")),
+    };
+    let mut args = Args::new().pos(Value::str(by)).pos(Value::str(whole));
+    if let Some(count) = p.optional("count")? {
+        args = args.pos(count);
+    }
+    let done = method(ctx, &pattern, name, &mut Params::new("sub", args))?;
+    let Some(Value::Str(done)) = done else {
+        return Err(Exc::not_lowered("this replacement in bytes"));
+    };
+    // Each is one of those that were put in.
+    let bytes = done.chars().map(|c| u8::try_from(c).unwrap_or(b'?'));
+    Ok(Value::Bytes(bytes.collect()))
+}
+
 /// A function of `re`; `None` when it is none of them.
 pub(crate) fn function(ctx: &Ctx, name: &str, p: &mut Params) -> R<Option<Value>> {
     let Some(name) = name.strip_prefix("re.") else {
         return Ok(None);
     };
-    let given = pattern(&p.required("pattern")?)?;
+    let given = p.required("pattern")?;
+    if let Value::Bytes(given) = &given {
+        return in_bytes(ctx, name, given, p).map(Some);
+    }
+    let given = pattern(&given)?;
     if name == "escape" {
         let special = |c| "()[]{}?*+-|^$\\.&~# \t\n\r\x0b\x0c".contains(c);
         let mut out = String::new();

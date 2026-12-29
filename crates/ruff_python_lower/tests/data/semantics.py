@@ -1214,6 +1214,30 @@ def case_re_findall_and_sub():
     ]
 
 
+def case_str_splitlines():
+    text = 'a\r\nb\n\rc\x0bd\x0ce\x1cf\x1dg\x1eh\x1fi\x85j\u2028k\u2029\n'
+    return [text.splitlines(), text.splitlines(keepends=True), ''.splitlines(), '\n'.splitlines(True), 'x'.splitlines(), '\n\nx'.splitlines()]
+
+
+def case_itertools_count():
+    numbers, back = itertools.count(1), itertools.count(start=3, step=-2)
+    named = [(word, next(numbers)) for word in ('a', 'b')]
+    return named, next(numbers), [next(back) for _ in range(3)], list(zip(itertools.count(), 'xy')), list(itertools.islice(numbers, 2))
+
+
+def case_re_sub_of_bytes():
+    kept = '[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]'.encode()
+    every = bytes(range(256))
+    return [
+        re.sub(kept, b'', every), re.sub(kept, b'', 'a\x00é\x1f€\x7f\U0001f600'.encode()), re.sub(b'[\xe0-\xff]', b'<\\g<0>>', every[220:240]),
+        re.sub(b'a|\xe9', b'-', b'a\xe9ba', count=2), re.sub(b'.', b'x', b'a\n\xff'),
+    ]
+
+
+def case_re_sub_of_bytes_in_a_text():
+    return re.sub(b'a', b'', 'a')
+
+
 def case_re_no_such_group():
     return re.match('a', 'a').group('b')
 
@@ -3120,6 +3144,47 @@ def case_a_token_of_bytes():
     except TypeError:
         refused += 1
     out.append(refused)
+    return out
+
+
+def collected(item, into=[], *, by={}, plain={}):
+    into.append(item)
+    by[item] = len(into)
+    return list(into), dict(by), plain
+
+
+def case_a_default_that_calls_share():
+    out = [collected('a'), collected('b'), collected('c', [1]), collected('d', by={})]
+    return out + [collected('e')[2] is collected('f')[2]]
+
+
+class Shown(float):
+    def __new__(cls, value, digits=2):
+        return super().__new__(cls, value)
+
+    def __init__(self, value, digits=2):
+        self.digits = digits
+
+    def __str__(self):
+        return '%.*f' % (self.digits, float(self))
+
+
+class Bare(float):
+    pass
+
+
+def case_a_class_of_floats():
+    a, b, nothing = Shown(1.255, digits=1), Shown(3), Shown(0)
+    out = [str(a), str(b), f'{b}', '%s' % a, repr(a), a.digits, b.digits, float(a), int(b), round(a, 1), round(b)]
+    out += [a + b, a * 2, 1 - a, -b, abs(Shown(-2.5)), sum([a, b, 1]), max(a, b) is b, a < b, b >= 3, b == 3, a == 1, a == Shown(1.255)]
+    out += [bool(a), bool(nothing), isinstance(a, float), isinstance(a, Shown), isinstance(1.5, Shown), isinstance(a, int), '%.3f' % a, f'{a:.2f}']
+    out += [json.dumps({'a': a}), type(a) is Shown, type(a + b) is float]
+    bare = Bare('2.5')
+    out += [str(bare), repr(bare), bare / 2, Bare() == 0, [bare], sorted([b, a, bare])[0] is a]
+    try:
+        Shown('x')
+    except ValueError as e:
+        out.append(str(e))
     return out
 
 
