@@ -196,6 +196,7 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("IndexError", "LookupError"),
     ("KeyError", "LookupError"),
     ("LookupError", "Exception"),
+    ("MemoryError", "Exception"),
     ("NameError", "Exception"),
     ("NotImplementedError", "RuntimeError"),
     ("OverflowError", "ArithmeticError"),

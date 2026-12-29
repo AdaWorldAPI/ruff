@@ -1744,7 +1744,7 @@ fn bytes(ctx: &Ctx, source: Option<Value>, how: (Option<Value>, Option<Value>)) 
 /// The most zeros that a program gets at once, 256 MiB. Rust ends the process
 /// when there is no room for a shared slice, so what a program can ask for by a
 /// number stays within what any other value here may take.
-const MOST_BYTES: usize = 1 << 28;
+pub(crate) const MOST_BYTES: usize = 1 << 28;
 
 /// So many zeros, as far as there is room for them.
 fn zeros(size: i64) -> R<Rc<[u8]>> {

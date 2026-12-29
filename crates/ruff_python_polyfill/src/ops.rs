@@ -280,16 +280,14 @@ fn repeat<T: Clone>(items: &[T], n: usize, too_long: Option<&str>) -> R<Vec<T>> 
         Some(what) => Exc::new("OverflowError", what),
         None => Exc::new("MemoryError", ""),
     })?;
-    let mut out = Vec::new();
-    // Twice, since the value keeps a copy of its own.
-    if len
-        .checked_mul(2)
-        .is_none_or(|room| out.try_reserve_exact(room).is_err())
-    {
-        return Err(Exc::new("MemoryError", ""));
+    let size = len * size_of::<T>();
+    if size > crate::builtins::MOST_BYTES {
+        // Python has them when there is room, and an error when there is none.
+        let room = Vec::<u8>::new().try_reserve_exact(size);
+        room.map_err(|_| Exc::new("MemoryError", ""))?;
+        return Err(Exc::not_lowered(format!("{size} bytes at once")));
     }
-    out.extend(items.iter().cycle().take(len).cloned());
-    Ok(out)
+    Ok(items.iter().cycle().take(len).cloned().collect())
 }
 
 fn repeat_text(text: &str, n: usize) -> R<String> {

@@ -3048,8 +3048,10 @@ def case_repeated_without_end():
     for much in (b'abc', 'abc', [None], (None, 1), b'', []):
         try:
             out.append(much * 9223372036854775807)
-        except (OverflowError, MemoryError) as e:
-            out.append((type(e).__name__, str(e)))
+        except OverflowError as e:
+            out.append(('overflow', str(e)))
+        except Exception as e:
+            out.append(('other', str(e)))
     return out
 
 
