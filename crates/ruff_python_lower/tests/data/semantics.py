@@ -20,6 +20,7 @@ import re
 import sys
 import textwrap
 import types
+import urllib.parse
 from collections import Counter, defaultdict, deque
 from collections.abc import Iterable, Sized
 from contextlib import ExitStack, contextmanager, nullcontext
@@ -3056,6 +3057,19 @@ def case_a_function_has_attributes():
         out.append(counted.missing)
     except AttributeError as e:
         out.append(str(e))
+    return out
+
+
+def case_parts_of_an_address():
+    out = []
+    for url in ('https://odoo.example:8069/a/b?c=d&e#f?g#h', '/web/image/1', '//host/x', 'HTTP:x', 'mailto:a@b', '1a:b', ':x', '?q', '#', '', '  /a\tb\n', 'http://h?x/y', 'a.b+c-d:/e', 'http:', 'x y:z', 'svn:p', 'foo:p', 'http:////x', 'é:x'):
+        scheme, host, path, query, fragment = urllib.parse.urlsplit(url)
+        parts = (scheme, host, path, query, fragment)
+        out.append([list(parts), urllib.parse.urlunsplit(parts)])
+    out.append(urllib.parse.urlunsplit(['http', 'h', 'p', '', 'f']))
+    out.append(urllib.parse.urlunsplit(('', '', '//p', 'q', '')))
+    out.append([urllib.parse.unquote(text) for text in ('a%20b+c', '%C3%A9é%', '%zz%4', '%ff')])
+    out.append(urllib.parse.unquote('%2E%2e/x', errors='strict'))
     return out
 
 
