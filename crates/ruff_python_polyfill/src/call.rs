@@ -386,12 +386,23 @@ type Body = dyn Fn(&Ctx, Args) -> R;
 pub struct Func {
     pub name: Rc<str>,
     pub f: Rc<Body>,
+    /// The attributes that it was given. A bound method takes none.
+    pub(crate) given: Option<Given>,
 }
+
+type Given = Rc<RefCell<Vec<(Rc<str>, Value)>>>;
 
 /// The name of what `functools.partial()` makes.
 pub(crate) const PARTIAL: &str = "functools.partial";
 
 impl Func {
+    /// An attribute that it was given.
+    pub(crate) fn given(&self, name: &str) -> Option<Value> {
+        let given = self.given.as_ref()?.borrow();
+        let found = given.iter().find(|(known, _)| **known == *name);
+        found.map(|(_, value)| value.clone())
+    }
+
     /// Whether an instance passes itself when it is asked for this attribute of
     /// its class. A partial function is an object, which nobody binds.
     pub(crate) fn is_bound(&self) -> bool {
@@ -403,6 +414,16 @@ pub fn func(name: &str, f: impl Fn(&Ctx, Args) -> R + 'static) -> Value {
     Value::Func(Func {
         name: name.into(),
         f: Rc::new(f),
+        given: Some(Rc::default()),
+    })
+}
+
+/// A method of a value, bound to it.
+pub(crate) fn bound(name: &str, f: impl Fn(&Ctx, Args) -> R + 'static) -> Value {
+    Value::Func(Func {
+        name: name.into(),
+        f: Rc::new(f),
+        given: None,
     })
 }
 

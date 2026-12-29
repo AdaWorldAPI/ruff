@@ -1653,6 +1653,10 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
         }
         Value::Field(field) => crate::class::field_named(ctx, value, field, name)?
             .ok_or_else(|| ops::no_attribute(value, name)),
+        // One that it was not given may be Python's own.
+        Value::Func(f) if f.given(name).is_some() => {
+            f.given(name).ok_or_else(|| ops::no_attribute(value, name))
+        }
         Value::Env(_) | Value::Fields(..) | Value::Func(_) | Value::Builtin(_) => Err(
             Exc::not_lowered(format!("getattr({}, '{name}')", value.type_name())),
         ),

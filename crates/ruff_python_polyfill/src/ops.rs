@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use crate::call::{Args, Ctx, call};
+use crate::call::{Args, Ctx, Func, call};
 use crate::class;
 use crate::iter::Part;
 use crate::value::{Dict, Exc, Key, R, Set, Value};
@@ -1058,6 +1058,7 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
         Value::Func(f) if name == "__name__" => {
             Ok(Value::str(f.name.rsplit('.').next().unwrap_or(&f.name)))
         }
+        Value::Func(f) => f.given(name).ok_or_else(|| no_attribute(value, name)),
         Value::Records(r) => crate::recordset::attr(ctx, r, name),
         Value::Error(e) if e.given.borrow().iter().any(|(known, _)| **known == *name) => {
             let given = e.given.borrow();
@@ -1097,7 +1098,7 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
                 && (name != "__contains__" || crate::methods::holds(other)) =>
         {
             let bound = other.clone();
-            Ok(crate::call::func(name, move |ctx, args| {
+            Ok(crate::call::bound(name, move |ctx, args| {
                 crate::methods::call(ctx, &bound, name, args)
             }))
         }
@@ -1134,6 +1135,21 @@ pub fn setattr(ctx: &Ctx, target: &Value, name: &str, value: Value) -> R<()> {
     let r = match target {
         Value::Records(r) => r,
         Value::Class(_) | Value::Instance(_) => return class::setattr(ctx, target, name, value),
+        // So does a function; what it has of its own is not set here.
+        Value::Func(f) if name.starts_with("__") => {
+            return Err(Exc::not_lowered(format!(
+                "{name} of the function {}",
+                f.name
+            )));
+        }
+        Value::Func(Func {
+            given: Some(given), ..
+        }) => {
+            let mut given = given.borrow_mut();
+            given.retain(|(known, _)| **known != *name);
+            given.push((name.into(), value));
+            return Ok(());
+        }
         // An exception keeps what it is given.
         Value::Error(e) => {
             let mut given = e.given.borrow_mut();
