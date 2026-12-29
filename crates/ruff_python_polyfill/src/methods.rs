@@ -28,6 +28,7 @@ pub const NAMES: &[&str] = &[
     "extend",
     "find",
     "findall",
+    "finditer",
     "format",
     "fullmatch",
     "get",

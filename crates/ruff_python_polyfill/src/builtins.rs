@@ -142,6 +142,7 @@ pub const NAMES: &[&str] = &[
     "re.compile",
     "re.escape",
     "re.findall",
+    "re.finditer",
     "re.fullmatch",
     "re.match",
     "re.search",

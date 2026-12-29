@@ -2968,6 +2968,18 @@ def case_choices_and_items_of_a_text():
     return out
 
 
+def case_each_match_of_a_text():
+    out = []
+    pattern = re.compile(r'\{\{(.+?)(\|\|\|\s*(.*?))?\}\}')
+    for text in ('{{ é }} and {{ b ||| c }}!', '{{}}', ''):
+        out.append([(m.start(), m.end(), m.group(1), m.group(3)) for m in pattern.finditer(text)])
+    found = re.finditer('x*', 'axb')
+    out.append(next(found).group())
+    out.append([m.start() for m in found])
+    out.append(next(found, 'no more'))
+    return out
+
+
 def case_repr_of_what_is_not_printed():
     return ['a\xa0b', '\u202f', '\ufeff', 'a\u200d\u200c', '\u2028', '\u20dd', '\x7f\x00', '\xad', '\ue000', '\u0378', '\U000e0001', 'e\u0301', '\u0301', 'é €😀', {'\u3000': "it's\u200b"}]
 
