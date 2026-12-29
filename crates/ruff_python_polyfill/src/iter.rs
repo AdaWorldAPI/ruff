@@ -393,13 +393,15 @@ pub(crate) fn goes_on(value: &Value) -> bool {
         }
     }
     let mut open = vec![value.clone()];
-    // What holds itself is looked at once.
+    // What holds itself, or is held several times, is looked at once.
     let mut seen = HashSet::new();
     while let Some(value) = open.pop() {
         match &value {
             Value::Iter(items) if within(&items.borrow()) => return true,
-            Value::Tuple(items) => open.extend(items.iter().cloned()),
-            Value::List(items) if seen.insert(Rc::as_ptr(items).cast::<()>()) => {
+            Value::Tuple(items) if seen.insert(Rc::as_ptr(items).cast::<()>()) => {
+                open.extend(items.iter().cloned());
+            }
+            Value::List(items) if seen.insert(Rc::as_ptr(items).cast()) => {
                 open.extend(items.borrow().iter().cloned());
             }
             Value::Dict(items) if seen.insert(Rc::as_ptr(items).cast()) => {
