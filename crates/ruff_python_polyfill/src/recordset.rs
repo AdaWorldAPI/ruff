@@ -47,6 +47,28 @@ fn with_env(r: &Records, env: Env) -> Value {
     Value::records(&r.model, r.ids.to_vec(), Rc::new(env))
 }
 
+/// `env(user=user, su=su)`. Whoever becomes the superuser leaves the defaults
+/// behind that the context has for new records.
+pub(crate) fn again(ctx: &Ctx, env: &Env, user: Option<i64>, su: Option<bool>) -> Env {
+    let mut out = env.clone();
+    let default = |key: &Value| matches!(key, Value::Str(key) if key.starts_with("default_"));
+    if su == Some(true) && !env.su && env.context.map.keys().any(|key| default(&key.0)) {
+        let mut context = (*env.context).clone();
+        context.map.retain(|key, _| !default(&key.0));
+        out.context = Rc::new(context);
+    }
+    out.user = user.or(env.user);
+    out.su = su.unwrap_or(user.is_none() && env.su);
+    if !out.su {
+        // The first user is always the superuser.
+        out.su = match out.user {
+            Some(user) => user == 1,
+            None => matches!(ctx.host.env_attr(&out, "uid"), Ok(Value::Int(1))),
+        };
+    }
+    out
+}
+
 pub(crate) fn singles(r: &Records) -> Vec<Value> {
     r.ids.iter().map(|id| with_ids(r, vec![*id])).collect()
 }
@@ -402,13 +424,14 @@ pub(crate) fn native(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args)
                 .collect();
             with_ids(r, ids)
         }
-        "sudo" => with_env(
-            r,
-            Env {
-                su: p.optional("flag")?.is_none_or(|v| v.truthy()),
-                ..(*r.env).clone()
-            },
-        ),
+        "sudo" => {
+            let su = p.optional("flag")?.is_none_or(|v| v.truthy());
+            if su == r.env.su {
+                p.finish()?;
+                return Ok(Value::Records(Rc::clone(r)));
+            }
+            with_env(r, again(ctx, &r.env, None, Some(su)))
+        }
         "with_context" => {
             let base = p.positional_only().filter(|ctx| !ctx.is_none());
             let base = base.unwrap_or_else(|| Value::FrozenDict(Rc::clone(&r.env.context)));
@@ -438,15 +461,7 @@ pub(crate) fn native(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args)
                 Value::Records(user) if user.ids.len() == 1 => user.ids[0],
                 _ => return Err(Exc::type_error("with_user() takes a user")),
             };
-            with_env(
-                r,
-                Env {
-                    // The first user is always the superuser.
-                    su: user == 1,
-                    user: Some(user),
-                    ..(*r.env).clone()
-                },
-            )
+            with_env(r, again(ctx, &r.env, Some(user), Some(false)))
         }
         "with_company" => {
             let company = p.required("company")?;
@@ -777,5 +792,55 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(&*error.kind, "TypeError");
+    }
+
+    /// Who becomes the superuser has no defaults for new records any more.
+    #[test]
+    fn an_environment_of_the_superuser() {
+        let ctx = Ctx::new(Rc::new(Named), &[], 12);
+        let mut context = crate::Dict::default();
+        for key in ["default_name", "lang"] {
+            context.insert(Value::str(key), Value::Int(1)).unwrap();
+        }
+        let env = Rc::new(Env {
+            user: Some(7),
+            context: Rc::new(context),
+            ..Env::default()
+        });
+        let seen = |env: &Env| (env.user, env.su, env.context.map.len());
+        let by_name = |name: &str, value| crate::Args::new().kw(name, value);
+        let called = |env: &Rc<Env>, args| {
+            let made = crate::call::call(&ctx, &Value::Env(Rc::clone(env)), args)?;
+            let Value::Env(env) = made else {
+                panic!("{made:?}")
+            };
+            crate::R::Ok(env)
+        };
+        let above = called(&env, by_name("su", Value::Bool(true))).unwrap();
+        assert_eq!(seen(&above), (Some(7), true, 1));
+        let partial = by_name("su", Value::Bool(true)).pos(Value::Env(Rc::clone(&env)));
+        let partial = crate::builtins::call(&ctx, "functools.partial", partial).unwrap();
+        let Ok(Value::Env(later)) = crate::call::call(&ctx, &partial, crate::Args::new()) else {
+            panic!("no environment");
+        };
+        assert_eq!(seen(&later), (Some(7), true, 1));
+        let same = called(&env, crate::Args::new()).unwrap();
+        assert_eq!(seen(&same), (Some(7), false, 2));
+        let first = called(&env, by_name("user", Value::Int(1))).unwrap();
+        assert_eq!(seen(&first), (Some(1), true, 2));
+        let below = called(&first, by_name("su", Value::Bool(false))).unwrap();
+        assert!(below.su);
+        let refused = called(
+            &env,
+            by_name("context", Value::dict(crate::Dict::default())),
+        );
+        assert_eq!(&*refused.unwrap_err().kind, crate::value::NOT_LOWERED);
+
+        let records = Value::records("m", vec![3], env);
+        let sudo = crate::ops::call_method(&ctx, &records, "sudo", crate::Args::new());
+        let Ok(Value::Records(sudo)) = sudo else {
+            panic!("no records");
+        };
+        assert_eq!(seen(&sudo.env), (Some(7), true, 1));
     }
 }

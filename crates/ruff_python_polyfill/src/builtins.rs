@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 use std::num::IntErrorKind;
 use std::rc::Rc;
 
+use hmac::{Hmac, Mac as _};
 use sha2::{Digest as _, Sha256};
 
 use crate::call::{Args, Ctx, PARTIAL, Params, call as call_value};
@@ -61,6 +62,7 @@ pub const NAMES: &[&str] = &[
     "hasattr",
     "hash",
     "hashlib.sha256",
+    "hmac.new",
     "id",
     "int",
     "isinstance",
@@ -108,6 +110,7 @@ pub const NAMES: &[&str] = &[
     "odoo.Domain",
     "odoo.Domain.AND",
     "odoo.Domain.OR",
+    "odoo.Environment",
     "odoo.SQL",
     "odoo.SQL.identifier",
     "odoo.fields.Date.context_today",
@@ -539,6 +542,7 @@ fn is_instance(ctx: &Ctx, value: &Value, class: &Value) -> R<bool> {
             ("dateutil.relativedelta.relativedelta", v) => matches!(v, Value::Delta(_)),
             ("odoo.SQL", v) => matches!(v, Value::Sql(_)),
             ("odoo.Domain", v) => matches!(v, Value::Domain(_)),
+            ("odoo.Environment", v) => matches!(v, Value::Env(_)),
             ("contextlib.ExitStack", v) => matches!(v, Value::ExitStack(_)),
             ("contextlib.nullcontext", v) => {
                 matches!(v, Value::Manager(m) if matches!(**m, crate::context::Manager::Null(_)))
@@ -1012,7 +1016,7 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             _ => return Err(Exc::not_lowered("issubclass() of what is no model")),
         },
         "callable" => Value::Bool(match p.required("obj")? {
-            Value::Func(_) | Value::Class(_) | Value::ErrorClass(_) => true,
+            Value::Func(_) | Value::Class(_) | Value::ErrorClass(_) | Value::Env(_) => true,
             Value::Builtin(name) => name != "NotImplemented" && !name.starts_with("datetime.time."),
             of => crate::class::offers(&of, "__call__")?,
         }),
@@ -1483,6 +1487,20 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             let first = p.optional("m")?.filter(|m| !m.is_none());
             Value::StackMap(Rc::new(RefCell::new(first.into_iter().collect())))
         }
+        "hmac.new" => {
+            let (key, message) = (p.required("key")?, p.optional("msg")?);
+            // Python refuses to choose one, and here is only this one.
+            let Some(Value::Builtin("hashlib.sha256")) = p.optional("digestmod")? else {
+                return Err(Exc::not_lowered("hmac.new() with another hash"));
+            };
+            let (Value::Bytes(key), Some(Value::Bytes(message))) = (&key, &message) else {
+                return Err(Exc::not_lowered("hmac.new() of what is no bytes"));
+            };
+            let mut code = Hmac::<Sha256>::new_from_slice(key)
+                .map_err(|e| Exc::not_lowered(format!("hmac.new(): {e}")))?;
+            code.update(message);
+            Value::Digest(code.finalize().into_bytes().as_slice().into())
+        }
         "hashlib.sha256" => match p.optional("string")? {
             None => Value::Digest(Sha256::digest([]).as_slice().into()),
             Some(Value::Bytes(bytes)) => Value::Digest(Sha256::digest(bytes).as_slice().into()),
@@ -1726,7 +1744,7 @@ fn bytes(ctx: &Ctx, source: Option<Value>, how: (Option<Value>, Option<Value>)) 
 /// The most zeros that a program gets at once, 256 MiB. Rust ends the process
 /// when there is no room for a shared slice, so what a program can ask for by a
 /// number stays within what any other value here may take.
-const MOST_BYTES: usize = 1 << 28;
+pub(crate) const MOST_BYTES: usize = 1 << 28;
 
 /// So many zeros, as far as there is room for them.
 fn zeros(size: i64) -> R<Rc<[u8]>> {
@@ -1779,6 +1797,13 @@ fn chr(code: Option<Value>) -> R {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_an_environment() {
+        let ctx = Ctx::new(Rc::new(crate::MemoryHost::default()), &[], 12);
+        let is = |value| is_instance(&ctx, &value, &Value::Builtin("odoo.Environment")).unwrap();
+        assert!(is(Value::Env(Rc::default())) && !is(Value::None));
+    }
 
     /// The last map that has a key answers, and `popmap` uncovers the others.
     #[test]

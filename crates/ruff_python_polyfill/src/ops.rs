@@ -271,13 +271,33 @@ fn counter_sub(a: &Dict, b: &Dict) -> R<Option<Dict>> {
     Ok(Some(out))
 }
 
-fn repeat(items: &[Value], n: usize) -> Vec<Value> {
-    items
-        .iter()
-        .cycle()
-        .take(items.len() * n)
-        .cloned()
-        .collect()
+/// `items * n`. One that no memory could hold is refused as Python does it, for
+/// texts and bytes with what `too_long` says.
+fn repeat<T: Clone>(items: &[T], n: usize, too_long: Option<&str>) -> R<Vec<T>> {
+    let most = isize::MAX.unsigned_abs() / size_of::<T>().max(1);
+    let len = items.len().checked_mul(n).filter(|len| *len <= most);
+    let len = len.ok_or_else(|| match too_long {
+        Some(what) => Exc::new("OverflowError", what),
+        None => Exc::new("MemoryError", ""),
+    })?;
+    let size = len * size_of::<T>();
+    if size > crate::builtins::MOST_BYTES {
+        // Python has them when there is room, and an error when there is none.
+        let room = Vec::<u8>::new().try_reserve_exact(size);
+        room.map_err(|_| Exc::new("MemoryError", ""))?;
+        return Err(Exc::not_lowered(format!("{size} bytes at once")));
+    }
+    Ok(items.iter().cycle().take(len).cloned().collect())
+}
+
+fn repeat_text(text: &str, n: usize) -> R<String> {
+    // Python counts characters, of which each may take several bytes here.
+    let len = text.chars().count().checked_mul(n);
+    if len.is_none_or(|len| isize::try_from(len).is_err()) {
+        return Err(Exc::new("OverflowError", "repeated string is too long"));
+    }
+    let bytes = repeat(text.as_bytes(), n, None)?;
+    String::from_utf8(bytes).map_err(|e| Exc::not_lowered(e.to_string()))
 }
 
 /// `a op b`.
@@ -344,10 +364,14 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> R {
                 _ => 0,
             };
             match seq {
-                Value::Str(s) => return Ok(Value::str(s.repeat(n))),
-                Value::Markup(s) => return Ok(Value::Markup(s.repeat(n).into())),
-                Value::List(l) => return Ok(Value::list(repeat(&l.borrow(), n))),
-                Value::Tuple(t) => return Ok(Value::tuple(repeat(t, n))),
+                Value::Str(s) => return Ok(Value::str(repeat_text(s, n)?)),
+                Value::Markup(s) => return Ok(Value::Markup(repeat_text(s, n)?.into())),
+                Value::Bytes(b) => {
+                    let too_long = Some("repeated bytes are too long");
+                    return Ok(Value::Bytes(repeat(b, n, too_long)?.into()));
+                }
+                Value::List(l) => return Ok(Value::list(repeat(&l.borrow(), n, None)?)),
+                Value::Tuple(t) => return Ok(Value::tuple(repeat(t, n, None)?)),
                 _ => {}
             }
         }
