@@ -3084,11 +3084,33 @@ def case_a_token_of_bytes():
     out.append(max(map(datetime.timestamp, [at, datetime(1970, 1, 1)])))
     out.append([base64.urlsafe_b64encode(given) for given in (b'', b'a', b'ab', b'abc', b'\xff\xfe\xfd')])
     out.append([(258).to_bytes(2, 'big'), (0).to_bytes(0, 'big'), (255).to_bytes(), (2 ** 62).to_bytes(8, 'big'), bytes.fromhex('00fF')])
-    for number, order in ((256, 'big'), (-1, 'big'), (1, 'middle')):
+    out.append([(1).to_bytes(1, 'big', signed=False), bytes.fromhex(Markup('00ff')), datetime(1, 1, 2).timestamp()])
+    for number, length, order in (
+        (256, 1, 'big'), (1, 0, 'big'), (-1, 1, 'big'), (1, 1, 'middle'), (-1, 1, 'middle'),
+        (256, 1, 'middle'), (1, -1, 'middle'), (-1, -1, 'big'),
+    ):
         try:
-            number.to_bytes(1, order)
+            number.to_bytes(length, order)
         except (OverflowError, ValueError) as e:
             out.append(str(e))
+    try:
+        datetime(1, 1, 1, 23).timestamp()
+    except ValueError as e:
+        out.append(str(e))
+    refused = 0
+    try:
+        (-1).to_bytes(1, 'big', False)
+    except TypeError:
+        refused += 1
+    try:
+        bytes.fromhex(string='00')
+    except TypeError:
+        refused += 1
+    try:
+        bytes.fromhex('00', '00')
+    except TypeError:
+        refused += 1
+    out.append(refused)
     return out
 
 

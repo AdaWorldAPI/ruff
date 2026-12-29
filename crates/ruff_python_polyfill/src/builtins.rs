@@ -1664,8 +1664,10 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             Value::Digest(code.finalize().into_bytes().as_slice().into())
         }
         "bytes.fromhex" => {
-            let Value::Str(text) = p.required("string")? else {
-                return Err(Exc::type_error("fromhex() argument must be str"));
+            let (Some(Value::Str(text) | Value::Markup(text)), Ok(())) =
+                (p.positional_only(), p.nothing_left())
+            else {
+                return Err(Exc::type_error("fromhex() takes one str"));
             };
             let digits: Option<Vec<u8>> = text
                 .chars()

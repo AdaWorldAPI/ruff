@@ -5,9 +5,16 @@
 """Run every case of semantics.py on CPython.
 
 `PYTHONHASHSEED=0 python3.12 record.py > semantics.expected.tsv`: without the seed a
-set of texts has another order on every run.
+set of texts has another order on every run. The time is that of UTC wherever this
+runs, as in the polyfill.
 """
-import semantics
+import os
+import time
+
+os.environ["TZ"] = "UTC"
+time.tzset()
+
+import semantics  # noqa: E402
 
 for name in sorted(n for n in dir(semantics) if n.startswith("case_")):
     try:
