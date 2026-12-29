@@ -21,9 +21,11 @@ pub const NAMES: &[&str] = &[
     "any",
     "ast.literal_eval",
     "binascii.crc32",
+    "base64.urlsafe_b64encode",
     "bool",
     "bytearray",
     "bytes",
+    "bytes.fromhex",
     "calendar.isleap",
     "calendar.monthrange",
     "calendar.weekday",
@@ -46,6 +48,7 @@ pub const NAMES: &[&str] = &[
     "datetime.datetime.fromisoformat",
     "datetime.datetime.now",
     "datetime.datetime.strptime",
+    "datetime.datetime.timestamp",
     "datetime.time.max",
     "datetime.time.min",
     "datetime.timedelta",
@@ -161,8 +164,6 @@ pub const NAMES: &[&str] = &[
     "tuple",
     "type",
     "types.MappingProxyType",
-    // A class that nothing is of: what a program asks `isinstance` of and
-    // never has.
     "typing.Never",
     "warnings.warn",
     "urllib.parse.unquote",
@@ -527,6 +528,25 @@ fn join_url([scheme, host, path, query, fragment]: [&str; 5]) -> String {
         }
     }
     url
+}
+
+/// Base64 with the letters that may stand in an address.
+fn base64(bytes: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for three in bytes.chunks(3) {
+        let at = |i: usize| three.get(i).copied().map_or(0, u32::from);
+        let all = at(0) << 16 | at(1) << 8 | at(2);
+        for i in 0..4 {
+            // So many letters as the bytes fill.
+            out.push(if i <= three.len() {
+                char::from(LETTERS[(all >> (18 - 6 * i)) as usize & 63])
+            } else {
+                '='
+            });
+        }
+    }
+    out
 }
 
 fn round(value: &Value, digits: &Value) -> R {
@@ -1640,6 +1660,34 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 .map_err(|e| Exc::not_lowered(format!("hmac.new(): {e}")))?;
             code.update(message);
             Value::Digest(code.finalize().into_bytes().as_slice().into())
+        }
+        "bytes.fromhex" => {
+            let Value::Str(text) = p.required("string")? else {
+                return Err(Exc::type_error("fromhex() argument must be str"));
+            };
+            let digits: Option<Vec<u8>> = text
+                .chars()
+                .map(|c| c.to_digit(16).and_then(|d| u8::try_from(d).ok()))
+                .collect();
+            // Python lets blanks stand between the bytes, and says where it is
+            // none.
+            let Some(digits) = digits.filter(|digits| digits.len() % 2 == 0) else {
+                return Err(Exc::not_lowered(
+                    "fromhex() of anything but digits in pairs",
+                ));
+            };
+            Value::Bytes(
+                digits
+                    .chunks(2)
+                    .map(|pair| pair[0] * 16 + pair[1])
+                    .collect(),
+            )
+        }
+        "base64.urlsafe_b64encode" => {
+            let Value::Bytes(given) = p.required("s")? else {
+                return Err(Exc::type_error("a bytes-like object is required"));
+            };
+            Value::Bytes(base64(&given).into_bytes().into())
         }
         "hashlib.sha256" => match p.optional("string")? {
             None => Value::Digest(Sha256::digest([]).as_slice().into()),
