@@ -10,6 +10,7 @@ import copy
 import enum
 import functools
 import hashlib
+import hmac
 import itertools
 import json
 import logging
@@ -1393,6 +1394,18 @@ def case_hashes():
         hashlib.sha256(text.encode('utf-8')).hexdigest(), hashlib.sha256('a'.encode()).hexdigest(), hashlib.sha256().hexdigest(),
         'a'.encode() == 'a'.encode('utf-8'), 'a'.encode() == 'a', bool(''.encode()),
         len('Grüße'.encode()), str('Grüße'.encode()), repr('\\ \'\n\t\r\0'.encode()), repr('"\''.encode()), 'a'.encode('utf-8', 'strict'), 'a'.encode(errors='ignore'),
+    ]
+
+
+def signed(key, message, function=hashlib.sha256):
+    return hmac.new(key, message, function).hexdigest()
+
+
+def case_message_codes():
+    # A key that is longer than a block is hashed first.
+    return [signed(key, 'Grüße'.encode()) for key in (b'', b'key', b'k' * 64, b'k' * 65)] + [
+        signed('é'.encode(), b''), hmac.new(b'key', msg=b'a', digestmod=hashlib.sha256).hexdigest(),
+        2 * b'ab', b'ab' * -1,
     ]
 
 

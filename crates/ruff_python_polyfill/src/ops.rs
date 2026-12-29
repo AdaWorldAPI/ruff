@@ -346,6 +346,7 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> R {
             match seq {
                 Value::Str(s) => return Ok(Value::str(s.repeat(n))),
                 Value::Markup(s) => return Ok(Value::Markup(s.repeat(n).into())),
+                Value::Bytes(b) => return Ok(Value::Bytes(b.repeat(n).into())),
                 Value::List(l) => return Ok(Value::list(repeat(&l.borrow(), n))),
                 Value::Tuple(t) => return Ok(Value::tuple(repeat(t, n))),
                 _ => {}

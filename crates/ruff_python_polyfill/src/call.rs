@@ -451,6 +451,28 @@ pub fn call(ctx: &Ctx, f: &Value, args: Args) -> R {
             Some(f) => call(ctx, &f, args),
             None => Err(not_callable(f)),
         },
+        Value::Env(env) => {
+            let mut p = Params::new("__call__", args);
+            let mut given = |name| -> R<_> { Ok(p.optional(name)?.filter(|v| !v.is_none())) };
+            let (cr, user, context, su) = (
+                given("cr")?,
+                given("user")?,
+                given("context")?,
+                given("su")?,
+            );
+            p.finish()?;
+            if cr.is_some() || context.is_some() {
+                return Err(Exc::not_lowered("env() with a cursor or a context"));
+            }
+            let user = match user {
+                None => None,
+                Some(Value::Int(user)) => Some(user),
+                Some(_) => return Err(Exc::not_lowered("env() with what is no id of a user")),
+            };
+            let su = su.map(|su| su.truthy());
+            let env = crate::recordset::again(ctx, env, user, su);
+            Ok(Value::Env(Rc::new(env)))
+        }
         Value::ErrorClass(kinds) => {
             let kind = kinds.first().copied().unwrap_or_default();
             Ok(Value::Error(Rc::new(exception(kind, &args))))
