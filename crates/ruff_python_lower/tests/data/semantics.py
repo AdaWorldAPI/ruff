@@ -2980,6 +2980,35 @@ def case_each_match_of_a_text():
     return out
 
 
+def case_a_copy_has_the_same_in_it():
+    inner = [1]
+    given, pairs, fixed = {'a': inner}, [inner, 2], (inner,)
+    one, two, three = copy.copy(given), copy.copy(pairs), copy.copy(fixed)
+    one['b'] = 2
+    two.append(3)
+    inner.append(4)
+    return [given, one, pairs, two, three, three is fixed, copy.copy('text'), copy.copy(None)]
+
+
+def case_a_permission_that_is_missing():
+    out = []
+    try:
+        raise PermissionError('no')
+    except PermissionError as e:
+        out.append(str(e))
+    try:
+        raise PermissionError('nor here')
+    except OSError as e:
+        out.append(str(e))
+    try:
+        raise OSError('a disk')
+    except PermissionError:
+        out.append('a permission')
+    except Exception as e:
+        out.append(str(e))
+    return out
+
+
 def case_repr_of_what_is_not_printed():
     return ['a\xa0b', '\u202f', '\ufeff', 'a\u200d\u200c', '\u2028', '\u20dd', '\x7f\x00', '\xad', '\ue000', '\u0378', '\U000e0001', 'e\u0301', '\u0301', 'é €😀', {'\u3000': "it's\u200b"}]
 

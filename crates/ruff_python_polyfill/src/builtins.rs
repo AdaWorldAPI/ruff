@@ -35,6 +35,7 @@ pub const NAMES: &[&str] = &[
     "collections.deque",
     "contextlib.ExitStack",
     "contextlib.nullcontext",
+    "copy.copy",
     "copy.deepcopy",
     "datetime.date",
     "datetime.date.fromisoformat",
@@ -1045,6 +1046,14 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 _ => !ops::eq(&a, &b)?,
             })
         }
+        "copy.copy" => match p.required("x")? {
+            Value::List(l) => Value::list(l.borrow().clone()),
+            Value::Dict(d) => Value::dict(d.borrow().clone()),
+            // What cannot change is its own copy, and what is in it stays.
+            same @ Value::Tuple(_) => same,
+            other => copied(&other, &mut Vec::new())
+                .map_err(|_| Exc::not_lowered(format!("a copy of a {}", other.type_name())))?,
+        },
         "copy.deepcopy" => copied(&p.required("x")?, &mut Vec::new())?,
         "hash" => Value::Int(crate::value::hash_number(&p.required("obj")?)?),
         "id" => {
