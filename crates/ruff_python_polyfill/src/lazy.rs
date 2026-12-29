@@ -101,4 +101,20 @@ mod tests {
         assert!(items.next().unwrap().unwrap().py_eq(&Value::Int(7 * 512)));
         assert!(items.next().unwrap().is_none());
     }
+
+    /// A tuple that is held twice at each of many levels is looked through once.
+    #[test]
+    fn what_a_module_keeps_may_be_shared() {
+        let ctx = Ctx::new(Rc::new(MemoryHost::default()), &[], 12);
+        let twice = |mut inner: Value| {
+            for _ in 0..64 {
+                inner = Value::tuple(vec![inner.clone(), inner]);
+            }
+            inner
+        };
+        assert!(ctx.global("plain", |_| Ok(twice(Value::None))).is_ok());
+        let made = generator(&ctx, |_, items| items.give(Value::None));
+        let refused = ctx.global("open", |_| Ok(twice(made.unwrap())));
+        assert_eq!(&*refused.err().unwrap().kind, crate::value::NOT_LOWERED);
+    }
 }
