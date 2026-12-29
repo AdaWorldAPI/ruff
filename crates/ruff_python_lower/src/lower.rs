@@ -1319,6 +1319,13 @@ impl<'l, 'a> Body<'l, 'a> {
                 is_static = true;
                 continue;
             }
+            // A model's class and its records find the same methods.
+            if self.owner.is_some()
+                && known.as_deref() == Some("classmethod")
+                && only_calls_methods_of_first(&def.parameters, &def.body)
+            {
+                continue;
+            }
             if known.as_deref() == Some("contextlib.contextmanager") {
                 self.context_manager = true;
                 continue;
@@ -3895,6 +3902,32 @@ fn rebinds_first(parameters: &Parameters, body: &[Stmt]) -> bool {
     Scope::function(&Parameters::default(), body)
         .bound
         .contains(first.name().as_str())
+}
+
+/// Whether a function does nothing with its first parameter but call its
+/// methods: whoever that is given then cannot tell a class from its records.
+fn only_calls_methods_of_first(parameters: &Parameters, body: &[Stmt]) -> bool {
+    struct Uses<'a>(&'a str, bool);
+    impl<'a> Visitor<'a> for Uses<'a> {
+        fn visit_expr(&mut self, expr: &'a Expr) {
+            let is_first = |e: &Expr| matches!(e, Expr::Name(name) if name.id == self.0);
+            if let Expr::Call(call) = expr
+                && let Expr::Attribute(method) = &*call.func
+                && is_first(&method.value)
+            {
+                self.visit_arguments(&call.arguments);
+                return;
+            }
+            self.1 |= is_first(expr);
+            visitor::walk_expr(self, expr);
+        }
+    }
+    let Some(first) = parameters.iter_non_variadic_params().next() else {
+        return false;
+    };
+    let mut uses = Uses(first.name().as_str(), false);
+    uses.visit_body(body);
+    !uses.1
 }
 
 fn known_method(name: &str) -> bool {
