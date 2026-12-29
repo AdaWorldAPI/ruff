@@ -23,7 +23,7 @@
 
 use ruff_python_polyfill as rt;
 
-/// `circle.area`, base.py:114-115
+/// `circle.area`, base.py:132-133
 pub fn circle__area(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -43,7 +43,7 @@ Ok(rt::Value::str("shape"))
 })?, args)
 }
 
-/// `shape.area`, base.py:95-96
+/// `shape.area`, base.py:113-114
 pub fn shape__area__0(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -89,7 +89,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.by_token")
 }
 
-/// `shape.create`, base.py:101-103
+/// `shape.create`, base.py:119-121
 pub fn shape__create(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("create", args);
@@ -200,7 +200,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.nested")
 }
 
-/// `shape.of_the_class`, base.py:88-89
+/// `shape.of_the_class`, base.py:106-107
 pub fn shape__of_the_class(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("of_the_class", args);
@@ -230,7 +230,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.sized")
 }
 
-/// `shape.statics`, base.py:91-93
+/// `shape.statics`, base.py:109-111
 pub fn shape__statics(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("statics", args);
@@ -351,7 +351,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.total")
 }
 
-/// `shape.unlink`, base.py:98-99
+/// `shape.unlink`, base.py:116-117
 pub fn shape__unlink(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("unlink", args);

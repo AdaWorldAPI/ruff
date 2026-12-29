@@ -1125,6 +1125,18 @@ impl<'l, 'a> Body<'l, 'a> {
         self.fail(node, Reason::Syntax, what)
     }
 
+    /// An error of the system is given a message here. From a number and a text
+    /// Python makes one of another class, with a message of both.
+    fn message_of(&mut self, kind: &str, c: &ExprCall) -> R<()> {
+        let given = &c.arguments.args;
+        if matches!(kind, "OSError" | "PermissionError")
+            && (given.len() > 1 || given.iter().any(Expr::is_starred_expr))
+        {
+            return self.syntax(c, "an error of the system with its number");
+        }
+        Ok(())
+    }
+
     /// A call of a function that the host answers.
     fn host_edge(&mut self, function: &str, range: TextRange) {
         let name = self.l.config.boundary.asked(function);
@@ -1319,10 +1331,10 @@ impl<'l, 'a> Body<'l, 'a> {
                 is_static = true;
                 continue;
             }
-            // A model's class and its records find the same methods.
+            // A model's class and its records find the same methods of the class.
             if self.owner.is_some()
                 && known.as_deref() == Some("classmethod")
-                && only_calls_methods_of_first(&def.parameters, &def.body)
+                && only_calls_methods_of_first(&def.parameters, &def.body, self.l.slice)
             {
                 continue;
             }
@@ -2235,6 +2247,9 @@ impl<'l, 'a> Body<'l, 'a> {
                     class => (class, "rt::Args::new()".into()),
                 };
                 let kind = self.dotted(class);
+                if let (Some(kind), Expr::Call(c)) = (&kind, exc) {
+                    self.message_of(kind, c)?;
+                }
                 match kind {
                     Some(kind) if self.l.parent(&kind).is_some() => {
                         format!(
@@ -3354,6 +3369,7 @@ impl<'l, 'a> Body<'l, 'a> {
         if let Some(qualified) = self.dotted(&c.func) {
             // An exception that is made and not raised.
             if self.l.parent(&qualified).is_some() {
+                self.message_of(&qualified, c)?;
                 let args = self.args(&c.arguments, false)?;
                 return Ok(format!(
                     "rt::Value::Error(std::rc::Rc::new(rt::call::exception({qualified:?}, &{args})))"
@@ -3904,16 +3920,17 @@ fn rebinds_first(parameters: &Parameters, body: &[Stmt]) -> bool {
         .contains(first.name().as_str())
 }
 
-/// Whether a function does nothing with its first parameter but call its
-/// methods: whoever that is given then cannot tell a class from its records.
-fn only_calls_methods_of_first(parameters: &Parameters, body: &[Stmt]) -> bool {
-    struct Uses<'a>(&'a str, bool);
+/// Whether a function does nothing with its first parameter but call methods
+/// that are of the class: it then cannot tell a class from its records.
+fn only_calls_methods_of_first(parameters: &Parameters, body: &[Stmt], slice: &Slice) -> bool {
+    struct Uses<'a>(&'a str, bool, &'a Slice);
     impl<'a> Visitor<'a> for Uses<'a> {
         fn visit_expr(&mut self, expr: &'a Expr) {
             let is_first = |e: &Expr| matches!(e, Expr::Name(name) if name.id == self.0);
             if let Expr::Call(call) = expr
                 && let Expr::Attribute(method) = &*call.func
                 && is_first(&method.value)
+                && self.2.is_of_the_class(method.attr.as_str())
             {
                 self.visit_arguments(&call.arguments);
                 return;
@@ -3925,7 +3942,7 @@ fn only_calls_methods_of_first(parameters: &Parameters, body: &[Stmt]) -> bool {
     let Some(first) = parameters.iter_non_variadic_params().next() else {
         return false;
     };
-    let mut uses = Uses(first.name().as_str(), false);
+    let mut uses = Uses(first.name().as_str(), false, slice);
     uses.visit_body(body);
     !uses.1
 }

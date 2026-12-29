@@ -1,3 +1,4 @@
+case_a_bound_method_takes_no_attribute	['none', 'none', 'none', 4]
 case_a_chain_that_ended_stays_at_its_end	[None, None, [1, 'no iterable'], 'ended', True, True]
 case_a_class_that_is_a_dictionary	[False, True, True, 1, 2, ['b', 'c'], True, False, [1], [True, False], 0, ['b', 'c'], 1, [2]]
 case_a_copy_has_the_same_in_it	[{'a': [1, 4]}, {'a': [1, 4], 'b': 2}, [[1, 4], 2], [[1, 4], 2, 3], ([1, 4],), True, 'text', None]

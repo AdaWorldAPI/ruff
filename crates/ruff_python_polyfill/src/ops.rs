@@ -1220,7 +1220,7 @@ pub fn class_value(value: Value, args: Args) -> R {
     Ok(match (value, args.pos.into_iter().next()) {
         (Value::Func(f), Some(this)) if f.is_bound() => {
             let name = Rc::clone(&f.name);
-            crate::func(&name, move |ctx, mut args: Args| {
+            crate::call::bound(&name, move |ctx, mut args: Args| {
                 args.pos.insert(0, this.clone());
                 (f.f)(ctx, args)
             })

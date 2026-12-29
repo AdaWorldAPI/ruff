@@ -3014,6 +3014,34 @@ def case_pieces_of_markup():
     return [safe[3:-4], safe[1], safe[-1], safe[::2], safe[5:2], safe[:3] + '<', type(safe[3:]) is Markup, type(safe).__name__, type(safe) is str]
 
 
+class Tagged:
+    def plain(self):
+        return 1
+
+    @classmethod
+    def of_class(cls):
+        return 2
+
+    @staticmethod
+    def alone():
+        return 3
+
+
+def case_a_bound_method_takes_no_attribute():
+    out = []
+    one = Tagged()
+    for method in (one.plain, one.of_class, Tagged.of_class):
+        try:
+            method.tag = 1
+            out.append(method.tag)
+        except AttributeError:
+            out.append('none')
+    alone = Tagged.alone
+    alone.tag = 4
+    out.append(alone.tag)
+    return out
+
+
 def case_a_function_has_attributes():
     def counted(by=1):
         if not counted.calls:

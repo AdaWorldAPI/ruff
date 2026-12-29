@@ -1109,6 +1109,25 @@ impl Slice {
         })
     }
 
+    /// Whether each model that has a method of this name has it for its class,
+    /// so that the class can be asked for it as well as a record.
+    pub fn is_of_the_class(&self, name: &str) -> bool {
+        let of_class = |id: &MethodId| {
+            let decorated = |f: &StmtFunctionDef| {
+                let names = f.decorator_list.iter().map(|d| &d.expression);
+                let mut names = names.filter_map(|d| self.modules[id.module].qualified(d));
+                names.any(|name| matches!(name.as_str(), "staticmethod" | "classmethod"))
+            };
+            self.def(*id).is_some_and(decorated)
+        };
+        let named = self.methods.iter();
+        let mut named = named
+            .filter(|((_, method), _)| method == name)
+            .flat_map(|(_, defs)| defs)
+            .peekable();
+        named.peek().is_some() && named.all(of_class)
+    }
+
     pub fn range(&self, id: MethodId) -> TextRange {
         match self.modules[id.module].ast.body.get(id.class) {
             Some(Stmt::ClassDef(class)) => class.body[id.stmt].range(),

@@ -100,6 +100,24 @@ class Shape(models.Model):
     def named(cls):
         return cls._name
 
+    def denied(self):
+        raise OSError(13, 'denied')
+
+    def refused(self):
+        return PermissionError(*self.ids)
+
+    @classmethod
+    def of_records(cls):
+        return cls.area()
+
+    @property
+    def callback(self):
+        return self.area
+
+    @classmethod
+    def of_a_property(cls):
+        return cls.callback()
+
     def of_the_class(self):
         return [self.doubled(3), self.halved(9)]
 
@@ -928,6 +946,11 @@ fn every_refusal_names_its_reason() {
             "circle.unknown",
             // What a class has is not what its records have.
             "shape.named",
+            "shape.of_records",
+            "shape.of_a_property",
+            // Python makes a `PermissionError` of the first.
+            "shape.denied",
+            "shape.refused",
         ],
         "",
     ));
@@ -941,7 +964,7 @@ fn every_refusal_names_its_reason() {
         ]),
         "{slag:?}"
     );
-    assert_eq!(code.matches("rt::call::not_lowered(").count(), 4);
+    assert_eq!(code.matches("rt::call::not_lowered(").count(), 8);
 }
 
 #[test]

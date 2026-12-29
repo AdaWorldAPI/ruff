@@ -7,7 +7,7 @@ use std::rc::{Rc, Weak};
 
 use indexmap::IndexMap;
 
-use crate::call::{Args, Ctx, Results, call, func};
+use crate::call::{Args, Ctx, Results, bound, call, func};
 use crate::host::Host;
 use crate::value::{Exc, R, Value};
 
@@ -555,7 +555,7 @@ pub fn named(ctx: &Ctx, name: &str) -> R {
 
 /// `f` with `this` before its arguments.
 fn with(f: fn(&Ctx, Args) -> R, name: &str, this: Value) -> Value {
-    func(name, move |ctx, mut args: Args| {
+    bound(name, move |ctx, mut args: Args| {
         args.pos.insert(0, this.clone());
         f(ctx, args)
     })
@@ -582,7 +582,7 @@ fn read(ctx: &Ctx, member: &'static Member, this: Option<&Value>, class: &Value)
             // Read from an object, a function is bound to it.
             (Value::Func(f), Some(this)) if f.is_bound() => {
                 let (this, name) = (this.clone(), Rc::clone(&f.name));
-                func(&name, move |ctx, mut args: Args| {
+                bound(&name, move |ctx, mut args: Args| {
                     args.pos.insert(0, this.clone());
                     (f.f)(ctx, args)
                 })
