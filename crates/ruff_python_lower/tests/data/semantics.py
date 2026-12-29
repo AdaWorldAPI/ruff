@@ -2939,6 +2939,126 @@ def case_calls_and_remainders_of_a_text():
     return out
 
 
+def case_choices_and_items_of_a_text():
+    names = {'no': '', 'word': 'a-b', 'none': None, 'ctx': {'one': Report('INV/1'), 2: [3, [4, 5]]}, 'report': Report(''), 'fails': Report('x')}
+    # What only a text names is not compiled, so they are named here too.
+    out = [names['report'].title()]
+    if out[0]:
+        names['fails'].fails()
+    for text in ("report.name or 'n/a'", "(no or none or word)", "no or none", "word and no", "word and none or 7", "no and missing", "word or missing", "missing or word", "not no", "not not word", "not no and word", "no or not word", "not no + word", "ctx['one'].name or word", "ctx['one'].title()", "ctx[2][1][0]", "ctx[1 + 1] [0]", "ctx['two']", "ctx['two'] or word", "word[0]", "word[9]", "'xyz'[1]", "[1, 2][1]", "ctx[\n2\n]", "no or fails.fails()", "word or fails.fails()", "(no or 1) + 2", "no or 1 + 2", "[no or 1, not no]", "android", "notable", "none[0]", "(no\nor word)", "word or", "word and and word", "or word", "word[", "word[]", "not"):
+        try:
+            out.append(eval(text, names))
+        except NameError:
+            out.append('NameError')
+        except KeyError:
+            out.append('KeyError')
+        except IndexError:
+            out.append('IndexError')
+        except TypeError:
+            out.append('TypeError')
+        except ValueError:
+            out.append('ValueError')
+        except SyntaxError:
+            out.append('SyntaxError')
+    for text in ('1 or 2', 'not 1', '[1][0]', '(1 and 2)'):
+        try:
+            out.append(ast.literal_eval(text))
+        except ValueError:
+            out.append('ValueError')
+    return out
+
+
+def case_each_match_of_a_text():
+    out = []
+    pattern = re.compile(r'\{\{(.+?)(\|\|\|\s*(.*?))?\}\}')
+    for text in ('{{ é }} and {{ b ||| c }}!', '{{}}', ''):
+        out.append([(m.start(), m.end(), m.group(1), m.group(3)) for m in pattern.finditer(text)])
+    found = re.finditer('x*', 'axb')
+    out.append(next(found).group())
+    out.append([m.start() for m in found])
+    out.append(next(found, 'no more'))
+    return out
+
+
+def case_a_copy_has_the_same_in_it():
+    inner = [1]
+    given, pairs, fixed = {'a': inner}, [inner, 2], (inner,)
+    one, two, three = copy.copy(given), copy.copy(pairs), copy.copy(fixed)
+    one['b'] = 2
+    two.append(3)
+    inner.append(4)
+    return [given, one, pairs, two, three, three is fixed, copy.copy('text'), copy.copy(None)]
+
+
+def case_a_permission_that_is_missing():
+    out = []
+    try:
+        raise PermissionError('no')
+    except PermissionError as e:
+        out.append(str(e))
+    try:
+        raise PermissionError('nor here')
+    except OSError as e:
+        out.append(str(e))
+    try:
+        raise OSError('a disk')
+    except PermissionError:
+        out.append('a permission')
+    except Exception as e:
+        out.append(str(e))
+    return out
+
+
+def case_pieces_of_markup():
+    safe = Markup('<é>x</é>')
+    return [safe[3:-4], safe[1], safe[-1], safe[::2], safe[5:2], safe[:3] + '<', type(safe[3:]) is Markup, type(safe).__name__, type(safe) is str]
+
+
+class Tagged:
+    def plain(self):
+        return 1
+
+    @classmethod
+    def of_class(cls):
+        return 2
+
+    @staticmethod
+    def alone():
+        return 3
+
+
+def case_a_bound_method_takes_no_attribute():
+    out = []
+    one = Tagged()
+    for method in (one.plain, one.of_class, Tagged.of_class):
+        try:
+            method.tag = 1
+            out.append(method.tag)
+        except AttributeError:
+            out.append('none')
+    alone = Tagged.alone
+    alone.tag = 4
+    out.append(alone.tag)
+    return out
+
+
+def case_a_function_has_attributes():
+    def counted(by=1):
+        if not counted.calls:
+            counted.began = by
+        counted.calls += by
+        return counted.calls
+
+    counted.calls = 0
+    same = counted
+    out = [counted(), same(2), same.calls, counted.began, getattr(same, 'began'), hasattr(same, 'calls')]
+    try:
+        out.append(counted.missing)
+    except AttributeError as e:
+        out.append(str(e))
+    return out
+
+
 def case_repr_of_what_is_not_printed():
     return ['a\xa0b', '\u202f', '\ufeff', 'a\u200d\u200c', '\u2028', '\u20dd', '\x7f\x00', '\xad', '\ue000', '\u0378', '\U000e0001', 'e\u0301', '\u0301', 'é €😀', {'\u3000': "it's\u200b"}]
 

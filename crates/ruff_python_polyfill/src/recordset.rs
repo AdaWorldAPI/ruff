@@ -228,7 +228,9 @@ pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
     }
     if ctx.method(&r.model, name).is_some() || NAMES.contains(&name) {
         let bound = Rc::clone(r);
-        return Ok(func(name, move |ctx, args| call(ctx, &bound, name, args)));
+        return Ok(crate::call::bound(name, move |ctx, args| {
+            call(ctx, &bound, name, args)
+        }));
     }
     if let Some(value) = ctx.host.model_attr(&r.model, name) {
         return Ok(value);

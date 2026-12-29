@@ -88,6 +88,39 @@ class Shape(models.Model):
     def times(of, by=2):
         return of * by
 
+    @classmethod
+    def doubled(cls, of):
+        return cls.times(of) + cls.halved(0)
+
+    @classmethod
+    def halved(cls, of):
+        return of // 2
+
+    @classmethod
+    def named(cls):
+        return cls._name
+
+    def denied(self):
+        raise OSError(13, 'denied')
+
+    def refused(self):
+        return PermissionError(*self.ids)
+
+    @classmethod
+    def of_records(cls):
+        return cls.area()
+
+    @property
+    def callback(self):
+        return self.area
+
+    @classmethod
+    def of_a_property(cls):
+        return cls.callback()
+
+    def of_the_class(self):
+        return [self.doubled(3), self.halved(9)]
+
     def statics(self):
         mapped = list(map(Shape.times, [1, 2]))
         return [Shape.times(3), Shape.times(by=4, of=1), self.times(5), self.times(5, by=3), mapped]
@@ -187,6 +220,7 @@ fn running() -> Config {
         "shape.create",
         "shape.widths",
         "shape.statics",
+        "shape.of_the_class",
         "shape.measured",
         "shape.tokens",
     ];
@@ -267,6 +301,9 @@ fn the_generated_methods_run() {
     let two = records("shape", vec![1, 2]);
     let widths = rt::ops::call_method(&ctx, &two, "widths", rt::Args::new()).unwrap();
     assert_eq!(rt::format::repr(&widths), "[5, 7, 4, 6]");
+    // A method of the class, which another one calls on it.
+    let of_the_class = rt::ops::call_method(&ctx, &two, "of_the_class", rt::Args::new());
+    assert_eq!(rt::format::repr(&of_the_class.unwrap()), "[-6, 4]");
     // The class has its own, a record the one that overrides it.
     let statics = rt::ops::call_method(&ctx, &two, "statics", rt::Args::new()).unwrap();
     assert_eq!(rt::format::repr(&statics), "[6, 4, -10, -15, [2, 4]]");
@@ -903,7 +940,18 @@ fn a_generator_runs_as_it_is_asked_unless_it_is_declared() {
 #[test]
 fn every_refusal_names_its_reason() {
     let (code, _, slag) = run(&config(
-        &["circle.locked", "circle.decorated", "circle.unknown"],
+        &[
+            "circle.locked",
+            "circle.decorated",
+            "circle.unknown",
+            // What a class has is not what its records have.
+            "shape.named",
+            "shape.of_records",
+            "shape.of_a_property",
+            // Python makes a `PermissionError` of the first.
+            "shape.denied",
+            "shape.refused",
+        ],
         "",
     ));
     let reasons: BTreeSet<&str> = slag.iter().filter_map(|s| s.split(':').next()).collect();
@@ -916,7 +964,7 @@ fn every_refusal_names_its_reason() {
         ]),
         "{slag:?}"
     );
-    assert_eq!(code.matches("rt::call::not_lowered(").count(), 3);
+    assert_eq!(code.matches("rt::call::not_lowered(").count(), 8);
 }
 
 #[test]

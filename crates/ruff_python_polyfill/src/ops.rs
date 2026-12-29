@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use crate::call::{Args, Ctx, call};
+use crate::call::{Args, Ctx, Func, call};
 use crate::class;
 use crate::iter::Part;
 use crate::value::{Dict, Exc, Key, R, Set, Value};
@@ -811,6 +811,7 @@ pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
                 chars[index("string", chars.len(), key)?].to_string(),
             ))
         }
+        Value::Markup(s) => getitem(ctx, &Value::Str(Rc::clone(s)), key).map(of_markup),
         Value::Records(r) => match key {
             Value::Str(field) => crate::recordset::field(ctx, r, field),
             _ => Ok(crate::recordset::with_ids(
@@ -833,6 +834,14 @@ pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
             "'{}' object is not subscriptable",
             other.type_name()
         ))),
+    }
+}
+
+/// A piece of a `Markup`, which is one too.
+fn of_markup(piece: Value) -> Value {
+    match piece {
+        Value::Str(piece) => Value::Markup(piece),
+        other => other,
     }
 }
 
@@ -884,6 +893,7 @@ pub fn slice(value: &Value, lower: &Value, upper: &Value) -> R {
             let (a, b) = bounds(chars.len())?;
             Ok(Value::str(chars[a..b].iter().collect::<String>()))
         }
+        Value::Markup(s) => slice(&Value::Str(Rc::clone(s)), lower, upper).map(of_markup),
         Value::Records(r) => {
             let (a, b) = bounds(r.ids.len())?;
             Ok(crate::recordset::with_ids(r, r.ids[a..b].to_vec()))
@@ -899,6 +909,9 @@ pub fn slice(value: &Value, lower: &Value, upper: &Value) -> R {
 pub fn slice_step(value: &Value, lower: &Value, upper: &Value, step: &Value) -> R {
     if let Some(tuple) = sliced(value)? {
         return slice_step(&tuple, lower, upper, step);
+    }
+    if let Value::Markup(s) = value {
+        return slice_step(&Value::Str(Rc::clone(s)), lower, upper, step).map(of_markup);
     }
     let int = |v: &Value| match v {
         Value::None => Ok(None),
@@ -1045,6 +1058,7 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
         Value::Func(f) if name == "__name__" => {
             Ok(Value::str(f.name.rsplit('.').next().unwrap_or(&f.name)))
         }
+        Value::Func(f) => f.given(name).ok_or_else(|| no_attribute(value, name)),
         Value::Records(r) => crate::recordset::attr(ctx, r, name),
         Value::Error(e) if e.given.borrow().iter().any(|(known, _)| **known == *name) => {
             let given = e.given.borrow();
@@ -1084,7 +1098,7 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
                 && (name != "__contains__" || crate::methods::holds(other)) =>
         {
             let bound = other.clone();
-            Ok(crate::call::func(name, move |ctx, args| {
+            Ok(crate::call::bound(name, move |ctx, args| {
                 crate::methods::call(ctx, &bound, name, args)
             }))
         }
@@ -1103,6 +1117,8 @@ pub(crate) fn class_of(value: &Value) -> R {
             Part::Values => "dict_values",
             Part::Items => "dict_items",
         }),
+        // By the name that a module has it under.
+        Value::Markup(_) => Value::Builtin("markupsafe.Markup"),
         value => Value::Builtin(value.type_name()),
     })
 }
@@ -1119,6 +1135,21 @@ pub fn setattr(ctx: &Ctx, target: &Value, name: &str, value: Value) -> R<()> {
     let r = match target {
         Value::Records(r) => r,
         Value::Class(_) | Value::Instance(_) => return class::setattr(ctx, target, name, value),
+        // So does a function; what it has of its own is not set here.
+        Value::Func(f) if name.starts_with("__") => {
+            return Err(Exc::not_lowered(format!(
+                "{name} of the function {}",
+                f.name
+            )));
+        }
+        Value::Func(Func {
+            given: Some(given), ..
+        }) => {
+            let mut given = given.borrow_mut();
+            given.retain(|(known, _)| **known != *name);
+            given.push((name.into(), value));
+            return Ok(());
+        }
         // An exception keeps what it is given.
         Value::Error(e) => {
             let mut given = e.given.borrow_mut();
@@ -1189,7 +1220,7 @@ pub fn class_value(value: Value, args: Args) -> R {
     Ok(match (value, args.pos.into_iter().next()) {
         (Value::Func(f), Some(this)) if f.is_bound() => {
             let name = Rc::clone(&f.name);
-            crate::func(&name, move |ctx, mut args: Args| {
+            crate::call::bound(&name, move |ctx, mut args: Args| {
                 args.pos.insert(0, this.clone());
                 (f.f)(ctx, args)
             })

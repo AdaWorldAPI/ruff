@@ -1,7 +1,10 @@
+case_a_bound_method_takes_no_attribute	['none', 'none', 'none', 4]
 case_a_chain_that_ended_stays_at_its_end	[None, None, [1, 'no iterable'], 'ended', True, True]
 case_a_class_that_is_a_dictionary	[False, True, True, 1, 2, ['b', 'c'], True, False, [1], [True, False], 0, ['b', 'c'], 1, [2]]
+case_a_copy_has_the_same_in_it	[{'a': [1, 4]}, {'a': [1, 4], 'b': 2}, [[1, 4], 2], [[1, 4], 2, 3], ([1, 4],), True, 'text', None]
 case_a_dictionary_class_is_a_dictionary_in_all_it_does	[6, 1, None, False, 1, False, {'a': 4, 'b': 2, 'c': 3}, [('a', 4), ('b', 2), ('c', 3)], True, True, True, True, True, False, False, 'TypeError', 'TypeError', 'TypeError', 'TypeError', 'TypeError', 'TypeError']
 case_a_dictionary_that_holds_itself_is_equal_to_itself	[True, True, True, None]
+case_a_function_has_attributes	[1, 3, 3, 1, 1, True, "'function' object has no attribute 'missing'"]
 case_a_generator_function_within_a_function	[[10, 10, 11, [11]], [102], [100], [0, 0, 1, 1, 2, 0]]
 case_a_generator_runs_as_far_as_it_is_asked	[[0, 10, 20, 'none', ['a', 0, 1]], ['made', 'begins', 'gives 0', 'one', 'gives 1', 'gives 2', 'ends', 'a', 'begins', 'gives 0', 0, 'gives 1', 1, 'ends', 'after', 'b', 'begins', 'gives 0', 'gives 1', 'ends', 'begins', 'gives 0'], [0]]
 case_a_generator_sees_what_changes_meanwhile	[(1, {'seen': 1}), (2, {'seen': 2}), (3, {'seen': 3})]
@@ -16,6 +19,7 @@ case_a_part_of_bytes	[b'i', b'<\xc3\xa9>', b'bc', b'b', b'', 'png']
 case_a_partial_function	[[1, 2, (), {'x': 3, 'y': 4}], [1, 5, (6,), {'x': 3, 'y': 7, 'z': 8}], [1, 9, (), {'x': 3, 'y': 4}], 3, 'DOUBLE P', 'DOUBLE Q', 'r', "type 'partial' takes at least one argument", 'the first argument must be callable']
 case_a_partial_function_is_not_bound	['ok', 'ok', 'BAC']
 case_a_partial_function_twice_given	[{'x': 2}, "got multiple values for keyword argument 'x'", "got multiple values for keyword argument 'x'"]
+case_a_permission_that_is_missing	['no', 'nor here', 'a disk']
 case_a_property_is_known_by_what_its_names_mean	'n'
 case_a_property_reads_another_property	'text'
 case_a_property_that_reads_an_attribute	['b', 3, 'b', True]
@@ -61,6 +65,7 @@ case_chain_goes_through_one_iterable_after_another	[0, ['a'], [1, 0], ['a', 'b']
 case_chain_of_what_is_no_iterable	!TypeError
 case_chain_takes_its_iterable_by_position	!TypeError
 case_changed_while_iterating	!RuntimeError
+case_choices_and_items_of_a_text	['', 'n/a', 'a-b', None, '', 7, '', 'a-b', 'NameError', True, True, 'a-b', False, False, 'INV/1', 'INV_1', 4, 3, 'KeyError', 'KeyError', 'a', 'IndexError', 'y', 2, [3, [4, 5]], 'ValueError', 'a-b', 3, 3, [1, True], 'NameError', 'NameError', 'TypeError', 'a-b', 'SyntaxError', 'SyntaxError', 'SyntaxError', 'SyntaxError', 'SyntaxError', 'SyntaxError', 'ValueError', 'ValueError', 'ValueError', 'ValueError']
 case_class_attribute_that_is_missing	!AttributeError
 case_class_attribute_that_is_refused	['no frozen', "TypeError('no frozen')", True, True, False]
 case_class_attributes	[5, 'x', [1, 2], 3, 2, 5, 8, 8, 'ANYTHING', False, False, 1, 0, ['square', 'named', 'shape', 0], ['shape', 5], ['shape', 0], [['shape', 5]], <Level.LOW: 0>, 'LOW', [True, 3, <Level.HIGH: 2>], [False, 3, 1]]
@@ -104,6 +109,7 @@ case_defaults_of_a_nested_function	[[(0, [0, 1]), 1, (1, [1, 1]), 3, (2, [2, 1])
 case_dictionary_order_and_keys	[[('b', 4), ('a', 5), ('z', 0)], {'b': 9, 'c': 3, 'a': 5, 'z': 0, 'k': 1}, {1: 'bool'}, (3, None), None, [], True, True, {'a': 0, 'b': 0}, {1: 2, 'x': 3}]
 case_digits_of_other_scripts	[7, 12, 99, -3, 12, '0501', '99']
 case_division	[(3.5, 3, 1), (-3.5, -4, -1), (70.0, 69.0, 0.09999999999999962), (-2.121212121212121, -3.0, -2.8999999999999995), (-3.5, -4, 1), (3.5, 3, -1), (-70.0, -70.0, 3.885780586188048e-16), (2.121212121212121, 2.0, -0.40000000000000036), (3.75, 3.0, 1.5), (-3.75, -4.0, -0.5), (75.0, 74.0, 0.09999999999999959), (-2.272727272727273, -3.0, -2.3999999999999995), (-3.75, -4.0, 0.5), (3.75, 3.0, -1.5), (-75.0, -75.0, 4.163336342344337e-16), (2.272727272727273, 2.0, -0.9000000000000004), (0.0, 0, 0), (-0.0, 0, 0), (0.0, 0.0, 0.0), (-0.0, -0.0, -0.0), (0.15, 0.0, 0.3), (-0.15, -1.0, -1.7), (2.9999999999999996, 2.0, 0.09999999999999998), (-0.09090909090909091, -1.0, -3.0)]
+case_each_match_of_a_text	[[(0, 7, ' é ', None), (12, 25, ' b ', 'c ')], [], [], '', [1, 2, 3], 'no more']
 case_encode_checks_each_argument_in_its_turn	[['ValueError', 'embedded null character'], ['TypeError', "encode() argument 'encoding' must be str, not int"], ['ValueError', 'embedded null character']]
 case_encoded_with_a_null	!ValueError
 case_enumeration	[<Level.LOW: 0>, '2', '2', True, True, True, 3, <Level.MIDDLE: 1>, True, <Level.MIDDLE: 1>, True, 'HIGH=2', 1, False, True, ['LOW', 'MIDDLE', 'HIGH'], [<Level.LOW: 0>, <Level.MIDDLE: 1>, <Level.HIGH: 2>], {<Level.MIDDLE: 1>: 1, <Level.HIGH: 2>: 2}, 'x', True, True, 2, '[2]', <Level.HIGH: 2>, [<Level.LOW: 0>, <Level.HIGH: 2>], True, True, True]
@@ -211,6 +217,7 @@ case_order_of_evaluation	[['value', 'key', 'v2', 'k2'], {'key': 'value', 'k2': '
 case_ordering	[[(1, 'a'), (1, 'z'), (2, 'b'), (3, 'a'), (3, 'b')], [(1, 'z'), (1, 'a'), (2, 'b'), (3, 'b'), (3, 'a')], [(3, 'b'), (3, 'a'), (2, 'b'), (1, 'z'), (1, 'a')], [(3, 'a'), (3, 'b'), (2, 'b'), (1, 'a'), (1, 'z')], (3, 'b'), (3, 'a'), 1, 'none', True, True, False]
 case_percent_corners	['3    |', '    3|', '0', '-7', '005', '-005', '000007', "'a", '2', "  'a'", '   ab|']
 case_percent_unknown	["unsupported format character 'q' (0x71) at index 2", "unsupported format character 'q' (0x71) at index 5", "unsupported format character '?' (0xe9) at index 1", "unsupported format character 'y' (0x79) at index 3"]
+case_pieces_of_markup	[Markup('x'), Markup('é'), Markup('>'), Markup('<><é'), Markup(''), Markup('<é>&lt;'), True, 'Markup', False]
 case_powers_and_logs	[1024, 0.5, 1.4142135623730951, -512, 1, 1.0965164776166603e-12, 2.0, 1.4142135623730951, -3.0]
 case_raise_with_a_cause	!ValueError
 case_raises	!ValueError

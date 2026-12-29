@@ -23,7 +23,7 @@
 
 use ruff_python_polyfill as rt;
 
-/// `circle.area`, base.py:99-100
+/// `circle.area`, base.py:132-133
 pub fn circle__area(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -43,7 +43,7 @@ Ok(rt::Value::str("shape"))
 })?, args)
 }
 
-/// `shape.area`, base.py:80-81
+/// `shape.area`, base.py:113-114
 pub fn shape__area__0(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("area", args);
@@ -89,7 +89,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.by_token")
 }
 
-/// `shape.create`, base.py:86-88
+/// `shape.create`, base.py:119-121
 pub fn shape__create(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("create", args);
@@ -103,6 +103,34 @@ Ok(rt::Value::None)
     };
     rt::call::pending()?;
     rt::call::left(run(ctx, rt::call::create_multi(args)), "shape.create")
+}
+
+/// `shape.doubled`, base.py:76-78
+pub fn shape__doubled(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("doubled", args);
+let mut l_cls = p.required("cls")?;
+let mut l_of = p.required("of")?;
+p.finish()?;
+return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::ops::call_method(ctx, &rt::call::load(&l_cls, "cls")?, "times", rt::Args::new().pos(rt::call::load(&l_of, "of")?))?, &rt::ops::call_method(ctx, &rt::call::load(&l_cls, "cls")?, "halved", rt::Args::new().pos(rt::Value::Int(0)))?)?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "shape.doubled")
+}
+
+/// `shape.halved`, base.py:80-82
+pub fn shape__halved(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("halved", args);
+let mut l_cls = p.required("cls")?;
+let mut l_of = p.required("of")?;
+p.finish()?;
+return Ok(rt::ops::binary(rt::ops::Op::FloorDiv, &rt::call::load(&l_of, "of")?, &rt::Value::Int(2))?);
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "shape.halved")
 }
 
 /// `shape.measured`, base.py:60-64
@@ -172,6 +200,19 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.nested")
 }
 
+/// `shape.of_the_class`, base.py:106-107
+pub fn shape__of_the_class(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
+    let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
+let mut p = rt::Params::new("of_the_class", args);
+let mut l_self = p.required("self")?;
+p.finish()?;
+return Ok(rt::Value::list(vec![rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "doubled", rt::Args::new().pos(rt::Value::Int(3)))?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "halved", rt::Args::new().pos(rt::Value::Int(9)))?]));
+Ok(rt::Value::None)
+    };
+    rt::call::pending()?;
+    rt::call::left(run(ctx, args), "shape.of_the_class")
+}
+
 /// `shape.sized`, base.py:28-30
 pub fn shape__sized(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
@@ -189,7 +230,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.sized")
 }
 
-/// `shape.statics`, base.py:76-78
+/// `shape.statics`, base.py:109-111
 pub fn shape__statics(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("statics", args);
@@ -310,7 +351,7 @@ Ok(rt::Value::None)
     rt::call::left(run(ctx, args), "shape.total")
 }
 
-/// `shape.unlink`, base.py:83-84
+/// `shape.unlink`, base.py:116-117
 pub fn shape__unlink(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
     let run = |ctx: &rt::Ctx, args: rt::Args| -> rt::R {
 let mut p = rt::Params::new("unlink", args);
@@ -426,8 +467,11 @@ pub static METHODS: &[rt::Method] = &[
     rt::Method { model: "shape", name: "area", f: shape__area },
     rt::Method { model: "shape", name: "by_token", f: shape__by_token },
     rt::Method { model: "shape", name: "create", f: shape__create },
+    rt::Method { model: "shape", name: "doubled", f: shape__doubled },
+    rt::Method { model: "shape", name: "halved", f: shape__halved },
     rt::Method { model: "shape", name: "measured", f: shape__measured },
     rt::Method { model: "shape", name: "nested", f: shape__nested },
+    rt::Method { model: "shape", name: "of_the_class", f: shape__of_the_class },
     rt::Method { model: "shape", name: "sized", f: shape__sized },
     rt::Method { model: "shape", name: "statics", f: shape__statics },
     rt::Method { model: "shape", name: "times", f: shape__times },

@@ -35,6 +35,7 @@ pub const NAMES: &[&str] = &[
     "collections.deque",
     "contextlib.ExitStack",
     "contextlib.nullcontext",
+    "copy.copy",
     "copy.deepcopy",
     "datetime.date",
     "datetime.date.fromisoformat",
@@ -142,6 +143,7 @@ pub const NAMES: &[&str] = &[
     "re.compile",
     "re.escape",
     "re.findall",
+    "re.finditer",
     "re.fullmatch",
     "re.match",
     "re.search",
@@ -1044,6 +1046,14 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 _ => !ops::eq(&a, &b)?,
             })
         }
+        "copy.copy" => match p.required("x")? {
+            Value::List(l) => Value::list(l.borrow().clone()),
+            Value::Dict(d) => Value::dict(d.borrow().clone()),
+            // What cannot change is its own copy, and what is in it stays.
+            same @ Value::Tuple(_) => same,
+            other => copied(&other, &mut Vec::new())
+                .map_err(|_| Exc::not_lowered(format!("a copy of a {}", other.type_name())))?,
+        },
         "copy.deepcopy" => copied(&p.required("x")?, &mut Vec::new())?,
         "hash" => Value::Int(crate::value::hash_number(&p.required("obj")?)?),
         "id" => {
@@ -1643,6 +1653,10 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
         }
         Value::Field(field) => crate::class::field_named(ctx, value, field, name)?
             .ok_or_else(|| ops::no_attribute(value, name)),
+        // One that it was not given may be Python's own.
+        Value::Func(f) if f.given(name).is_some() => {
+            f.given(name).ok_or_else(|| ops::no_attribute(value, name))
+        }
         Value::Env(_) | Value::Fields(..) | Value::Func(_) | Value::Builtin(_) => Err(
             Exc::not_lowered(format!("getattr({}, '{name}')", value.type_name())),
         ),

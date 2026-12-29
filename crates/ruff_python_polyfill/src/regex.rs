@@ -377,6 +377,13 @@ pub(crate) fn method(ctx: &Ctx, given: &str, name: &str, p: &mut Params) -> R<Op
             };
             Value::list(found.into_iter().map(part).collect())
         }
+        // Python looks for each when it is asked for, which nobody can tell: a
+        // text does not change.
+        "finditer" => {
+            let found = Match::all(given, &text(&p.required("string")?)?)?;
+            let found = found.into_iter().map(|m| Value::Match(Rc::new(m)));
+            crate::iter::generator(found.collect())
+        }
         "split" => {
             let whole = text(&p.required("string")?)?;
             let most = match p.optional("maxsplit")? {
