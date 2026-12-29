@@ -811,6 +811,7 @@ pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
                 chars[index("string", chars.len(), key)?].to_string(),
             ))
         }
+        Value::Markup(s) => getitem(ctx, &Value::Str(Rc::clone(s)), key).map(of_markup),
         Value::Records(r) => match key {
             Value::Str(field) => crate::recordset::field(ctx, r, field),
             _ => Ok(crate::recordset::with_ids(
@@ -833,6 +834,14 @@ pub fn getitem(ctx: &Ctx, value: &Value, key: &Value) -> R {
             "'{}' object is not subscriptable",
             other.type_name()
         ))),
+    }
+}
+
+/// A piece of a `Markup`, which is one too.
+fn of_markup(piece: Value) -> Value {
+    match piece {
+        Value::Str(piece) => Value::Markup(piece),
+        other => other,
     }
 }
 
@@ -884,6 +893,7 @@ pub fn slice(value: &Value, lower: &Value, upper: &Value) -> R {
             let (a, b) = bounds(chars.len())?;
             Ok(Value::str(chars[a..b].iter().collect::<String>()))
         }
+        Value::Markup(s) => slice(&Value::Str(Rc::clone(s)), lower, upper).map(of_markup),
         Value::Records(r) => {
             let (a, b) = bounds(r.ids.len())?;
             Ok(crate::recordset::with_ids(r, r.ids[a..b].to_vec()))
@@ -899,6 +909,9 @@ pub fn slice(value: &Value, lower: &Value, upper: &Value) -> R {
 pub fn slice_step(value: &Value, lower: &Value, upper: &Value, step: &Value) -> R {
     if let Some(tuple) = sliced(value)? {
         return slice_step(&tuple, lower, upper, step);
+    }
+    if let Value::Markup(s) = value {
+        return slice_step(&Value::Str(Rc::clone(s)), lower, upper, step).map(of_markup);
     }
     let int = |v: &Value| match v {
         Value::None => Ok(None),
@@ -1103,6 +1116,8 @@ pub(crate) fn class_of(value: &Value) -> R {
             Part::Values => "dict_values",
             Part::Items => "dict_items",
         }),
+        // By the name that a module has it under.
+        Value::Markup(_) => Value::Builtin("markupsafe.Markup"),
         value => Value::Builtin(value.type_name()),
     })
 }

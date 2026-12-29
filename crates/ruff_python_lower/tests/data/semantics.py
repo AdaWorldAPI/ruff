@@ -3009,6 +3009,11 @@ def case_a_permission_that_is_missing():
     return out
 
 
+def case_pieces_of_markup():
+    safe = Markup('<é>x</é>')
+    return [safe[3:-4], safe[1], safe[-1], safe[::2], safe[5:2], safe[:3] + '<', type(safe[3:]) is Markup, type(safe).__name__, type(safe) is str]
+
+
 def case_repr_of_what_is_not_printed():
     return ['a\xa0b', '\u202f', '\ufeff', 'a\u200d\u200c', '\u2028', '\u20dd', '\x7f\x00', '\xad', '\ue000', '\u0378', '\U000e0001', 'e\u0301', '\u0301', 'é €😀', {'\u3000': "it's\u200b"}]
 
