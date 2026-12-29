@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
+use std::fmt::Write as _;
 use std::num::IntErrorKind;
 use std::rc::Rc;
 
@@ -170,6 +171,7 @@ pub const NAMES: &[&str] = &[
     "warnings.warn",
     "urllib.parse.unquote",
     "urllib.parse.unquote_plus",
+    "urllib.parse.urlencode",
     "urllib.parse.urlsplit",
     "urllib.parse.urlunsplit",
     "zip",
@@ -449,6 +451,23 @@ fn unquoted(text: &str) -> Vec<u8> {
         }
     }
     bytes
+}
+
+/// A text as it stands in a query: a blank is a `+`.
+fn quote_plus(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len());
+    for byte in bytes {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'-' | b'~' => {
+                out.push(char::from(*byte));
+            }
+            b' ' => out.push('+'),
+            _ => {
+                let _ = write!(out, "%{byte:02X}");
+            }
+        }
+    }
+    out
 }
 
 /// `urllib.parse.urlsplit(url)`: scheme, host, path, query and fragment.
@@ -1611,6 +1630,39 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 _ => return Err(Exc::not_lowered("these errors of unquote()")),
             }
             Value::str(String::from_utf8_lossy(&bytes).into_owned())
+        }
+        "urllib.parse.urlencode" => {
+            let query = p.required("query")?;
+            if p.nothing_left().is_err() {
+                return Err(Exc::not_lowered("urlencode() in another way"));
+            }
+            let pairs = match &query {
+                Value::Dict(_) => crate::methods::call(ctx, &query, "items", Args::new())?,
+                Value::List(_) | Value::Tuple(_) => query,
+                _ => return Err(Exc::not_lowered("urlencode() of these")),
+            };
+            let quoted = |value: &Value| match value {
+                Value::Bytes(bytes) => quote_plus(bytes),
+                value => quote_plus(crate::format::str(value).as_bytes()),
+            };
+            // One after the other, as what makes a text of one may change the next.
+            let mut parts = Vec::new();
+            let mut pairs = iter(&pairs)?;
+            while let Some(pair) = pairs.next()? {
+                // Python looks at the first only.
+                if parts.is_empty() && !matches!(pair, Value::Tuple(_)) {
+                    let why = "not a valid non-string sequence or mapping object";
+                    return Err(Exc::type_error(why));
+                }
+                let (Value::Tuple(_) | Value::List(_)) = &pair else {
+                    return Err(Exc::not_lowered("urlencode() of what are no pairs"));
+                };
+                let [key, value] = &iter(&pair)?.collect()?[..] else {
+                    return Err(Exc::new("ValueError", "expected 2 values to unpack"));
+                };
+                parts.push(format!("{}={}", quoted(key), quoted(value)));
+            }
+            Value::str(parts.join("&"))
         }
         "urllib.parse.urlsplit" => {
             let Value::Str(url) = p.required("url")? else {
