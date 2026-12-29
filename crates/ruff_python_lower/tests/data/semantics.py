@@ -3045,7 +3045,7 @@ def case_the_numbers_in_a_bytearray():
 
 def case_repeated_without_end():
     out = []
-    for much in (b'abc', 'abc', [None], (None, 1), b'', []):
+    for much in (b'abc', 'abc', 'é', 'éé', '', [None], (None, 1), b'', []):
         try:
             out.append(much * 9223372036854775807)
         except OverflowError as e:

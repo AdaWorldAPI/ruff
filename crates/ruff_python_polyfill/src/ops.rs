@@ -291,7 +291,12 @@ fn repeat<T: Clone>(items: &[T], n: usize, too_long: Option<&str>) -> R<Vec<T>> 
 }
 
 fn repeat_text(text: &str, n: usize) -> R<String> {
-    let bytes = repeat(text.as_bytes(), n, Some("repeated string is too long"))?;
+    // Python counts characters, of which each may take several bytes here.
+    let len = text.chars().count().checked_mul(n);
+    if len.is_none_or(|len| isize::try_from(len).is_err()) {
+        return Err(Exc::new("OverflowError", "repeated string is too long"));
+    }
+    let bytes = repeat(text.as_bytes(), n, None)?;
     String::from_utf8(bytes).map_err(|e| Exc::not_lowered(e.to_string()))
 }
 
