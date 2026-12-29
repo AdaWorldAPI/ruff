@@ -727,11 +727,16 @@ pub fn percent(template: &str, args: &Value) -> R {
                 .take(precision.unwrap_or(usize::MAX))
                 .collect(),
             'd' | 'i' => {
+                let value = match &value {
+                    Value::Instance(i) if let Some(real) = i.real => Value::Float(real),
+                    _ => value,
+                };
                 let digits = match value {
                     Value::Int(i) => i.to_string(),
                     Value::Bool(b) => u8::from(b).to_string(),
                     // An integer has no negative zero.
                     Value::Float(f) if f.is_finite() => format!("{:.0}", f.trunc() + 0.0),
+                    Value::Float(f) => crate::format::str(&crate::builtins::to_int(f)?),
                     other => {
                         return Err(Exc::type_error(format!(
                             "%d format: a number is required, not {}",

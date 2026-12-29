@@ -1063,12 +1063,14 @@ pub(crate) fn equal(a: &Value, b: &Value, shown: bool) -> bool {
                 None => {}
             }
         }
-        // Numbers, or the same object.
+        // Numbers, or the same object. One that is no number is not equal to
+        // itself; who holds it finds it by what it is.
         let number = |v: &Value| match v {
             Value::Instance(i) => i.number.map(Value::Int).or(i.real.map(Value::Float)),
             v => Some(v.clone()),
         };
-        Ok(crate::ops::is(a, b)
+        let real = |v: &Value| matches!(v, Value::Instance(i) if i.real.is_some());
+        Ok(!real(a) && crate::ops::is(a, b)
             || matches!((number(a), number(b)), (Some(a), Some(b)) if a.py_eq(&b)))
     };
     kept(decide(), false)

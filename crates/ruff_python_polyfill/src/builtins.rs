@@ -280,7 +280,7 @@ fn float_arg(value: &Value) -> R<f64> {
 }
 
 /// A float that is integral, as an integer.
-fn to_int(f: f64) -> R {
+pub(crate) fn to_int(f: f64) -> R {
     if f.is_nan() {
         return Err(Exc::new(
             "ValueError",
@@ -1368,14 +1368,22 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 Value::FrozenSet(Rc::new(made))
             }
         }
-        "math.floor" | "math.ceil" | "math.trunc" => match p.required("x")? {
-            Value::Float(f) => to_int(match name {
-                "math.floor" => f.floor(),
-                "math.ceil" => f.ceil(),
-                _ => f.trunc(),
-            })?,
-            v => ops::binary(Op::Add, &v, &Value::Int(0))?,
-        },
+        "math.floor" | "math.ceil" | "math.trunc" => {
+            let x = p.required("x")?;
+            let real = match &x {
+                Value::Float(f) => Some(*f),
+                Value::Instance(i) => i.real,
+                _ => None,
+            };
+            match real {
+                Some(f) => to_int(match name {
+                    "math.floor" => f.floor(),
+                    "math.ceil" => f.ceil(),
+                    _ => f.trunc(),
+                })?,
+                None => ops::binary(Op::Add, &x, &Value::Int(0))?,
+            }
+        }
         "math.log2" | "math.log10" | "math.sqrt" => {
             let x = float_arg(&p.required("x")?)?;
             if x < 0.0 || (x == 0.0 && name != "math.sqrt") {

@@ -282,6 +282,7 @@ case_unbound_local	!UnboundLocalError
 case_unhashable	!TypeError
 case_verbose_patterns	[[True, False, True], [['B', 'desc', None], ['a', 'desc', 'nulls last'], None, None, None, None], [True, True, False, False]]
 case_views_and_sets_compare	[True, True, True, False, True, False, False, False]
+case_what_a_class_of_floats_rounds_to	[1, 2, 1, -2, -1, -1, '1', '-1', '001', False, True, True, True, 0, True, True, False, False, True, True, 'cannot convert float NaN to integer', 'cannot convert float infinity to integer']
 case_what_can_be_called	[True, True, True, True, False, True, True, True, False, False, False, False, True]
 case_what_has_a_length	[True, True, True, True, True, True, True, True, True, True, True, False, False, False, False, False, False, False, False]
 case_what_message_posting_reads_of_python	[datetime.datetime(1, 1, 1, 0, 0), True, True, datetime.datetime(2024, 1, 1, 0, 0), 'a short text', 'fits', b'bytes', 5, b'ab', 'empty', 'café', 'a']

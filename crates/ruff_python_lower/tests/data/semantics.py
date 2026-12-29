@@ -3188,6 +3188,18 @@ def case_a_class_of_floats():
     return out
 
 
+def case_what_a_class_of_floats_rounds_to():
+    a, low, nan = Shown(1.75), Shown(-1.75), Bare('nan')
+    out = [math.floor(a), math.ceil(a), math.trunc(a), math.floor(low), math.ceil(low), math.trunc(low), '%d' % a, '%i' % low, '%03d' % a]
+    out += [nan == nan, nan != nan, nan in [nan], [nan] == [nan], [nan].index(nan), {'a': nan} == {'a': nan}, a == a, a != a, nan == 1, nan is nan, (nan,) == (nan,)]
+    for wrong in (nan, Bare('inf')):
+        try:
+            out.append('%d' % wrong)
+        except (ValueError, OverflowError) as e:
+            out.append(str(e))
+    return out
+
+
 def case_repr_of_what_is_not_printed():
     return ['a\xa0b', '\u202f', '\ufeff', 'a\u200d\u200c', '\u2028', '\u20dd', '\x7f\x00', '\xad', '\ue000', '\u0378', '\U000e0001', 'e\u0301', '\u0301', 'é €😀', {'\u3000': "it's\u200b"}]
 

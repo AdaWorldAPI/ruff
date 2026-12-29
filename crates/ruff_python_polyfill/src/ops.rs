@@ -1127,6 +1127,17 @@ pub(crate) fn class_of(value: &Value) -> R {
 }
 
 pub(crate) fn no_attribute(value: &Value, name: &str) -> Exc {
+    const OF_A_FLOAT: [&str; 6] = [
+        "as_integer_ratio",
+        "conjugate",
+        "hex",
+        "imag",
+        "is_integer",
+        "real",
+    ];
+    if matches!(value, Value::Instance(i) if i.real.is_some()) && OF_A_FLOAT.contains(&name) {
+        return Exc::not_lowered(format!("{name} of a class of floats"));
+    }
     Exc::new(
         "AttributeError",
         format!("'{}' object has no attribute '{name}'", value.type_name()),
