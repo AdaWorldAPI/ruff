@@ -3071,6 +3071,8 @@ def case_parts_of_an_address():
     out.append(urllib.parse.urlunsplit(('', '', '//p', 'q', '')))
     out.append([urllib.parse.unquote(text) for text in ('a%20b+c', '%C3%A9é%', '%zz%4', '%ff')])
     out.append(urllib.parse.unquote('%2E%2e/x', errors='strict'))
+    out.append(urllib.parse.urlencode({'id': '0208:0477472701', 'formats': None, 'a b&': 'é/~_.-+', 3: 1.5, b'\xff ': True}))
+    out.append([urllib.parse.urlencode(given) for given in ([('a', 1), ['a', '€']], (), {}, {'a': ['x', 2], 'b': ''})])
     return out
 
 
