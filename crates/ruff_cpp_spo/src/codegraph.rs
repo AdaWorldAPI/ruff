@@ -20,7 +20,9 @@
 //! | named callee (function, method, constructor, operator) | the declaration | `CALLS_RESOLVED` to its qualified name |
 //! | virtual method | the declaration, flagged virtual | `MAY_DISPATCH` to the declared method |
 //! | function pointer, member pointer | no callable declaration | `UNRESOLVED_CALL dynamic` |
-//! | a name that depends on a template parameter | no declaration yet | residual `CALLEE_NOT_NAMED` |
+//! | only the template arguments depend on a parameter (`search<N>(p)`) | the lookup set | the row of the one function it can be, see [`Walk::looked_up`] |
+//! | anything else that depends on a template parameter | no declaration yet | residual `CALLEE_NOT_NAMED` |
+//! | an operator whose operands are all built-in types | a lookup set of operators | nothing: no function is called |
 //!
 //! A call into a template specialisation is recorded against the template it
 //! specialises, so `search<Root>` and `search<PV>` are one callee, the one
@@ -32,13 +34,14 @@
 //! them). Implicit calls the compiler inserts without a call expression
 //! (destructors at scope end, implicit conversions) are not rows.
 
-use std::collections::BTreeSet;
+use std::cell::OnceCell;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::Path;
 
-use clang::{Accessibility, Clang, Entity, EntityKind, Index, Linkage, Unsaved};
+use clang::{Accessibility, Clang, Entity, EntityKind, Index, Linkage, Type, TypeKind, Unsaved};
 
 use crate::clang_walker::{calls_a_returned_function, qualified_name};
 use crate::events::method_iri;
@@ -286,16 +289,169 @@ fn is_public(e: &Entity<'_>) -> bool {
     }
 }
 
-struct Walk<'a> {
+/// Does the type wait for a template parameter?
+fn is_dependent(t: Type<'_>) -> bool {
+    let t = t.get_canonical_type();
+    matches!(
+        t.get_kind(),
+        TypeKind::Dependent | TypeKind::Unexposed | TypeKind::Overload
+    ) || t.get_display_name().contains("type-parameter-")
+        || t.get_pointee_type().is_some_and(is_dependent)
+        || t.get_element_type().is_some_and(is_dependent)
+}
+
+/// Built-in arithmetic and pointers: an operator on these alone is never a
+/// call. Enumerations are not in it, they can have operators of their own.
+fn is_scalar(t: Type<'_>) -> bool {
+    use TypeKind as K;
+    matches!(
+        t.get_canonical_type().get_kind(),
+        K::Bool
+            | K::CharS
+            | K::CharU
+            | K::SChar
+            | K::UChar
+            | K::WChar
+            | K::Char16
+            | K::Char32
+            | K::Short
+            | K::UShort
+            | K::Int
+            | K::UInt
+            | K::Long
+            | K::ULong
+            | K::LongLong
+            | K::ULongLong
+            | K::Int128
+            | K::UInt128
+            | K::Float
+            | K::Double
+            | K::LongDouble
+            | K::Pointer
+            | K::Nullptr
+    )
+}
+
+/// A type as an argument sees it: canonical, without the reference and without
+/// a `const` of its own (one behind a pointer stays).
+fn value_type(t: Type<'_>) -> String {
+    let c = t.get_canonical_type();
+    let c = match c.get_kind() {
+        TypeKind::LValueReference | TypeKind::RValueReference => {
+            c.get_pointee_type().map_or(c, |p| p.get_canonical_type())
+        }
+        _ => c,
+    };
+    let name = c.get_display_name();
+    if c.get_kind() == TypeKind::Pointer {
+        name.trim_end_matches("const").trim_end().to_owned()
+    } else {
+        name.trim_start_matches("const ").to_owned()
+    }
+}
+
+/// The lookup set an expression names, if it names one.
+fn lookup_ref<'tu>(e: &Entity<'tu>) -> Option<Entity<'tu>> {
+    matches!(
+        e.get_kind(),
+        EntityKind::DeclRefExpr | EntityKind::MemberRefExpr
+    )
+    .then(|| e.get_reference())
+    .flatten()
+    .filter(|r| r.get_kind() == EntityKind::OverloadedDeclRef)
+}
+
+fn is_class(e: &Entity<'_>) -> bool {
+    matches!(
+        e.get_kind(),
+        EntityKind::ClassDecl
+            | EntityKind::StructDecl
+            | EntityKind::UnionDecl
+            | EntityKind::ClassTemplate
+            | EntityKind::ClassTemplatePartialSpecialization
+    )
+}
+
+/// Every function that is not a member, by name, friends declared in a class
+/// included: what a lookup through the argument types could add to a call.
+fn free_functions<'tu>(e: &Entity<'tu>, out: &mut HashMap<String, Vec<Entity<'tu>>>) {
+    for c in e.get_children() {
+        match c.get_kind() {
+            EntityKind::FunctionDecl | EntityKind::FunctionTemplate
+                if !c.get_semantic_parent().is_some_and(|p| is_class(&p)) =>
+            {
+                if let Some(n) = c.get_name() {
+                    out.entry(n).or_default().push(c);
+                }
+            }
+            EntityKind::Namespace
+            | EntityKind::LinkageSpec
+            | EntityKind::UnexposedDecl
+            | EntityKind::FriendDecl => free_functions(&c, out),
+            _ if is_class(&c) => free_functions(&c, out),
+            _ => {}
+        }
+    }
+}
+
+/// The canonical spelling of a type and of all its bases. It names every
+/// namespace a lookup through an argument of this type searches.
+fn associated(t: Type<'_>, out: &mut String) {
+    let mut t = t.get_canonical_type();
+    while let Some(p) = t.get_pointee_type().or_else(|| t.get_element_type()) {
+        t = p.get_canonical_type();
+    }
+    out.push_str(&t.get_display_name());
+    out.push(' ');
+    let Some(d) = t.get_declaration() else {
+        return;
+    };
+    let d = d.get_template().unwrap_or(d);
+    let d = d.get_definition().unwrap_or(d);
+    for b in d.get_children() {
+        if b.get_kind() == EntityKind::BaseSpecifier
+            && let Some(bt) = b.get_type()
+        {
+            associated(bt, out);
+        }
+    }
+}
+
+/// The parameter types of a function or function template.
+fn parameters<'tu>(f: &Entity<'tu>) -> Vec<Type<'tu>> {
+    f.get_children()
+        .into_iter()
+        .filter(|c| c.get_kind() == EntityKind::ParmDecl)
+        .filter_map(|c| c.get_type())
+        .collect()
+}
+
+/// Can this template be left out of a call by anything but its parameters?
+/// `enable_if` in a template parameter, in the result, or a `requires` clause
+/// can do that, and libclang does not evaluate them.
+fn always_viable(f: &Entity<'_>) -> bool {
+    f.get_kind() == EntityKind::FunctionTemplate
+        && f.get_result_type().is_some_and(|t| !is_dependent(t))
+        && parameters(f).into_iter().all(|t| !is_dependent(t))
+        && f.get_children().iter().all(|c| match c.get_kind() {
+            EntityKind::NonTypeTemplateParameter => c.get_type().is_some_and(|t| !is_dependent(t)),
+            EntityKind::TemplateTypeParameter | EntityKind::TemplateTemplateParameter => false,
+            _ => !c.is_expression(),
+        })
+}
+
+struct Walk<'a, 'tu> {
     file: &'a str,
     strip: &'a str,
+    tu: Entity<'tu>,
+    free: OnceCell<HashMap<String, Vec<Entity<'tu>>>>,
     rows: Vec<Relation>,
     residuals: Vec<Residual>,
     receipt: Receipt,
 }
 
-impl Walk<'_> {
-    fn definition(&mut self, d: &Entity<'_>, iri: &str) {
+impl<'tu> Walk<'_, 'tu> {
+    fn definition(&mut self, d: &Entity<'tu>, iri: &str) {
         self.receipt.harvested += 1;
         self.receipt.represented += 1;
         let s = site(d, self.file);
@@ -318,7 +474,7 @@ impl Walk<'_> {
 
     /// Every call expression under `e`, attributed to the definition `caller`.
     /// Nested definitions (local classes) are their own callers.
-    fn body(&mut self, e: &Entity<'_>, caller: &str) {
+    fn body(&mut self, e: &Entity<'tu>, caller: &str) {
         for c in e.get_children() {
             if defines_body(c.get_kind()) && c.is_definition() {
                 if let Some(iri) = cg_iri(&c, self.strip) {
@@ -342,10 +498,124 @@ impl Walk<'_> {
         }
     }
 
-    fn call(&mut self, c: &Entity<'_>, caller: &str) {
+    /// The function an unresolved call must reach, whatever the template
+    /// arguments turn out to be. None when that is not certain.
+    ///
+    /// A call such as `search<N>(p)` inside a template is unresolved only
+    /// because `N` is open; libclang still lists the functions it found. The
+    /// call is named when both hold:
+    ///
+    /// - nothing can join the list later. A qualified name or a member is
+    ///   looked up once. Any other name is also searched through the argument
+    ///   types, so none of them may be dependent, and no other function of that
+    ///   name may live where they lead;
+    /// - one function is left. Either the list has one, or exactly one takes
+    ///   the arguments with their own types and no template argument can rule
+    ///   it out ([`always_viable`]).
+    fn looked_up(&self, c: &Entity<'tu>) -> Option<Entity<'tu>> {
+        let parts = c.get_children();
+        let (callee, args) = parts.split_first()?;
+        let set = lookup_ref(callee)?;
+        let mut found: Vec<Entity<'tu>> = Vec::new();
+        for d in set.get_overloaded_declarations()? {
+            if !defines_body(d.get_kind()) {
+                return None;
+            }
+            let d = callee_definition(d);
+            if !found.contains(&d) {
+                found.push(d);
+            }
+        }
+        let types: Option<Vec<Type<'tu>>> = args.iter().map(|a| self.type_of(a)).collect();
+        let types = types.filter(|ts| ts.iter().all(|t| !is_dependent(*t)));
+        let qualified = callee.get_kind() == EntityKind::DeclRefExpr
+            && callee
+                .get_children()
+                .first()
+                .is_some_and(|k| k.get_kind() != EntityKind::OverloadedDeclRef);
+        let member = found
+            .iter()
+            .all(|f| f.get_semantic_parent().is_some_and(|p| is_class(&p)));
+        if !qualified && !member {
+            let mut reach = String::new();
+            for t in types.as_ref()? {
+                associated(*t, &mut reach);
+            }
+            let free = self.free.get_or_init(|| {
+                let mut m = HashMap::new();
+                free_functions(&self.tu, &mut m);
+                m
+            });
+            let joins = free.get(&set.get_name()?).into_iter().flatten().any(|f| {
+                if found.contains(&callee_definition(*f)) {
+                    return false;
+                }
+                // A function at file scope is counted without a check.
+                f.get_semantic_parent().is_none_or(|p| {
+                    p.get_semantic_parent().is_none()
+                        || reach.contains(&format!("{}::", qualified_name(&p)))
+                })
+            });
+            if joins {
+                return None;
+            }
+        }
+        if let [only] = found[..] {
+            return Some(only);
+        }
+        let given: Vec<String> = types?.into_iter().map(value_type).collect();
+        let takes = |f: &&Entity<'tu>| {
+            let ps = parameters(f);
+            ps.len() >= given.len() && ps.iter().zip(&given).all(|(p, g)| value_type(*p) == *g)
+        };
+        let mut fits = found.iter().filter(takes);
+        let one = *fits.next()?;
+        (fits.next().is_none()
+            && parameters(&one).len() == given.len()
+            && found.iter().all(always_viable)
+            && found
+                .iter()
+                .all(|f| template_params(f) == template_params(&one)))
+        .then_some(one)
+    }
+
+    /// The type of an expression, through a call [`Self::looked_up`] names.
+    fn type_of(&self, e: &Entity<'tu>) -> Option<Type<'tu>> {
+        if e.get_kind() == EntityKind::CallExpr
+            && e.get_reference().is_none()
+            && let Some(f) = self.looked_up(e)
+        {
+            return f.get_result_type();
+        }
+        e.get_type()
+    }
+
+    /// An operator that is a call only as long as its operands are unknown:
+    /// `-search<N>(p)` where `search` returns an `int`.
+    fn is_builtin_operator(&self, c: &Entity<'tu>) -> bool {
+        // The operands stand around the operator, which is never first; it is
+        // first in `operator-(x)`, a call by name.
+        let parts = c.get_children();
+        let is_operator = |e: &Entity<'tu>| {
+            lookup_ref(e)
+                .and_then(|r| r.get_name())
+                .is_some_and(|n| n.starts_with("operator"))
+        };
+        let mut operands = parts.iter().filter(|e| !is_operator(e)).peekable();
+        operands.peek().is_some()
+            && !parts.first().is_some_and(is_operator)
+            && parts.iter().filter(|e| is_operator(e)).count() == 1
+            && operands.all(|e| self.type_of(e).is_some_and(is_scalar))
+    }
+
+    fn call(&mut self, c: &Entity<'tu>, caller: &str) {
+        let named = c.get_reference();
+        if named.is_none() && self.is_builtin_operator(c) {
+            return;
+        }
         self.receipt.harvested += 1;
         let s = site(c, self.file);
-        let Some(r) = c.get_reference() else {
+        let Some(r) = named.or_else(|| self.looked_up(c)) else {
             self.receipt.residual += 1;
             self.residuals.push(Residual {
                 reason: "CALLEE_NOT_NAMED",
@@ -389,7 +659,7 @@ impl Walk<'_> {
     }
 }
 
-fn collect(e: &Entity<'_>, main: Option<clang::source::File<'_>>, w: &mut Walk<'_>) {
+fn collect<'tu>(e: &Entity<'tu>, main: Option<clang::source::File<'tu>>, w: &mut Walk<'_, 'tu>) {
     let strip = w.strip;
     for c in e.get_children() {
         if defines_body(c.get_kind()) && c.is_definition() {
@@ -440,6 +710,8 @@ pub fn relations(
     let mut w = Walk {
         file: &file,
         strip,
+        tu: tu.get_entity(),
+        free: OnceCell::new(),
         rows: Vec::new(),
         residuals: Vec::new(),
         receipt: Receipt::default(),
@@ -973,6 +1245,175 @@ mod tests {
             .collect();
         assert_eq!(called, BTreeSet::from(["f<typename>($0)"]), "{:?}", a.rows);
         assert!(defined(&b).contains("f<typename>($0)"), "{:?}", b.rows);
+    }
+
+    /// The callees of `caller` that were named, and how many of its calls were
+    /// not.
+    fn out_of<'a>(u: &'a TuRelations, caller: &str) -> (Vec<&'a str>, usize) {
+        assert!(u.diagnostics.is_empty(), "{:?}", u.diagnostics);
+        assert!(u.receipt.conserved(), "{:?}", u.receipt);
+        let named = u
+            .rows
+            .iter()
+            .filter(|r| r.predicate != "DEFINES" && r.predicate != "PUBLIC")
+            .filter(|r| r.subject.starts_with(caller))
+            .map(|r| r.object.as_str())
+            .collect();
+        let open = u
+            .residuals
+            .iter()
+            .filter(|r| r.subject.starts_with(caller))
+            .count();
+        (named, open)
+    }
+
+    /// The shape of Stockfish's `search`: the only open point is the template
+    /// argument, and the result is negated.
+    #[test]
+    fn a_call_open_only_in_its_template_argument_is_named() {
+        let u = harvest(
+            "open_argument",
+            "enum Node { Root, Pv }; Node operator-(Node n) { return n; }
+             Node operator+(Node n, int) { return n; }
+             struct Worker {
+                 template <Node N> int q(int a) { return a; }
+                 template <Node N> int member(int a) { return -q<N>(-a); }
+             };
+             template <int N> int leaf(int a) { return a; }
+             template <int N> int free_call(int a) { return leaf<N>(a) + leaf<N>(1); }",
+        );
+        assert_eq!(
+            out_of(&u, "Worker.member<"),
+            (vec!["Worker.q<Node>(int)"], 0),
+            "the call is named, and minus an int calls nothing"
+        );
+        assert_eq!(
+            out_of(&u, "free_call<"),
+            (vec!["leaf<int>(int)", "leaf<int>(int)"], 0)
+        );
+    }
+
+    /// The operator of an enumeration or a class can be the user's own.
+    #[test]
+    fn an_operator_on_a_user_type_stays_open() {
+        let u = harvest(
+            "open_operator",
+            "enum E { A }; E operator-(E e) { return e; }
+             template <int N> E pick() { return A; }
+             template <int N> E user() { return -pick<N>(); }
+             template <typename T> T generic(T a) { return a + a; }",
+        );
+        assert_eq!(out_of(&u, "user<"), (vec!["pick<int>()"], 1));
+        assert_eq!(out_of(&u, "generic<").0, Vec::<&str>::new());
+    }
+
+    /// With an argument of the parameter's own type, the instantiation also
+    /// looks where that type lives. A qualified name does not.
+    #[test]
+    fn a_dependent_argument_leaves_an_unqualified_call_open() {
+        let u = harvest(
+            "dependent_argument",
+            "namespace n { template <int N, typename T> int f(T) { return N; }
+                 template <int N, typename T> int bare(T t) { return f<N>(t); }
+                 template <int N, typename T> int full(T t) { return n::f<N>(t); }
+                 struct M { template <int N, typename T> int g(T) { return N; }
+                     template <int N, typename T> int own(T t) { return g<N>(t); } }; }
+             template <int N, typename T> int after(T* t) { using n::f; return f<N>(t); }",
+        );
+        assert_eq!(out_of(&u, "n.bare<"), (vec![], 1));
+        assert_eq!(out_of(&u, "after<"), (vec![], 1));
+        assert_eq!(
+            out_of(&u, "n::M.own<"),
+            (vec!["n::M.g<int,typename>($1)"], 0),
+            "a member hides whatever the argument could add"
+        );
+        assert_eq!(out_of(&u, "n.full<"), (vec!["n.f<int,typename>($1)"], 0));
+    }
+
+    /// libclang lists what the ordinary lookup found, not what the argument's
+    /// namespace, or that of its base class, adds.
+    #[test]
+    fn a_function_beside_the_argument_type_leaves_the_call_open() {
+        let src = |other: &str, arg: &str| {
+            format!(
+                "namespace other {{ struct Base {{}}; {other} }}
+                 namespace mine {{ struct Own {{}}; struct Derived : other::Base {{}};
+                 template <int N, typename T> int f(T) {{ return N; }}
+                 template <int N> int user({arg} a) {{ return f<N>(a); }} }}"
+            )
+        };
+        let f = "template <int N> int f(Base) { return 1; }";
+        for (name, other, arg, open) in [
+            ("adl_direct", f, "other::Base", 1),
+            ("adl_base", f, "Derived", 1),
+            ("adl_unrelated", f, "Own", 0),
+            ("adl_no_rival", "", "other::Base", 0),
+            (
+                "adl_friend",
+                "struct Q { template <int N> friend int f(Q) { return 1; } };",
+                "other::Q",
+                1,
+            ),
+        ] {
+            let u = harvest(name, &src(other, arg));
+            assert_eq!(out_of(&u, "mine.user<").1, open, "{name}: {:?}", u.rows);
+        }
+    }
+
+    /// Stockfish's `attacks_bb<Pt>(Square, Bitboard)` beside
+    /// `attacks_bb<Pt>(Square, Color)`.
+    #[test]
+    fn overloads_are_told_apart_by_exact_argument_types_only() {
+        let user = "template <int N> int user(const C& c, unsigned long b)";
+        let two = "enum C { W }; template <int N> int f(int, C) { return 1; }
+                   template <int N> int f(int, unsigned long) { return 2; }";
+        for (name, decls, args, want) in [
+            ("exact_a", two, "1, c", Some("f<int>(int,C)")),
+            ("exact_b", two, "1, b", Some("f<int>(int,unsigned long)")),
+            ("converted", two, "1, 5", None),
+            (
+                "ambiguous",
+                "enum C { W }; template <int N> int f(int) { return 1; }
+                 template <int N> int f(const int&) { return 2; }",
+                "1",
+                None,
+            ),
+            (
+                "too_few_arguments",
+                "enum C { W }; template <int N> int f(int, C) { return 1; }
+                 template <int N> int f(long) { return 2; }",
+                "1",
+                None,
+            ),
+            (
+                "other_template_parameters",
+                "enum C { W }; enum D { X }; template <D N> int f(int) { return 1; }
+                 template <int N> int f(long) { return 2; }",
+                "1",
+                None,
+            ),
+            (
+                "excluded",
+                "enum C { W }; template <bool B> struct on {}; template <> struct on<true> { using t = int; };
+                 template <int N> typename on<N == 1>::t f(int) { return 1; }
+                 template <int N> int f(long) { return 2; }",
+                "1",
+                None,
+            ),
+            (
+                "excluded_by_parameter",
+                "enum C { W }; template <bool B> struct on {}; template <> struct on<true> { using t = int; };
+                 template <int N, typename on<N == 1>::t = 0> int f(int) { return 1; }
+                 template <int N, typename on<N == 1>::t = 0> int f(long) { return 2; }",
+                "1",
+                None,
+            ),
+        ] {
+            let u = harvest(name, &format!("{decls} {user} {{ return f<N>({args}); }}"));
+            let (named, open) = out_of(&u, "user<");
+            assert_eq!(named, Vec::from_iter(want), "{name}");
+            assert_eq!(open, usize::from(want.is_none()), "{name}");
+        }
     }
 
     #[test]
