@@ -165,7 +165,10 @@ pub const NAMES: &[&str] = &[
     // never has.
     "typing.Never",
     "warnings.warn",
+    "urllib.parse.unquote",
     "urllib.parse.unquote_plus",
+    "urllib.parse.urlsplit",
+    "urllib.parse.urlunsplit",
     "zip",
 ];
 
@@ -427,10 +430,9 @@ fn sum(ctx: &Ctx, values: &Value, start: Value) -> R {
     }
 }
 
-/// A text of an address as it was before it was quoted: `+` is a blank, `%41`
-/// is a byte, and what is no byte after a `%` stays as it stands.
-fn unquote_plus(text: &str) -> String {
-    let text = text.replace('+', " ");
+/// A text of an address as it was before it was quoted: `%41` is a byte, and
+/// what is no byte after a `%` stays as it stands.
+fn unquoted(text: &str) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(text.len());
     let mut rest = text.as_bytes();
     while let [first, after @ ..] = rest {
@@ -443,7 +445,88 @@ fn unquote_plus(text: &str) -> String {
             rest = after;
         }
     }
-    String::from_utf8_lossy(&bytes).into_owned()
+    bytes
+}
+
+/// `urllib.parse.urlsplit(url)`: scheme, host, path, query and fragment.
+fn split_url(url: &str) -> R<[String; 5]> {
+    let url = url.trim_start_matches(|c| c <= ' ');
+    let url = url.replace(['\t', '\r', '\n'], "");
+    let (mut scheme, mut host, mut rest) = (String::new(), "", &*url);
+    if let Some((before, after)) = url.split_once(':')
+        && before.starts_with(|c: char| c.is_ascii_alphabetic())
+        && before
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    {
+        (scheme, rest) = (before.to_ascii_lowercase(), after);
+    }
+    if let Some(after) = rest.strip_prefix("//") {
+        let end = after.find(['/', '?', '#']).unwrap_or(after.len());
+        (host, rest) = after.split_at(end);
+        // Python looks at the address in the brackets, and at what the letters
+        // of another alphabet stand for.
+        if host.contains(['[', ']']) || !host.is_ascii() {
+            return Err(Exc::not_lowered(format!("the host {host:?}")));
+        }
+    }
+    let (rest, fragment) = rest.split_once('#').unwrap_or((rest, ""));
+    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    Ok([&*scheme, host, path, query, fragment].map(ToOwned::to_owned))
+}
+
+/// The schemes after which `urlunsplit` writes `//` also without a host.
+const WITH_HOST: &[&str] = &[
+    "ftp",
+    "http",
+    "gopher",
+    "nntp",
+    "telnet",
+    "imap",
+    "wais",
+    "file",
+    "mms",
+    "https",
+    "shttp",
+    "snews",
+    "prospero",
+    "rtsp",
+    "rtsps",
+    "rtspu",
+    "rsync",
+    "svn",
+    "svn+ssh",
+    "sftp",
+    "nfs",
+    "git",
+    "git+ssh",
+    "ws",
+    "wss",
+    "itms-services",
+];
+
+/// `urllib.parse.urlunsplit(parts)`.
+fn join_url([scheme, host, path, query, fragment]: [&str; 5]) -> String {
+    let mut url = String::new();
+    if !scheme.is_empty() {
+        url.push_str(scheme);
+        url.push(':');
+    }
+    if !host.is_empty() || WITH_HOST.contains(&scheme) && !path.starts_with("//") {
+        url.push_str("//");
+        url.push_str(host);
+        if !path.is_empty() && !path.starts_with('/') {
+            url.push('/');
+        }
+    }
+    url.push_str(path);
+    for (mark, part) in [('?', query), ('#', fragment)] {
+        if !part.is_empty() {
+            url.push(mark);
+            url.push_str(part);
+        }
+    }
+    url
 }
 
 fn round(value: &Value, digits: &Value) -> R {
@@ -1482,7 +1565,54 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
             if p.optional("encoding")?.is_some() || p.optional("errors")?.is_some() {
                 return Err(Exc::not_lowered("unquote_plus() of another encoding"));
             }
-            Value::str(unquote_plus(&text))
+            let text = unquoted(&text.replace('+', " "));
+            Value::str(String::from_utf8_lossy(&text).into_owned())
+        }
+        "urllib.parse.unquote" => {
+            let Value::Str(text) = p.required("string")? else {
+                return Err(Exc::not_lowered("unquote() of what is no text"));
+            };
+            let utf8 = |v: &Value| v.is_none() || v.py_eq(&Value::str("utf-8"));
+            if !p.optional("encoding")?.as_ref().is_none_or(utf8) {
+                return Err(Exc::not_lowered("unquote() of another encoding"));
+            }
+            let bytes = unquoted(&text);
+            match p.optional("errors")? {
+                None | Some(Value::None) => {}
+                Some(Value::Str(errors)) if &*errors == "replace" => {}
+                // Python says which byte it is.
+                Some(Value::Str(errors)) if &*errors == "strict" => {
+                    if std::str::from_utf8(&bytes).is_err() {
+                        return Err(Exc::not_lowered("unquote() of what is no UTF-8"));
+                    }
+                }
+                _ => return Err(Exc::not_lowered("these errors of unquote()")),
+            }
+            Value::str(String::from_utf8_lossy(&bytes).into_owned())
+        }
+        "urllib.parse.urlsplit" => {
+            let Value::Str(url) = p.required("url")? else {
+                return Err(Exc::not_lowered("urlsplit() of what is no text"));
+            };
+            if p.optional("scheme")?.is_some() || p.optional("allow_fragments")?.is_some() {
+                return Err(Exc::not_lowered("urlsplit() with a scheme of its own"));
+            }
+            Value::tuple(split_url(&url)?.into_iter().map(Value::str).collect())
+        }
+        "urllib.parse.urlunsplit" => {
+            let parts = iter(&p.required("components")?)?.collect()?;
+            let parts: Option<Vec<&str>> = parts
+                .iter()
+                .map(|part| match part {
+                    Value::Str(part) => Some(&**part),
+                    _ => None,
+                })
+                .collect();
+            let parts = parts.and_then(|parts| <[&str; 5]>::try_from(parts).ok());
+            let Some(parts) = parts else {
+                return Err(Exc::not_lowered("urlunsplit() of what are no five texts"));
+            };
+            Value::str(join_url(parts))
         }
         "zip" => {
             let strict = p.keyword_only("strict").is_some_and(|v| v.truthy());
