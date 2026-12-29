@@ -12,7 +12,7 @@ use crate::value::{Dict, Exc, R, Set, Value};
 /// As many brackets as CPython's tokenizer lets one stand in another.
 const DEPTH: usize = 200;
 
-/// As many sums, attributes and calls as one expression may have. Each of them is one
+/// As many sums, attributes, items, calls and the like as one expression may have. Each of them is one
 /// level of what is evaluated, which CPython too stops at a depth: it reads a
 /// few thousand and then raises `RecursionError`.
 const LINKS: usize = 1000;
@@ -201,6 +201,12 @@ enum Node {
     Call(Box<Node>, Vec<Node>),
     /// A sum, or a remainder, which of a text is the text filled in.
     Binary(crate::ops::Op, Box<Node>, Box<Node>),
+    /// What stands in brackets after something, of that.
+    Item(Box<Node>, Box<Node>),
+    /// The first that is true, or with `false` the first that is not, or else
+    /// the last.
+    Either(bool, Vec<Node>),
+    Not(Box<Node>),
     List(Vec<Node>),
     Tuple(Vec<Node>),
     Set(Vec<Node>),
@@ -209,7 +215,8 @@ enum Node {
 
 impl Node {
     /// The value of a literal, or with `names` that of an expression of
-    /// literals, names, their attributes, calls and sums.
+    /// literals, names, their attributes and items, calls, sums, and `or`,
+    /// `and` and `not` of them.
     fn value(self, names: Option<(&Ctx, &[Value])>) -> R {
         let all = |items: Vec<Node>| {
             let values = items.into_iter().map(|item| item.value(names));
@@ -272,6 +279,26 @@ impl Node {
                 names.ok_or_else(malformed)?;
                 let (one, other) = (one.value(names)?, other.value(names)?);
                 crate::ops::binary(op, &one, &other)
+            }
+            Node::Item(of, key) => {
+                let (ctx, _) = names.ok_or_else(malformed)?;
+                let (of, key) = (of.value(names)?, key.value(names)?);
+                crate::ops::getitem(ctx, &of, &key)
+            }
+            Node::Either(when, nodes) => {
+                names.ok_or_else(malformed)?;
+                let mut last = Value::None;
+                for node in nodes {
+                    last = node.value(names)?;
+                    if last.truthy() == when {
+                        break;
+                    }
+                }
+                Ok(last)
+            }
+            Node::Not(node) => {
+                names.ok_or_else(malformed)?;
+                Ok(Value::Bool(!node.value(names)?.truthy()))
             }
             Node::List(items) => Ok(Value::list(all(items)?)),
             Node::Tuple(items) => Ok(Value::tuple(all(items)?)),
@@ -421,13 +448,63 @@ impl Text<'_> {
         Ok(Node::Value(value))
     }
 
-    /// A value, and nothing after it that would make it a part of an
+    /// Whether this word of the language comes next, which is read then.
+    fn word(&mut self, word: &str) -> bool {
+        self.space();
+        let Some(rest) = self.rest.strip_prefix(word) else {
+            return false;
+        };
+        if rest.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
+            return false;
+        }
+        self.rest = rest;
+        true
+    }
+
+    /// A value, and nothing after it that would make it a part of another
     /// expression.
     fn value(&mut self) -> R<Node> {
+        self.either("or")
+    }
+
+    /// What `or` stands between, or what `and` does, which binds tighter.
+    fn either(&mut self, word: &str) -> R<Node> {
+        let or = word == "or";
+        let mut nodes = Vec::new();
+        loop {
+            nodes.push(if or { self.either("and")? } else { self.not()? });
+            if !self.word(word) {
+                break;
+            }
+            self.link()?;
+        }
+        Ok(if nodes.len() == 1 {
+            nodes.remove(0)
+        } else {
+            Node::Either(or, nodes)
+        })
+    }
+
+    fn not(&mut self) -> R<Node> {
+        let mut times = 0;
+        while self.word("not") {
+            self.link()?;
+            times += 1;
+        }
+        let node = self.sum()?;
+        Ok((0..times).fold(node, |node, _| Node::Not(Box::new(node))))
+    }
+
+    fn sum(&mut self) -> R<Node> {
         use crate::ops::Op;
         let mut value = self.product()?;
         loop {
             self.space();
+            // Read by those that it stands between.
+            let mut ahead = Text { ..*self };
+            if ahead.word("or") || ahead.word("and") {
+                return Ok(value);
+            }
             match self.rest.chars().next() {
                 // A sum, of which only an expression has the value.
                 Some('+') if !self.rest.starts_with("+=") => {
@@ -541,8 +618,9 @@ impl Text<'_> {
                     "None" => Node::Value(Value::None),
                     "True" => Node::Value(Value::Bool(true)),
                     "False" => Node::Value(Value::Bool(false)),
-                    // Words of the language, of which some begin an expression.
-                    word if WORDS.contains(&word) => return Err(refused()),
+                    // Words of the language, of which these begin an expression.
+                    "lambda" | "await" | "yield" => return Err(refused()),
+                    word if WORDS.contains(&word) => return Err(syntax()),
                     // Python reads another spelling of a letter as the letter,
                     // which is not done here; a literal has no name anyway.
                     word if !word.is_ascii() => Node::Malformed,
@@ -553,8 +631,8 @@ impl Text<'_> {
             '*' => return Err(refused()),
             _ => return Err(syntax()),
         };
-        // What follows a dot is an attribute, and what follows either in
-        // brackets is what it is called with.
+        // What follows a dot is an attribute, what follows in square brackets
+        // is an item, and in round ones what it is called with.
         let mut node = node;
         loop {
             if number {
@@ -562,11 +640,26 @@ impl Text<'_> {
             }
             self.space();
             if self.rest.starts_with('(')
-                && matches!(node, Node::Name(_) | Node::Attr(..) | Node::Call(..))
+                && matches!(
+                    node,
+                    Node::Name(_) | Node::Attr(..) | Node::Call(..) | Node::Item(..)
+                )
             {
                 self.link()?;
                 self.open(1)?;
                 node = Node::Call(Box::new(node), self.items(')')?.0);
+                continue;
+            }
+            if self.rest.starts_with('[') {
+                self.link()?;
+                self.open(1)?;
+                let key = self.value()?;
+                if !self.eat(']') {
+                    // A slice, or several keys.
+                    return Err(refused());
+                }
+                self.depth -= 1;
+                node = Node::Item(Box::new(node), Box::new(key));
                 continue;
             }
             let Some(after) = self.rest.strip_prefix('.') else {

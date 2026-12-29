@@ -61,6 +61,7 @@ case_chain_goes_through_one_iterable_after_another	[0, ['a'], [1, 0], ['a', 'b']
 case_chain_of_what_is_no_iterable	!TypeError
 case_chain_takes_its_iterable_by_position	!TypeError
 case_changed_while_iterating	!RuntimeError
+case_choices_and_items_of_a_text	['', 'n/a', 'a-b', None, '', 7, '', 'a-b', 'NameError', True, True, 'a-b', False, False, 'INV/1', 'INV_1', 4, 3, 'KeyError', 'KeyError', 'a', 'IndexError', 'y', 2, [3, [4, 5]], 'ValueError', 'a-b', 3, 3, [1, True], 'NameError', 'NameError', 'TypeError', 'a-b', 'SyntaxError', 'SyntaxError', 'SyntaxError', 'SyntaxError', 'SyntaxError', 'SyntaxError', 'ValueError', 'ValueError', 'ValueError', 'ValueError']
 case_class_attribute_that_is_missing	!AttributeError
 case_class_attribute_that_is_refused	['no frozen', "TypeError('no frozen')", True, True, False]
 case_class_attributes	[5, 'x', [1, 2], 3, 2, 5, 8, 8, 'ANYTHING', False, False, 1, 0, ['square', 'named', 'shape', 0], ['shape', 5], ['shape', 0], [['shape', 5]], <Level.LOW: 0>, 'LOW', [True, 3, <Level.HIGH: 2>], [False, 3, 1]]
