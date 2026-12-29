@@ -164,6 +164,8 @@ pub const NAMES: &[&str] = &[
     "tuple",
     "type",
     "types.MappingProxyType",
+    // A class that nothing is of: what a program asks `isinstance` of and
+    // never has.
     "typing.Never",
     "warnings.warn",
     "urllib.parse.unquote",
