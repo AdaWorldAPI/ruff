@@ -122,6 +122,8 @@ impl Row {
 pub(crate) struct Codebook {
     methods: &'static [Method],
     names: HashMap<&'static str, u16>,
+    /// How many of them the program said. The place that a [`Name`] has is one of these.
+    said: usize,
     models: HashMap<&'static str, u16>,
     rows: Vec<Row>,
     /// The row of the models that the table does not have.
@@ -151,6 +153,7 @@ impl Codebook {
                 names.insert(*name, at);
             }
         }
+        let said = names.len();
         // What nobody names in the source may still be asked for by its text.
         for method in methods {
             let next = u16::try_from(names.len()).unwrap_or(NOWHERE);
@@ -184,6 +187,7 @@ impl Codebook {
         Self {
             methods,
             names,
+            said,
             models,
             rows: all.into_iter().map(|row| Row::new(words, row)).collect(),
             any,
@@ -201,7 +205,8 @@ impl Codebook {
             records.place.0.set(row);
         }
         let mut at = name.at;
-        if at == NOWHERE {
+        // Without the codebook of the program its places say nothing.
+        if usize::from(at) >= self.said {
             at = *self.names.get(name.text)?;
         }
         let row = self.rows.get(usize::from(row))?;
@@ -263,6 +268,7 @@ mod tests {
         let said: Vec<_> = names.iter().copied().step_by(2).chain(["none"]).collect();
         let said: &'static [&'static str] = said.leak();
         let ctx = Ctx::new(Rc::new(MemoryHost::default()), methods, 12).with_names(said);
+        let without = Ctx::new(Rc::new(MemoryHost::default()), methods, 12);
         let mut found = 0;
         for model in ["a", "b", "b.c", "not.there"] {
             let Value::Records(records) = Value::records(model, vec![1], Rc::default()) else {
@@ -276,6 +282,13 @@ mod tests {
                     assert_eq!(of(by_place), of(by_text), "{model} {name:?}");
                     usize::from(by_place.is_some())
                 };
+                let Value::Records(other) = Value::records(model, vec![1], Rc::default()) else {
+                    unreachable!();
+                };
+                same(
+                    without.codebook.method(&other, name),
+                    ctx.method(model, &name),
+                );
                 found += same(
                     ctx.codebook.method(&records, name),
                     ctx.method(model, &name),
