@@ -48,12 +48,12 @@ pub type Function = (&'static str, fn(&Ctx, Args) -> R);
 pub struct Ctx {
     pub host: Rc<dyn Host>,
     /// Sorted by `(model, name)`.
-    pub methods: &'static [Method],
+    pub(crate) methods: &'static [Method],
     /// The minor version of the Python 3 whose results are wanted. `sum` over
     /// floats is compensated from 3.12 on.
     pub python_minor: u8,
     /// The classes of the program that are no models, sorted by name.
-    pub classes: &'static [Class],
+    pub(crate) classes: &'static [Class],
     pub(crate) places: &'static class::Places,
     /// The methods by the places of the models and names.
     pub(crate) codebook: &'static Codebook,
