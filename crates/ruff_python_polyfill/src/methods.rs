@@ -11,6 +11,7 @@ use crate::value::{Exc, Key, R, Set, Value};
 /// Every method name [`call`] answers for some type.
 pub const NAMES: &[&str] = &[
     "__contains__",
+    "__getitem__",
     "add",
     "append",
     "clear",
@@ -170,7 +171,7 @@ fn text(value: &Value) -> R<Rc<str>> {
 
 /// Whether a value has `__contains__`. `d.values()` has none, though `in` looks
 /// through it.
-pub(crate) fn holds(value: &Value) -> bool {
+fn holds(value: &Value) -> bool {
     matches!(
         value,
         Value::Str(_)
@@ -183,6 +184,23 @@ pub(crate) fn holds(value: &Value) -> bool {
             | Value::View(_, Part::Keys | Part::Items)
             | Value::Fields(..)
     )
+}
+
+/// Whether a value has the special method, where that is one of [`NAMES`]. Every
+/// other name is answered by [`call`].
+pub(crate) fn has_special(value: &Value, name: &str) -> bool {
+    match name {
+        "__contains__" => holds(value),
+        "__getitem__" => matches!(
+            value,
+            Value::Str(_)
+                | Value::Tuple(_)
+                | Value::List(_)
+                | Value::Dict(_)
+                | Value::FrozenDict(_)
+        ),
+        _ => true,
+    }
 }
 
 /// `encoding` or `errors` as `function` is given it: a text, which any kind of
@@ -218,13 +236,17 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
     }
     let mut p = Params::new(name, args);
     let missing = || ops::no_attribute(value, name);
-    if name == "__contains__" && holds(value) {
+    if name.starts_with("__") && has_special(value, name) {
         let item = p.positional_only();
         p.finish()?;
         let item = item.ok_or_else(|| {
-            Exc::type_error("__contains__() takes exactly one argument (0 given)")
+            Exc::type_error(format!("{name}() takes exactly one argument (0 given)"))
         })?;
-        return ops::contains(ctx, value, &item).map(Value::Bool);
+        return match name {
+            "__contains__" => ops::contains(ctx, value, &item).map(Value::Bool),
+            "__getitem__" => ops::getitem(ctx, value, &item),
+            _ => Err(missing()),
+        };
     }
     let out = match value {
         Value::Fields(model, names) => match name {
