@@ -328,6 +328,7 @@ mod tests {
                 model: "m".into(),
                 ids: Rc::new([]),
                 env: env(lang),
+                place: crate::codebook::Place::default(),
             }))
         };
         assert_eq!(term(None, [none(), none(), none()]), "All");

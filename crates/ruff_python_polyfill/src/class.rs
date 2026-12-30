@@ -4,10 +4,12 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};
+use std::sync::{Mutex, PoisonError};
 
 use indexmap::IndexMap;
 
 use crate::call::{Args, Ctx, Results, bound, call, func};
+use crate::codebook::Codebook;
 use crate::host::Host;
 use crate::value::{Exc, R, Value};
 
@@ -441,6 +443,8 @@ struct Within {
     results: Weak<Results>,
     methods: &'static [crate::Method],
     classes: &'static [Class],
+    places: &'static Places,
+    codebook: &'static Codebook,
     python_minor: u8,
 }
 
@@ -472,6 +476,8 @@ impl Instance {
                 results: Rc::downgrade(&ctx.results),
                 methods: ctx.methods,
                 classes: ctx.classes,
+                places: ctx.places,
+                codebook: ctx.codebook,
                 python_minor: ctx.python_minor,
             },
         }
@@ -487,6 +493,8 @@ impl Instance {
                 results,
                 methods: of.methods,
                 classes: of.classes,
+                places: of.places,
+                codebook: of.codebook,
                 python_minor: of.python_minor,
             }),
             _ => Err(Exc::not_lowered("an object that outlives its program")),
@@ -516,6 +524,65 @@ fn kept<T>(result: R<T>, other: T) -> T {
     })
 }
 
+/// Where the classes of a table are, for all who look members up in it: worked
+/// out once for each table and kept for as long as the process runs.
+pub(crate) struct Places {
+    /// For each class the places of those in its `mro`, none for one that the
+    /// table does not have.
+    mro: Vec<Vec<Option<usize>>>,
+    /// For each class a bit for each name that it may say something of. One whose
+    /// bit is not there it has not; the bit of another name may be the same.
+    names: Vec<u64>,
+}
+
+impl Places {
+    pub(crate) fn of(classes: &'static [Class]) -> &'static Self {
+        static KNOWN: Mutex<BTreeMap<(usize, usize), &'static Places>> =
+            Mutex::new(BTreeMap::new());
+        let table = (classes.as_ptr().addr(), classes.len());
+        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        known
+            .entry(table)
+            .or_insert_with(|| Box::leak(Box::new(Self::new(classes))))
+    }
+
+    fn new(classes: &[Class]) -> Self {
+        let at = |name: &&str| classes.binary_search_by(|c| c.name.cmp(name)).ok();
+        let mro = classes.iter().map(|c| c.mro.iter().map(at).collect());
+        let names = classes.iter().map(|class| match class.root {
+            Root::Unknown => u64::MAX,
+            _ => {
+                let own = class.members.iter().map(|m| m.name);
+                let all = own.chain(class.missing.iter().copied());
+                all.fold(0, |bits, name| bits | Self::bit(name))
+            }
+        });
+        Self {
+            mro: mro.collect(),
+            names: names.collect(),
+        }
+    }
+
+    /// The bit of a name, one of 64.
+    fn bit(name: &str) -> u64 {
+        let mix = |sum: u64, byte: u8| (sum ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+        1 << (name.bytes().fold(0xcbf2_9ce4_8422_2325, mix) >> 58)
+    }
+
+    /// The places of the classes in the `mro` of `class`, if it is one of the table.
+    fn ancestors(
+        &self,
+        classes: &'static [Class],
+        class: &'static Class,
+    ) -> Option<&[Option<usize>]> {
+        let from = std::ptr::from_ref(class)
+            .addr()
+            .checked_sub(classes.as_ptr().addr())?;
+        let at = from / size_of::<Class>();
+        self.mro.get(at).map(Vec::as_slice)
+    }
+}
+
 /// Look a member up, after the class `after` if one is given. What the source
 /// has but nobody compiled is an error and not absent.
 fn find(
@@ -529,8 +596,15 @@ fn find(
         let at = class.mro.iter().position(|c| *c == after);
         at.map_or(class.mro.len(), |at| at + 1)
     });
-    for of in &class.mro[start..] {
-        let of = named_class(ctx, of)?;
+    let bit = Places::bit(name);
+    let ancestors = ctx.places.ancestors(ctx.classes, class);
+    for (n, of) in class.mro.iter().enumerate().skip(start) {
+        let of = match ancestors.map(|all| all[n]) {
+            // Neither the class nor what is known to be missing has the name.
+            Some(Some(at)) if ctx.places.names[at] & bit == 0 => continue,
+            Some(Some(at)) => &ctx.classes[at],
+            _ => named_class(ctx, of)?,
+        };
         let own = |m: &&Member| m.name == name && (m.bind == Bind::Setter) == setter;
         if let Some(member) = of.members.iter().find(own) {
             return Ok(Some(member));
@@ -1338,5 +1412,61 @@ mod tests {
         assert_eq!(named("code", "tracking"), "0");
         assert_eq!(named("code", "left_out"), "host.left_out");
         assert_eq!(named("plain", "tracking"), "host.tracking");
+    }
+
+    /// With more names than there are bits some share one, and each is still found
+    /// where it is, passed over where it is not, and an error where nobody knows.
+    #[test]
+    fn a_member_is_found_by_its_place() {
+        fn class(
+            name: &'static str,
+            mro: &'static [&'static str],
+            members: Vec<&'static str>,
+            missing: &'static [&'static str],
+            root: Root,
+        ) -> Class {
+            let member = |name| Member {
+                name,
+                bind: Bind::Static,
+                f: |_, _| Ok(Value::None),
+            };
+            let members: Vec<_> = members.into_iter().map(member).collect();
+            Class {
+                name,
+                mro,
+                root,
+                members: members.leak(),
+                missing,
+                items: &[],
+            }
+        }
+        let names: Vec<&'static str> = (0..200).map(|n| &*format!("m{n}").leak()).collect();
+        let half = |odd| names.iter().copied().skip(odd).step_by(2).collect();
+        let table: &'static [Class] = vec![
+            class("a", &["a"], half(0), &["gone"], Root::Object),
+            class("b", &["b", "a"], half(1), &[], Root::Object),
+            class("c", &["c", "other"], vec!["own"], &[], Root::Object),
+            class("d", &["d"], Vec::new(), &[], Root::Unknown),
+        ]
+        .leak();
+        let ctx = Ctx::new(Rc::new(Fields), &[], 12).with_classes(table);
+        let look = |at: usize, name: &str, after| {
+            let found = find(&ctx, &table[at], name, after, false);
+            found.map(|member| member.map(|member| member.name))
+        };
+        for (n, name) in names.iter().enumerate() {
+            assert_eq!(look(1, name, None).unwrap(), Some(*name));
+            assert_eq!(look(0, name, None).unwrap().is_some(), n % 2 == 0);
+            assert_eq!(look(1, name, Some("b")).unwrap().is_some(), n % 2 == 0);
+        }
+        assert_eq!(look(1, "nothing", None).unwrap(), None);
+        assert!(look(1, "gone", None).is_err());
+        assert_eq!(look(2, "own", None).unwrap(), Some("own"));
+        // Its ancestor is not in the table, and nobody knows what `d` is made of.
+        assert!(look(2, "m0", None).is_err() && look(3, "m0", None).is_err());
+        // One that is not in the table at all is looked up as before.
+        let apart: &'static [Class] =
+            vec![class("e", &["a"], Vec::new(), &[], Root::Object)].leak();
+        assert!(find(&ctx, &apart[0], "m0", None, false).unwrap().is_some());
     }
 }

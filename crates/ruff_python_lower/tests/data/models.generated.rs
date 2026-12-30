@@ -29,7 +29,7 @@ pub fn circle__area(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
 let mut p = rt::Params::new("area", args);
 let mut l_self = p.required("self")?;
 p.finish()?;
-return Ok(rt::ops::binary(rt::ops::Op::Pow, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "radius")?, &rt::Value::Int(2))?);
+return Ok(rt::ops::binary(rt::ops::Op::Pow, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_radius)?, &rt::Value::Int(2))?);
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
@@ -49,7 +49,7 @@ pub fn shape__area__0(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
 let mut p = rt::Params::new("area", args);
 let mut l_self = p.required("self")?;
 p.finish()?;
-return Ok(rt::ops::binary(rt::ops::Op::Mul, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "width")?, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "height")?)?);
+return Ok(rt::ops::binary(rt::ops::Op::Mul, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_width)?, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_height)?)?);
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
@@ -79,9 +79,9 @@ let mut p = rt::Params::new("by_token", args);
 let mut l_self = p.required("self")?;
 let mut l_token = p.required("token")?;
 p.finish()?;
-let kept = ("base#813", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::call::load(&l_token, "token")?]));
+let kept = ("base#813", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::__name)?, rt::call::load(&l_token, "token")?]));
 ctx.remember(kept, || {
-return Ok(rt::ops::attr(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_token, "token")?, "shape")?, "width")?);
+return Ok(rt::ops::attr(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_token, "token")?, n::_shape)?, n::_width)?);
 Ok(rt::Value::None)
 })
     };
@@ -112,7 +112,7 @@ let mut p = rt::Params::new("doubled", args);
 let mut l_cls = p.required("cls")?;
 let mut l_of = p.required("of")?;
 p.finish()?;
-return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::ops::call_method(ctx, &rt::call::load(&l_cls, "cls")?, "times", rt::Args::new().pos(rt::call::load(&l_of, "of")?))?, &rt::ops::call_method(ctx, &rt::call::load(&l_cls, "cls")?, "halved", rt::Args::new().pos(rt::Value::Int(0)))?)?);
+return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::ops::call_method(ctx, &rt::call::load(&l_cls, "cls")?, n::_times, rt::Args::new().pos(rt::call::load(&l_of, "of")?))?, &rt::ops::call_method(ctx, &rt::call::load(&l_cls, "cls")?, n::_halved, rt::Args::new().pos(rt::Value::Int(0)))?)?);
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
@@ -140,14 +140,14 @@ let mut p = rt::Params::new("measured", args);
 let mut l_self = p.required("self")?;
 let mut l_by = p.optional("by")?.unwrap_or(rt::Value::Int(1));
 p.finish()?;
-let kept = ("base#1632", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "ids")?))?, rt::call::load(&l_by, "by")?]));
+let kept = ("base#1632", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::__name)?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_ids)?))?, rt::call::load(&l_by, "by")?]));
 ctx.remember(kept, || {
 if { let c1 = rt::call::load(&l_by, "by")?; let c2 = rt::Value::None; rt::ops::is(&c1, &c2) } {
-return Ok(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "missing")?);
+return Ok(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_missing)?);
 }
 return Ok(rt::ops::binary(rt::ops::Op::Mul, &rt::builtins::call(ctx, "sum", rt::Args::new().pos({ let mut x4: Vec<rt::Value> = Vec::new(); let mut it5 = rt::builtins::iterate(ctx, &rt::call::load(&l_self, "self")?)?; let mut l_shape = rt::Value::Unbound;
 while let Some(v6) = it5.next()? { l_shape = v6;
-x4.push(rt::ops::attr(ctx, &rt::call::load(&l_shape, "shape")?, "width")?); } rt::Value::list(x4) }))?, &rt::call::load(&l_by, "by")?)?);
+x4.push(rt::ops::attr(ctx, &rt::call::load(&l_shape, "shape")?, n::_width)?); } rt::Value::list(x4) }))?, &rt::call::load(&l_by, "by")?)?);
 Ok(rt::Value::None)
 })
     };
@@ -165,7 +165,7 @@ let mut p = rt::Params::new("measured", args);
 let mut l_self = p.required("self")?;
 let mut l_by = p.optional("by")?.unwrap_or(rt::Value::Int(1));
 p.finish()?;
-let kept = ("ext#312", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "ids")?))?, rt::call::load(&l_by, "by")?]));
+let kept = ("ext#312", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::__name)?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_ids)?))?, rt::call::load(&l_by, "by")?]));
 ctx.remember(kept, || {
 return Ok(rt::Value::list(vec![self::shape__measured__0(ctx, rt::Args::new().pos(rt::call::load(&l_self, "self")?).pos(rt::call::load(&l_by, "by")?))?, rt::call::load(&l_by, "by")?]));
 Ok(rt::Value::None)
@@ -182,14 +182,14 @@ let mut p = rt::Params::new("nested", args);
 let mut l_self = p.required("self")?;
 let mut l_what = p.required("what")?;
 p.finish()?;
-let kept = ("base#1310", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::call::load(&l_what, "what")?]));
+let kept = ("base#1310", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::__name)?, rt::call::load(&l_what, "what")?]));
 ctx.remember(kept, || {
-if { let c1 = rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "width")?; let c2 = rt::Value::Int(100); rt::ops::lt(&c1, &c2)? } {
+if { let c1 = rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_width)?; let c2 = rt::Value::Int(100); rt::ops::lt(&c1, &c2)? } {
 {
 let v3 = rt::Value::Int(100);
-rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "width", v3.clone())?;
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, &n::_width, v3.clone())?;
 }
-rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "nested", rt::Args::new().pos(rt::call::load(&l_what, "what")?))?;
+rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, n::_nested, rt::Args::new().pos(rt::call::load(&l_what, "what")?))?;
 return Ok(rt::Value::str("last"));
 }
 return Ok(rt::Value::str("first"));
@@ -206,7 +206,7 @@ pub fn shape__of_the_class(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
 let mut p = rt::Params::new("of_the_class", args);
 let mut l_self = p.required("self")?;
 p.finish()?;
-return Ok(rt::Value::list(vec![rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "doubled", rt::Args::new().pos(rt::Value::Int(3)))?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "halved", rt::Args::new().pos(rt::Value::Int(9)))?]));
+return Ok(rt::Value::list(vec![rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, n::_doubled, rt::Args::new().pos(rt::Value::Int(3)))?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, n::_halved, rt::Args::new().pos(rt::Value::Int(9)))?]));
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
@@ -220,9 +220,9 @@ let mut p = rt::Params::new("sized", args);
 let mut l_self = p.required("self")?;
 let mut l_what = p.required("what")?;
 p.finish()?;
-let kept = ("base#730", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "_name")?, rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_what, "what")?, &rt::Value::str(""))?, rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "id")?]));
+let kept = ("base#730", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::__name)?, rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_what, "what")?, &rt::Value::str(""))?, rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_id)?]));
 ctx.remember(kept, || {
-return Ok(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "width")?);
+return Ok(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_width)?);
 Ok(rt::Value::None)
 })
     };
@@ -238,7 +238,7 @@ let mut l_self = p.required("self")?;
 p.finish()?;
 let mut l_mapped = rt::Value::Unbound;
 l_mapped = rt::builtins::call(ctx, "list", rt::Args::new().pos(rt::builtins::call(ctx, "map", rt::Args::new().pos(ctx.global("base.Shape.times", |_| Ok(rt::func("base.Shape.times", |ctx, args| self::shape__times__0(ctx, rt::call::on_class(args)))))?).pos(rt::Value::list(vec![rt::Value::Int(1), rt::Value::Int(2)])))?))?;
-return Ok(rt::Value::list(vec![self::shape__times__0(ctx, rt::call::on_class(rt::Args::new().pos(rt::Value::Int(3))))?, self::shape__times__0(ctx, rt::call::on_class(rt::Args::new().kw("by", rt::Value::Int(4)).kw("of", rt::Value::Int(1))))?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "times", rt::Args::new().pos(rt::Value::Int(5)))?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "times", rt::Args::new().pos(rt::Value::Int(5)).kw("by", rt::Value::Int(3)))?, rt::call::load(&l_mapped, "mapped")?]));
+return Ok(rt::Value::list(vec![self::shape__times__0(ctx, rt::call::on_class(rt::Args::new().pos(rt::Value::Int(3))))?, self::shape__times__0(ctx, rt::call::on_class(rt::Args::new().kw("by", rt::Value::Int(4)).kw("of", rt::Value::Int(1))))?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, n::_times, rt::Args::new().pos(rt::Value::Int(5)))?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, n::_times, rt::Args::new().pos(rt::Value::Int(5)).kw("by", rt::Value::Int(3)))?, rt::call::load(&l_mapped, "mapped")?]));
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
@@ -285,15 +285,15 @@ p.finish()?;
 let mut l_e = rt::Value::Unbound;
 let mut l_first = rt::Value::Unbound;
 let mut l_found = rt::Value::Unbound;
-l_first = rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "by_token", rt::Args::new().pos(rt::call::call(ctx, &rt::class::named(ctx, "base.Token")?, rt::Args::new().pos(rt::call::load(&l_self, "self")?))?))?;
+l_first = rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, n::_by_token, rt::Args::new().pos(rt::call::call(ctx, &rt::class::named(ctx, "base.Token")?, rt::Args::new().pos(rt::call::load(&l_self, "self")?))?))?;
 {
 let v1 = rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_first, "first")?, &rt::Value::Int(1))?;
-rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "width", v1.clone())?;
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, &n::_width, v1.clone())?;
 }
-l_found = rt::Value::list(vec![rt::call::load(&l_first, "first")?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "by_token", rt::Args::new().pos(rt::call::call(ctx, &rt::class::named(ctx, "base.Token")?, rt::Args::new().pos(rt::call::load(&l_self, "self")?))?))?]);
+l_found = rt::Value::list(vec![rt::call::load(&l_first, "first")?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, n::_by_token, rt::Args::new().pos(rt::call::call(ctx, &rt::class::named(ctx, "base.Token")?, rt::Args::new().pos(rt::call::load(&l_self, "self")?))?))?]);
 {
 let flow2: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
-rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "by_token", rt::Args::new().pos(rt::call::call(ctx, &rt::class::named(ctx, "base.Token")?, rt::Args::new().pos(rt::call::load(&l_self, "self")?).pos(rt::Value::Bool(true)))?))?;
+rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, n::_by_token, rt::Args::new().pos(rt::call::call(ctx, &rt::class::named(ctx, "base.Token")?, rt::Args::new().pos(rt::call::load(&l_self, "self")?).pos(rt::Value::Bool(true)))?))?;
 Ok(rt::Flow::Next)
 })()) };
 match flow2 {
@@ -306,7 +306,7 @@ Ok(rt::Flow::Break | rt::Flow::Continue) => {}
 Err(e4) if matches!(&*e4.kind, "UnicodeEncodeError" | "UnicodeError" | "ValueError") => {
 l_e = rt::Value::Error(std::rc::Rc::new(e4.clone()));
 let flow5: rt::R<rt::Flow> = { rt::call::pending()?; rt::call::settled((|| {
-rt::ops::call_method(ctx, &rt::call::load(&l_found, "found")?, "append", rt::Args::new().pos(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?))?;
+rt::ops::call_method(ctx, &rt::call::load(&l_found, "found")?, n::_append, rt::Args::new().pos(rt::builtins::call(ctx, "str", rt::Args::new().pos(rt::call::load(&l_e, "e")?))?))?;
 Ok(rt::Flow::Next)
 })()) };
 l_e = rt::Value::Unbound;
@@ -325,10 +325,10 @@ Err(e4) => return Err(e4),
 }
 {
 let v8 = rt::Value::Int(50);
-rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "width", v8.clone())?;
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, &n::_width, v8.clone())?;
 }
-rt::ops::call_method(ctx, &rt::call::load(&l_found, "found")?, "append", rt::Args::new().pos(rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "by_token", rt::Args::new().pos(rt::call::call(ctx, &rt::class::named(ctx, "base.Token")?, rt::Args::new().pos(rt::call::load(&l_self, "self")?).pos(rt::Value::None))?))?))?;
-return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_found, "found")?, &rt::Value::list(vec![rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "nested", rt::Args::new().pos(rt::Value::str("n")))?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, "nested", rt::Args::new().pos(rt::Value::str("n")))?]))?);
+rt::ops::call_method(ctx, &rt::call::load(&l_found, "found")?, n::_append, rt::Args::new().pos(rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, n::_by_token, rt::Args::new().pos(rt::call::call(ctx, &rt::class::named(ctx, "base.Token")?, rt::Args::new().pos(rt::call::load(&l_self, "self")?).pos(rt::Value::None))?))?))?;
+return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_found, "found")?, &rt::Value::list(vec![rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, n::_nested, rt::Args::new().pos(rt::Value::str("n")))?, rt::ops::call_method(ctx, &rt::call::load(&l_self, "self")?, n::_nested, rt::Args::new().pos(rt::Value::str("n")))?]))?);
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
@@ -344,7 +344,7 @@ let mut l_shapes = p.required("shapes")?;
 p.finish()?;
 return Ok(rt::builtins::call(ctx, "sum", rt::Args::new().pos({ let mut x2: Vec<rt::Value> = Vec::new(); let mut it3 = rt::builtins::iterate(ctx, &rt::call::load(&l_shapes, "shapes")?)?; let mut l_shape = rt::Value::Unbound;
 while let Some(v4) = it3.next()? { l_shape = v4;
-x2.push(rt::ops::call_method(ctx, &rt::call::load(&l_shape, "shape")?, "area", rt::Args::new())?); } rt::Value::list(x2) }))?);
+x2.push(rt::ops::call_method(ctx, &rt::call::load(&l_shape, "shape")?, n::_area, rt::Args::new())?); } rt::Value::list(x2) }))?);
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
@@ -380,9 +380,9 @@ let mut l_self = p.required("self")?;
 p.finish()?;
 return Ok(rt::ops::binary(rt::ops::Op::Add, &{ let mut x1: Vec<rt::Value> = Vec::new(); let mut it2 = rt::builtins::iterate(ctx, &rt::call::load(&l_self, "self")?)?; let mut l_shape = rt::Value::Unbound;
 while let Some(v3) = it2.next()? { l_shape = v3;
-x1.push({ let o4 = rt::call::load(&l_shape, "shape")?; match rt::ops::property(ctx, &o4, "wide")? { Some(f) => rt::call::call(ctx, &f, rt::Args::new().pos(rt::Value::Int(2)))?, None => rt::ops::call_method(ctx, &o4, "wide", rt::Args::new().pos(rt::Value::Int(2)))? } }); } rt::Value::list(x1) }, &{ let mut x5: Vec<rt::Value> = Vec::new(); let mut it6 = rt::builtins::iterate(ctx, &rt::call::load(&l_self, "self")?)?; let mut l_shape = rt::Value::Unbound;
+x1.push({ let o4 = rt::call::load(&l_shape, "shape")?; match rt::ops::property(ctx, &o4, n::_wide)? { Some(f) => rt::call::call(ctx, &f, rt::Args::new().pos(rt::Value::Int(2)))?, None => rt::ops::call_method(ctx, &o4, n::_wide, rt::Args::new().pos(rt::Value::Int(2)))? } }); } rt::Value::list(x1) }, &{ let mut x5: Vec<rt::Value> = Vec::new(); let mut it6 = rt::builtins::iterate(ctx, &rt::call::load(&l_self, "self")?)?; let mut l_shape = rt::Value::Unbound;
 while let Some(v7) = it6.next()? { l_shape = v7;
-x5.push({ let o8 = rt::call::load(&l_shape, "shape")?; match rt::ops::property(ctx, &o8, "wide")? { Some(f) => rt::call::call(ctx, &f, rt::Args::new())?, None => rt::ops::call_method(ctx, &o8, "wide", rt::Args::new())? } }); } rt::Value::list(x5) })?);
+x5.push({ let o8 = rt::call::load(&l_shape, "shape")?; match rt::ops::property(ctx, &o8, n::_wide)? { Some(f) => rt::call::call(ctx, &f, rt::Args::new())?, None => rt::ops::call_method(ctx, &o8, n::_wide, rt::Args::new())? } }); } rt::Value::list(x5) })?);
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
@@ -396,7 +396,7 @@ let mut p = rt::Params::new("widened", args);
 let mut l_self = p.required("self")?;
 let mut l_by = p.optional("by")?.unwrap_or(rt::Value::Int(1));
 p.finish()?;
-return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "width")?, &rt::call::load(&l_by, "by")?)?);
+return Ok(rt::ops::binary(rt::ops::Op::Add, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_width)?, &rt::call::load(&l_by, "by")?)?);
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
@@ -410,11 +410,11 @@ let mut p = rt::Params::new("__eq__", args);
 let mut l_self = p.required("self")?;
 let mut l_other = p.required("other")?;
 p.finish()?;
-if { let c1 = rt::ops::attr(ctx, &rt::call::load(&l_other, "other")?, "fails")?; let c2 = rt::Value::None; rt::ops::is(&c1, &c2) } {
+if { let c1 = rt::ops::attr(ctx, &rt::call::load(&l_other, "other")?, n::_fails)?; let c2 = rt::Value::None; rt::ops::is(&c1, &c2) } {
 let e = rt::call::exception("TypeError", &rt::Args::new().pos(rt::Value::str("no comparison")));
 return Err(e);
 }
-return Ok(rt::Value::Bool({ let c3 = rt::ops::call_method(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "shape")?, "sized", rt::Args::new().pos(rt::Value::str("eq")))?; let c4 = rt::ops::call_method(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_other, "other")?, "shape")?, "sized", rt::Args::new().pos(rt::Value::str("eq")))?; rt::ops::eq(&c3, &c4)? }));
+return Ok(rt::Value::Bool({ let c3 = rt::ops::call_method(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_shape)?, n::_sized, rt::Args::new().pos(rt::Value::str("eq")))?; let c4 = rt::ops::call_method(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_other, "other")?, n::_shape)?, n::_sized, rt::Args::new().pos(rt::Value::str("eq")))?; rt::ops::eq(&c3, &c4)? }));
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
@@ -427,11 +427,11 @@ pub fn base_Token____hash__(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
 let mut p = rt::Params::new("__hash__", args);
 let mut l_self = p.required("self")?;
 p.finish()?;
-if rt::ops::truth(&rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "fails")?)? {
+if rt::ops::truth(&rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_fails)?)? {
 let e = rt::call::exception("ValueError", &rt::Args::new().pos(rt::Value::str("no hash")));
 return Err(e);
 }
-return Ok(rt::ops::call_method(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, "shape")?, "sized", rt::Args::new().pos(rt::Value::str("hash")))?);
+return Ok(rt::ops::call_method(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_shape)?, n::_sized, rt::Args::new().pos(rt::Value::str("hash")))?);
 Ok(rt::Value::None)
     };
     rt::call::pending()?;
@@ -448,11 +448,11 @@ let mut l_fails = p.optional("fails")?.unwrap_or(rt::Value::Bool(false));
 p.finish()?;
 {
 let v1 = rt::call::load(&l_shape, "shape")?;
-rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "shape", v1.clone())?;
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, &n::_shape, v1.clone())?;
 }
 {
 let v2 = rt::call::load(&l_fails, "fails")?;
-rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, "fails", v2.clone())?;
+rt::ops::setattr(ctx, &rt::call::load(&l_self, "self")?, &n::_fails, v2.clone())?;
 }
 Ok(rt::Value::None)
     };
@@ -481,6 +481,52 @@ pub static METHODS: &[rt::Method] = &[
     rt::Method { model: "shape", name: "wide@get", f: shape__wide_get },
     rt::Method { model: "shape", name: "widths", f: shape__widths },
 ];
+
+/// The codebook: every name that is read or called, in the order of the places.
+pub static NAMES: &[&str] = &[
+    "_name",
+    "append",
+    "area",
+    "by_token",
+    "doubled",
+    "fails",
+    "halved",
+    "height",
+    "id",
+    "ids",
+    "missing",
+    "nested",
+    "radius",
+    "shape",
+    "sized",
+    "times",
+    "wide",
+    "width",
+];
+
+#[allow(non_upper_case_globals)]
+mod n {
+    use super::rt::Name;
+
+    pub const __name: Name = Name::new(0, "_name");
+    pub const _append: Name = Name::new(1, "append");
+    pub const _area: Name = Name::new(2, "area");
+    pub const _by_token: Name = Name::new(3, "by_token");
+    pub const _doubled: Name = Name::new(4, "doubled");
+    pub const _fails: Name = Name::new(5, "fails");
+    pub const _halved: Name = Name::new(6, "halved");
+    pub const _height: Name = Name::new(7, "height");
+    pub const _id: Name = Name::new(8, "id");
+    pub const _ids: Name = Name::new(9, "ids");
+    pub const _missing: Name = Name::new(10, "missing");
+    pub const _nested: Name = Name::new(11, "nested");
+    pub const _radius: Name = Name::new(12, "radius");
+    pub const _shape: Name = Name::new(13, "shape");
+    pub const _sized: Name = Name::new(14, "sized");
+    pub const _times: Name = Name::new(15, "times");
+    pub const _wide: Name = Name::new(16, "wide");
+    pub const _width: Name = Name::new(17, "width");
+}
 
 /// Every module function compiled, by qualified name.
 pub static FUNCTIONS: &[rt::Function] = &[

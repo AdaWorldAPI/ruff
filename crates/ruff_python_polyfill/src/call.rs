@@ -6,6 +6,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use crate::class::{self, Class};
+use crate::codebook::Codebook;
 use crate::host::Host;
 use crate::value::{Dict, Exc, Key, R, Value};
 
@@ -47,12 +48,15 @@ pub type Function = (&'static str, fn(&Ctx, Args) -> R);
 pub struct Ctx {
     pub host: Rc<dyn Host>,
     /// Sorted by `(model, name)`.
-    pub methods: &'static [Method],
+    pub(crate) methods: &'static [Method],
     /// The minor version of the Python 3 whose results are wanted. `sum` over
     /// floats is compensated from 3.12 on.
     pub python_minor: u8,
     /// The classes of the program that are no models, sorted by name.
-    pub classes: &'static [Class],
+    pub(crate) classes: &'static [Class],
+    pub(crate) places: &'static class::Places,
+    /// The methods by the places of the models and names.
+    pub(crate) codebook: &'static Codebook,
     /// Module-level values, made once and then shared, as a module's are.
     pub(crate) globals: Rc<RefCell<BTreeMap<&'static str, Value>>>,
     /// What methods gave that keep it, by the function and its key.
@@ -70,6 +74,8 @@ impl Ctx {
             methods,
             python_minor,
             classes: &[],
+            places: class::Places::of(&[]),
+            codebook: Codebook::of(methods, &[]),
             globals: Rc::default(),
             results: Rc::default(),
         }
@@ -78,6 +84,14 @@ impl Ctx {
     #[must_use]
     pub fn with_classes(mut self, classes: &'static [Class]) -> Self {
         self.classes = classes;
+        self.places = class::Places::of(classes);
+        self
+    }
+
+    /// The names of the source in the order of their places, as the compiler has them.
+    #[must_use]
+    pub fn with_names(mut self, names: &'static [&'static str]) -> Self {
+        self.codebook = Codebook::of(self.methods, names);
         self
     }
 

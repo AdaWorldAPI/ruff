@@ -7,6 +7,7 @@ use indexmap::IndexMap;
 
 use crate::call::Func;
 use crate::class::{self, Class, Instance};
+use crate::codebook::Place;
 use crate::context::{Manager, Stack};
 use crate::date::{Date, DateTime, RelativeDelta};
 use crate::domain::Domain;
@@ -172,6 +173,8 @@ pub struct Records {
     pub model: Rc<str>,
     pub ids: Rc<[i64]>,
     pub env: Rc<Env>,
+    /// Where the program has the model.
+    pub place: Place,
 }
 
 /// A dictionary in insertion order.
@@ -573,6 +576,7 @@ impl Value {
             model: model.into(),
             ids: ids.into(),
             env,
+            place: Place::default(),
         }))
     }
 

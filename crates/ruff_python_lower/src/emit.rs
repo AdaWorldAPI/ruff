@@ -1,5 +1,6 @@
 //! The generated Rust source.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use crate::Compiled;
@@ -84,7 +85,9 @@ pub fn lib_rs(config: &Config, compiled: &Compiled) -> String {
             "    rt::Method {{ model: {model:?}, name: {name:?}, f: {ident} }},"
         );
     }
-    out.push_str("];\n\n/// Every module function compiled, by qualified name.\npub static FUNCTIONS: &[rt::Function] = &[\n");
+    out.push_str("];\n");
+    codebook(&mut out, &compiled.program.names);
+    out.push_str("\n/// Every module function compiled, by qualified name.\npub static FUNCTIONS: &[rt::Function] = &[\n");
     for unit in &compiled.program.units {
         if matches!(unit.unit, Unit::Function { .. }) {
             let _ = writeln!(out, "    ({:?}, {}),", unit.qualified, unit.ident);
@@ -93,6 +96,22 @@ pub fn lib_rs(config: &Config, compiled: &Compiled) -> String {
     out.push_str("];\n");
     classes(&mut out, compiled);
     out
+}
+
+/// The names in the order of their places, and each with its place.
+fn codebook(out: &mut String, names: &BTreeSet<String>) {
+    out.push_str("\n/// The codebook: every name that is read or called, in the order of the places.\npub static NAMES: &[&str] = &[\n");
+    for name in names {
+        let _ = writeln!(out, "    {name:?},");
+    }
+    out.push_str("];\n\n#[allow(non_upper_case_globals)]\nmod n {\n    use super::rt::Name;\n\n");
+    for (at, name) in names.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "    pub const _{name}: Name = Name::new({at}, {name:?});"
+        );
+    }
+    out.push_str("}\n");
 }
 
 /// The classes that are no models, sorted by name.

@@ -57,7 +57,9 @@ fn the_committed_rust_is_current() {
 #[test]
 fn every_case_agrees_with_cpython() {
     let host = Rc::new(rt::MemoryHost::default());
-    let ctx = rt::Ctx::new(host, generated::METHODS, 12).with_classes(generated::CLASSES);
+    let ctx = rt::Ctx::new(host, generated::METHODS, 12)
+        .with_classes(generated::CLASSES)
+        .with_names(generated::NAMES);
     let mut wrong = Vec::new();
     for (name, python) in expected() {
         let f = generated::FUNCTIONS
