@@ -3375,8 +3375,9 @@ impl<'l, 'a> Body<'l, 'a> {
             return self.super_call(&c.func, a.attr.as_str(), inner, Some(&c.arguments));
         }
         // A text that is translated when it is read. Odoo collects its terms by
-        // that name too.
-        if matches!(&*c.func, Expr::Name(n) if n.id.as_str() == "_lt") {
+        // that name too. A local of that name is another thing.
+        if matches!(&*c.func, Expr::Name(n) if n.id.as_str() == "_lt") && self.mode("_lt").is_none()
+        {
             self.term(&c.arguments);
         }
         if let Some(qualified) = self.dotted(&c.func) {
