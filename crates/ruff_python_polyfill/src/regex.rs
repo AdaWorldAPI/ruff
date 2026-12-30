@@ -7,9 +7,9 @@
 //! the engine can go back into a positive lookahead, which shows when a group is
 //! set in one and referred to after it.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use fancy_regex::Regex;
 
@@ -35,7 +35,7 @@ enum Anchor {
 pub struct Match {
     text: Rc<str>,
     groups: Vec<Option<(usize, usize)>>,
-    regex: Rc<Regex>,
+    regex: Arc<Regex>,
 }
 
 /// A pattern of `re.X` without its spaces and comments, which count only in a
@@ -152,12 +152,19 @@ fn translated(pattern: &str) -> String {
     out
 }
 
-fn compiled(pattern: &str, anchor: Anchor) -> R<Rc<Regex>> {
-    type Known = RefCell<HashMap<(String, Anchor), Rc<Regex>>>;
-    thread_local!(static KNOWN: Known = RefCell::default());
+/// How many compiled patterns are kept, as many as Python keeps.
+const KEPT: usize = 512;
+
+/// A pattern, compiled once for all threads: a program may run each piece of its
+/// work in a thread of its own.
+fn compiled(pattern: &str, anchor: Anchor) -> R<Arc<Regex>> {
+    type Known = Mutex<Option<HashMap<(String, Anchor), Arc<Regex>>>>;
+    static KNOWN: Known = Mutex::new(None);
+    // Nothing is left half done where a thread stops.
+    let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let key = (pattern.to_owned(), anchor);
-    if let Some(known) = KNOWN.with(|known| known.borrow().get(&key).cloned()) {
-        return Ok(known);
+    if let Some(regex) = known().as_ref().and_then(|known| known.get(&key)) {
+        return Ok(Arc::clone(regex));
     }
     if switches_spaces(pattern) {
         return Err(Exc::not_lowered(format!("the spaces of {pattern:?}")));
@@ -169,8 +176,13 @@ fn compiled(pattern: &str, anchor: Anchor) -> R<Rc<Regex>> {
         Anchor::Whole => format!(r"\A(?:{own})\z"),
         Anchor::Longer => format!(r"\G(?:{own})(?!\G)|\G"),
     });
-    let regex = Rc::new(regex.map_err(|e| Exc::not_lowered(format!("re of {pattern:?}: {e}")))?);
-    KNOWN.with(|known| known.borrow_mut().insert(key, Rc::clone(&regex)));
+    let regex = Arc::new(regex.map_err(|e| Exc::not_lowered(format!("re of {pattern:?}: {e}")))?);
+    let mut known = known();
+    let known = known.get_or_insert_default();
+    if known.len() >= KEPT {
+        known.clear();
+    }
+    known.insert(key, Arc::clone(&regex));
     Ok(regex)
 }
 
