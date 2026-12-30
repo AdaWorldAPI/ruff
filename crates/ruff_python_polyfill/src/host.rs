@@ -30,18 +30,6 @@ pub trait Host {
         None
     }
 
-    /// What a function that keeps its results gave for this key in another run of
-    /// the program, where the host knows that it would give the same now. The key
-    /// begins with the name of the model.
-    fn remembered(&self, _function: &'static str, _key: &Value) -> R<Option<Value>> {
-        Ok(None)
-    }
-
-    /// What such a function gave now, for a host that can say so later.
-    fn remembers(&self, _function: &'static str, _key: &Value, _value: &Value) -> R<()> {
-        Ok(())
-    }
-
     /// The names of `Model._fields`, in the order the framework has them.
     /// `None` from a host that cannot list them.
     fn field_names(&self, _model: &str) -> Option<Rc<[Rc<str>]>> {

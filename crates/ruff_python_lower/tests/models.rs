@@ -270,8 +270,9 @@ fn the_generated_methods_run() {
             without.put("shape", id, field, rt::Value::Int(side));
         }
     }
-    let ctx =
-        rt::Ctx::new(Rc::new(without), generated::METHODS, 12).with_classes(generated::CLASSES);
+    let ctx = rt::Ctx::new(Rc::new(without), generated::METHODS, 12)
+        .with_classes(generated::CLASSES)
+        .with_names(generated::NAMES);
     let shapes = rt::Value::records("shape", vec![1, 2], Rc::default());
     let none = rt::Value::records("shape", Vec::new(), Rc::default());
     let total = rt::ops::call_method(&ctx, &none, "total", rt::Args::new().pos(shapes.clone()));
@@ -289,7 +290,9 @@ fn the_generated_methods_run() {
     }
     host.define("circle", "radius", rt::FieldType::Int);
     host.put("circle", 1, "radius", rt::Value::Int(2));
-    let ctx = rt::Ctx::new(Rc::new(host), generated::METHODS, 12).with_classes(generated::CLASSES);
+    let ctx = rt::Ctx::new(Rc::new(host), generated::METHODS, 12)
+        .with_classes(generated::CLASSES)
+        .with_names(generated::NAMES);
     let records = |model, ids| rt::Value::records(model, ids, Rc::default());
     let total = |of| {
         let args = rt::Args::new().pos(of);
@@ -416,7 +419,7 @@ fn an_extension_overrides_and_super_reaches_what_it_overrides() {
 
 #[test]
 fn one_record_is_created_as_several_are() {
-    let ctx = rt::Ctx::new(Rc::new(Unlinks), generated::METHODS, 12);
+    let ctx = rt::Ctx::new(Rc::new(Unlinks), generated::METHODS, 12).with_names(generated::NAMES);
     let none = rt::Value::records("shape", Vec::new(), Rc::default());
     let values = |name: &str| {
         let mut values = rt::Dict::default();
@@ -473,7 +476,7 @@ fn super_of_the_earliest_definition_is_the_hosts() {
         rows.contains("UNRESOLVED_CALL demo::shape::unlink dynamic"),
         "{rows:?}"
     );
-    let ctx = rt::Ctx::new(Rc::new(Unlinks), generated::METHODS, 12);
+    let ctx = rt::Ctx::new(Rc::new(Unlinks), generated::METHODS, 12).with_names(generated::NAMES);
     let two = rt::Value::records("shape", vec![1, 2], Rc::default());
     let args = rt::Args::new().pos(rt::Value::str("why"));
     let done = rt::ops::call_method(&ctx, &two, "unlink", args).unwrap();
@@ -1244,7 +1247,7 @@ class M(Model):
         "{code}"
     );
     // What it is called with comes after it.
-    let read_first = "\"call\")? { Some(f) => rt::call::call(ctx, &f, ";
+    let read_first = "n::_call)? { Some(f) => rt::call::call(ctx, &f, ";
     assert!(code.contains(read_first), "{code}");
     // A text has no property.
     let (code, failed) = compiled("m.n");

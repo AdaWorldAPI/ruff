@@ -6,6 +6,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use crate::class::{self, Class};
+use crate::codebook::Codebook;
 use crate::host::Host;
 use crate::value::{Dict, Exc, Key, R, Value};
 
@@ -54,6 +55,8 @@ pub struct Ctx {
     /// The classes of the program that are no models, sorted by name.
     pub classes: &'static [Class],
     pub(crate) places: &'static class::Places,
+    /// The methods by the places of the models and names.
+    pub(crate) codebook: &'static Codebook,
     /// Module-level values, made once and then shared, as a module's are.
     pub(crate) globals: Rc<RefCell<BTreeMap<&'static str, Value>>>,
     /// What methods gave that keep it, by the function and its key.
@@ -72,6 +75,7 @@ impl Ctx {
             python_minor,
             classes: &[],
             places: class::Places::of(&[]),
+            codebook: Codebook::of(methods, &[]),
             globals: Rc::default(),
             results: Rc::default(),
         }
@@ -81,6 +85,13 @@ impl Ctx {
     pub fn with_classes(mut self, classes: &'static [Class]) -> Self {
         self.classes = classes;
         self.places = class::Places::of(classes);
+        self
+    }
+
+    /// The names of the source in the order of their places, as the compiler has them.
+    #[must_use]
+    pub fn with_names(mut self, names: &'static [&'static str]) -> Self {
+        self.codebook = Codebook::of(self.methods, names);
         self
     }
 
@@ -119,14 +130,8 @@ impl Ctx {
                 Err(e) => return Err(e),
             }
         }
-        let made = if let Some(value) = self.host.remembered(function, &key.0)? {
-            value
-        } else {
-            let made = make()?;
-            stays(&made)?;
-            self.host.remembers(function, &key.0, &made)?;
-            made
-        };
+        let made = make()?;
+        stays(&made)?;
         let mut results = self.results.borrow_mut();
         let alike = results.entry(place).or_default();
         alike.push((key, made.clone()));
@@ -636,54 +641,5 @@ mod tests {
             let refused = call(&ctx, &model, args).err().unwrap();
             assert_eq!(&*refused.kind, crate::value::NOT_LOWERED);
         }
-    }
-
-    /// A host that knows what a function gave in another run.
-    #[derive(Default)]
-    struct Knows(RefCell<Vec<(&'static str, i64)>>);
-
-    impl Host for Knows {
-        fn field_type(&self, _: &str, _: &str) -> Option<crate::FieldType> {
-            None
-        }
-        fn field(&self, _: &Ctx, _: &crate::Records, name: &str) -> R {
-            Err(Exc::not_lowered(name))
-        }
-        fn remembered(&self, function: &'static str, _: &Value) -> R<Option<Value>> {
-            Ok((function == "known").then_some(Value::Int(1)))
-        }
-        fn remembers(&self, function: &'static str, _: &Value, value: &Value) -> R<()> {
-            let Value::Int(value) = value else {
-                return Err(Exc::not_lowered("this"));
-            };
-            self.0.borrow_mut().push((function, *value));
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn a_host_can_say_what_a_function_gave() {
-        let host = Rc::new(Knows::default());
-        let ctx = Ctx::new(Rc::<Knows>::clone(&host), &[], 12);
-        let made = RefCell::new(0);
-        let ask = |function| {
-            let make = || {
-                *made.borrow_mut() += 1;
-                Ok(Value::Int(2))
-            };
-            match ctx.remember((function, Value::str("key")), make) {
-                Ok(Value::Int(value)) => value,
-                other => panic!("{other:?}"),
-            }
-        };
-        assert_eq!(
-            [ask("known"), ask("known"), ask("new"), ask("new")],
-            [1, 1, 2, 2]
-        );
-        // It is told once of what was made, and not of what it said itself.
-        assert_eq!(
-            (*made.borrow(), host.0.borrow().as_slice()),
-            (1, &[("new", 2)][..])
-        );
     }
 }

@@ -9,6 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use indexmap::IndexMap;
 
 use crate::call::{Args, Ctx, Results, bound, call, func};
+use crate::codebook::Codebook;
 use crate::host::Host;
 use crate::value::{Exc, R, Value};
 
@@ -443,6 +444,7 @@ struct Within {
     methods: &'static [crate::Method],
     classes: &'static [Class],
     places: &'static Places,
+    codebook: &'static Codebook,
     python_minor: u8,
 }
 
@@ -475,6 +477,7 @@ impl Instance {
                 methods: ctx.methods,
                 classes: ctx.classes,
                 places: ctx.places,
+                codebook: ctx.codebook,
                 python_minor: ctx.python_minor,
             },
         }
@@ -491,6 +494,7 @@ impl Instance {
                 methods: of.methods,
                 classes: of.classes,
                 places: of.places,
+                codebook: of.codebook,
                 python_minor: of.python_minor,
             }),
             _ => Err(Exc::not_lowered("an object that outlives its program")),

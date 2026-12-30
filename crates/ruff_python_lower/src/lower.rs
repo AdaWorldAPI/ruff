@@ -147,6 +147,8 @@ pub struct Program {
     pub open: BTreeSet<Residual>,
     pub primitives: BTreeSet<String>,
     pub eager: BTreeSet<String>,
+    /// The names by which attributes are read and methods called: the codebook.
+    pub names: BTreeSet<String>,
     /// `(method, what a call on a receiver of any model names)`.
     pub implements: BTreeSet<(String, String)>,
     /// The classes that the program reaches.
@@ -1108,6 +1110,12 @@ impl<'l, 'a> Body<'l, 'a> {
         }
     }
 
+    /// A name by its place in the codebook.
+    fn place(&mut self, name: &str) -> String {
+        self.l.out.names.insert(name.to_owned());
+        format!("n::_{name}")
+    }
+
     fn temp(&mut self, prefix: &str) -> String {
         self.fresh += 1;
         format!("{prefix}{}", self.fresh)
@@ -1177,8 +1185,9 @@ impl<'l, 'a> Body<'l, 'a> {
         {
             // What it reads is reached with it, where a class defines that.
             self.l.name(read);
+            let read = self.place(read);
             return Ok(format!(
-                "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\nmatch args.pos.first() {{\nSome(this) => rt::ops::attr(ctx, this, {read:?}),\nNone => Err(rt::Exc::type_error(\"a property is read of an object\")),\n}}\n}}\n"
+                "pub fn {name}(ctx: &rt::Ctx, args: rt::Args) -> rt::R {{\nmatch args.pos.first() {{\nSome(this) => rt::ops::attr(ctx, this, {read}),\nNone => Err(rt::Exc::type_error(\"a property is read of an object\")),\n}}\n}}\n"
             ));
         }
         self.frames.push(Frame::plain());
@@ -2033,10 +2042,10 @@ impl<'l, 'a> Body<'l, 'a> {
             Expr::Attribute(a) => {
                 let name = self.stored(a.attr.as_str());
                 self.l.name(&name);
+                let of = self.expr(&a.value)?;
+                let name = self.place(&name);
                 Ok(format!(
-                    "rt::ops::setattr(ctx, &{}, {}, {value})?;\n",
-                    self.expr(&a.value)?,
-                    string(&name)
+                    "rt::ops::setattr(ctx, &{of}, &{name}, {value})?;\n"
                 ))
             }
             _ => self.syntax(target, "this target"),
@@ -2697,9 +2706,9 @@ impl<'l, 'a> Body<'l, 'a> {
             Expr::Attribute(a) => {
                 let name = self.stored(a.attr.as_str());
                 self.reach(&a.value, &name, a.range());
-                let (object, new, attr) = (self.temp("o"), self.temp("v"), string(&name));
+                let (object, new, attr) = (self.temp("o"), self.temp("v"), self.place(&name));
                 Ok(format!(
-                    "{{\nlet {object} = {};\nlet {new} = rt::ops::inplace({op}, &rt::ops::attr(ctx, &{object}, {attr})?, &{})?;\nrt::ops::setattr(ctx, &{object}, {attr}, {new})?;\n}}\n",
+                    "{{\nlet {object} = {};\nlet {new} = rt::ops::inplace({op}, &rt::ops::attr(ctx, &{object}, {attr})?, &{})?;\nrt::ops::setattr(ctx, &{object}, &{attr}, {new})?;\n}}\n",
                     self.expr(&a.value)?,
                     self.expr(value)?,
                 ))
@@ -2929,7 +2938,7 @@ impl<'l, 'a> Body<'l, 'a> {
                 // A method read as a value is reached like a call of it.
                 self.reach(&a.value, name, e.range());
                 self.reach(&a.value, &getter, e.range());
-                format!("rt::ops::attr(ctx, &{value}, {})?", string(name))
+                format!("rt::ops::attr(ctx, &{value}, {})?", self.place(name))
             }
             Expr::Call(c) => self.call(c)?,
             Expr::Subscript(s) => {
@@ -3480,7 +3489,7 @@ impl<'l, 'a> Body<'l, 'a> {
             let is_reached = self.reach(&a.value, name, c.range()) | is_property;
             if is_property && !answers {
                 let args = self.args(&c.arguments, false)?;
-                let (of, name) = (self.temp("o"), string(name));
+                let (of, name) = (self.temp("o"), self.place(name));
                 return Ok(format!(
                     "{{ let {of} = {receiver}; match rt::ops::property(ctx, &{of}, {name})? {{ \
                      Some(f) => rt::call::call(ctx, &f, {args})?, \
@@ -3524,7 +3533,7 @@ impl<'l, 'a> Body<'l, 'a> {
             }
             return Ok(format!(
                 "rt::ops::call_method(ctx, &{receiver}, {}, {args})?",
-                string(name)
+                self.place(name)
             ));
         }
         let f = self.expr(&c.func)?;

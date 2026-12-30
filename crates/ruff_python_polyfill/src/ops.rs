@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use crate::call::{Args, Ctx, Func, call};
 use crate::class;
+use crate::codebook::Name;
 use crate::iter::Part;
 use crate::value::{Dict, Exc, Key, R, Set, Value};
 
@@ -1047,7 +1048,12 @@ pub fn delitem(target: &Value, key: &Value) -> R<()> {
 }
 
 /// `value.name`.
-pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
+pub fn attr(ctx: &Ctx, value: &Value, name: impl Into<Name>) -> R {
+    attr_at(ctx, value, name.into())
+}
+
+fn attr_at(ctx: &Ctx, value: &Value, at: Name) -> R {
+    let name = at.text();
     if name == "__class__" {
         return class_of(value);
     }
@@ -1062,7 +1068,7 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
             Ok(Value::str(f.name.rsplit('.').next().unwrap_or(&f.name)))
         }
         Value::Func(f) => f.given(name).ok_or_else(|| no_attribute(value, name)),
-        Value::Records(r) => crate::recordset::attr(ctx, r, name),
+        Value::Records(r) => crate::recordset::attr(ctx, r, at),
         Value::Error(e) if e.given.borrow().iter().any(|(known, _)| **known == *name) => {
             let given = e.given.borrow();
             let found = given.iter().find(|(known, _)| **known == *name);
@@ -1169,9 +1175,14 @@ pub fn setattr(ctx: &Ctx, target: &Value, name: &str, value: Value) -> R<()> {
 }
 
 /// `value.name(...)`.
-pub fn call_method(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
+pub fn call_method(ctx: &Ctx, value: &Value, name: impl Into<Name>, args: Args) -> R {
+    call_at(ctx, value, name.into(), args)
+}
+
+fn call_at(ctx: &Ctx, value: &Value, at: Name, args: Args) -> R {
+    let name = at.text();
     match value {
-        Value::Records(r) => crate::recordset::call(ctx, r, name, args),
+        Value::Records(r) => crate::recordset::call(ctx, r, at, args),
         // Of a model that there is, its empty record.
         Value::Env(_) if name == "get" => {
             let mut p = crate::Params::new("get", args);
@@ -1207,10 +1218,12 @@ pub fn invert(value: &Value) -> R {
 
 /// The value of a property, or of an attribute of the class, that a call by its
 /// name reads first. `None` for a method.
-pub fn property(ctx: &Ctx, value: &Value, name: &'static str) -> R<Option<Value>> {
+pub fn property(ctx: &Ctx, value: &Value, name: impl Into<Name>) -> R<Option<Value>> {
+    let name = name.into();
     match value {
-        Value::Records(r) if ctx.method(&r.model, name).is_none() => ctx
-            .getter(&r.model, name)
+        Value::Records(r) if ctx.codebook.method(r, name).is_none() => ctx
+            .codebook
+            .getter(r, name)
             .map(|_| attr(ctx, value, name))
             .transpose(),
         _ => Ok(None),

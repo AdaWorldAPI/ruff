@@ -1847,7 +1847,7 @@ fn get_named(ctx: &Ctx, value: &Value, name: &Value) -> R {
             if let Some(name) =
                 find(crate::recordset::ATTRIBUTES).or_else(|| find(crate::recordset::NAMES)) =>
         {
-            crate::recordset::attr(ctx, r, name)
+            crate::recordset::attr(ctx, r, name.into())
         }
         Value::Records(r) if let Some(method) = ctx.method(&r.model, name) => {
             let (of, name) = (value.clone(), method.name);

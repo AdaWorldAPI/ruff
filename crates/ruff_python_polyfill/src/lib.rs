@@ -22,6 +22,7 @@
 pub mod builtins;
 pub mod call;
 pub mod class;
+pub mod codebook;
 pub mod context;
 mod date;
 mod domain;
@@ -42,6 +43,7 @@ mod value;
 
 pub use call::{Args, Cell, Ctx, Flow, Func, Function, Method, Params, func, unbound};
 pub use class::{Bind, Class, Instance, Member, Root};
+pub use codebook::Name;
 pub use context::Suspended;
 pub use date::{Date, DateTime, RelativeDelta};
 pub use domain::Domain;

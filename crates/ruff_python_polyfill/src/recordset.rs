@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use crate::call::{Args, Ctx, Params, call as call_value, func};
+use crate::codebook::Name;
 use crate::host::FieldType;
 use crate::ops::{self, Op};
 use crate::value::{Env, Exc, R, Records, Value};
@@ -196,7 +197,8 @@ pub(crate) fn field(ctx: &Ctx, r: &Records, name: &str) -> R {
     }
 }
 
-pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
+pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, at: Name) -> R {
+    let name = at.text();
     match name {
         "id" => return id(ctx, r),
         "ids" => {
@@ -211,7 +213,7 @@ pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
         }
         "_name" => return Ok(Value::Str(Rc::clone(&r.model))),
         "_table"
-            if ctx.getter(&r.model, "_table").is_none()
+            if ctx.codebook.getter(r, at).is_none()
                 && ctx.host.model_attr(&r.model, "_table").is_none() =>
         {
             return Ok(Value::str(r.model.replace('.', "_")));
@@ -226,16 +228,16 @@ pub(crate) fn attr(ctx: &Ctx, r: &Rc<Records>, name: &'static str) -> R {
         "pool" => return ctx.host.env_attr(&r.env, "registry"),
         _ => {}
     }
-    if ctx.method(&r.model, name).is_some() || NAMES.contains(&name) {
+    if ctx.codebook.method(r, at).is_some() || NAMES.contains(&name) {
         let bound = Rc::clone(r);
         return Ok(crate::call::bound(name, move |ctx, args| {
-            call(ctx, &bound, name, args)
+            call(ctx, &bound, at, args)
         }));
     }
     if let Some(value) = ctx.host.model_attr(&r.model, name) {
         return Ok(value);
     }
-    if let Some(getter) = ctx.getter(&r.model, name) {
+    if let Some(getter) = ctx.codebook.getter(r, at) {
         return (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))));
     }
     field(ctx, r, name)
@@ -267,14 +269,16 @@ fn path(ctx: &Ctx, r: &Records, path: &str) -> R {
     Ok(at)
 }
 
-pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, name: &'static str, args: Args) -> R {
-    if let Some(method) = ctx.method(&r.model, name) {
+pub(crate) fn call(ctx: &Ctx, r: &Rc<Records>, at: impl Into<Name>, args: Args) -> R {
+    let at = at.into();
+    let name = at.text();
+    if let Some(method) = ctx.codebook.method(r, at) {
         let mut all = Args::new().pos(Value::Records(Rc::clone(r)));
         all.pos.extend(args.pos);
         all.kw = args.kw;
         return (method.f)(ctx, all);
     }
-    if let Some(getter) = ctx.getter(&r.model, name) {
+    if let Some(getter) = ctx.codebook.getter(r, at) {
         let function = (getter.f)(ctx, Args::new().pos(Value::Records(Rc::clone(r))))?;
         return crate::call::call(ctx, &function, args);
     }
@@ -621,7 +625,7 @@ mod tests {
             let Value::Records(none) = none(model) else {
                 panic!("no records");
             };
-            attr(&ctx, &none, "_rec_name").map(|name| crate::format::str(&name))
+            attr(&ctx, &none, "_rec_name".into()).map(|name| crate::format::str(&name))
         };
         // What the framework made of it comes before what the class says.
         assert_eq!(read("m"), Ok("title".into()));
@@ -632,7 +636,7 @@ mod tests {
                 panic!("no records");
             };
             assert_eq!(
-                attr(&ctx, &none, "_table").map(|t| crate::format::str(&t)),
+                attr(&ctx, &none, "_table".into()).map(|t| crate::format::str(&t)),
                 Ok(table.into())
             );
         }
