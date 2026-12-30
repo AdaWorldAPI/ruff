@@ -595,6 +595,10 @@ def case_getitem_takes_one_argument():
     return [1].__getitem__()
 
 
+def case_special_name_that_a_list_has_not():
+    return [1].__missing__()
+
+
 def case_json():
     return [
         json.dumps({'a': [1, 2.0, (True, None)], 1: -0.0, 2.5: 'x', None: {}, False: []}), json.dumps(1e16), json.dumps(1e-7),

@@ -1887,6 +1887,14 @@ fn terms_know_their_module() {
     let compiled = compile(&plain, &read).unwrap();
     let code = emit::lib_rs(&plain, &compiled);
     assert!(code.contains("name: \"env\""), "{code}");
+    // One that a constant of the module has, to be translated when it is read.
+    let lazy = "class Lazy:\n    def __call__(self, text):\n        return text\n_lt = Lazy()\n\
+                SAID = {'a': _lt('Five')}\nclass M(Model):\n    _name = 'm'\n    def f(self):\n        \
+                return SAID\n";
+    let read = |p: &str| Ok(if p == "base.py" { lazy } else { "" }.to_owned());
+    let files = report::files(&plain, &compile(&plain, &read).unwrap());
+    let terms: Vec<&str> = files["demo.terms.tsv"].lines().skip(2).collect();
+    assert_eq!(terms, ["base\t\"Five\""]);
     // Without a text the table is there and empty, in place of an old one.
     let config = self::config(&["m.f"], "");
     let read = |p: &str| {

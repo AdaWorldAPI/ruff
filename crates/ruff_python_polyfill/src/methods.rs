@@ -236,7 +236,7 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
     }
     let mut p = Params::new(name, args);
     let missing = || ops::no_attribute(value, name);
-    if name.starts_with("__") && has_special(value, name) {
+    if matches!(name, "__contains__" | "__getitem__") && has_special(value, name) {
         let item = p.positional_only();
         p.finish()?;
         let item = item.ok_or_else(|| {
