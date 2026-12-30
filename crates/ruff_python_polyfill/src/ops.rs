@@ -1098,7 +1098,7 @@ pub fn attr(ctx: &Ctx, value: &Value, name: &'static str) -> R {
         Value::Model(model) if let Some(known) = ctx.host.model_attr(model, name) => Ok(known),
         other
             if crate::methods::NAMES.contains(&name)
-                && (name != "__contains__" || crate::methods::holds(other)) =>
+                && crate::methods::has_special(other, name) =>
         {
             let bound = other.clone();
             Ok(crate::call::bound(name, move |ctx, args| {

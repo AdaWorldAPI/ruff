@@ -571,6 +571,34 @@ def case_contains_takes_one_argument():
     return {1}.__contains__()
 
 
+def case_getitem_is_a_function():
+    known = {1: 'a', 2: 'b'}
+    of = known.__getitem__
+    known[2] = 'c'
+    counted = defaultdict(int)
+    return [
+        list(map(of, [2, 1, 2])), sorted([1, 0, 2], key=[5, 9, 1].__getitem__), 'abc'.__getitem__(-1),
+        (1, 2, 3).__getitem__(-1), counted.__getitem__('x'), dict(counted),
+    ]
+
+
+def case_getitem_of_what_is_not_there():
+    return {1: 2}.__getitem__(3)
+
+
+def case_getitem_of_a_set():
+    known = {1}
+    return [known.__getitem__]
+
+
+def case_getitem_takes_one_argument():
+    return [1].__getitem__()
+
+
+def case_special_name_that_a_list_has_not():
+    return [1].__missing__()
+
+
 def case_json():
     return [
         json.dumps({'a': [1, 2.0, (True, None)], 1: -0.0, 2.5: 'x', None: {}, False: []}), json.dumps(1e16), json.dumps(1e-7),
