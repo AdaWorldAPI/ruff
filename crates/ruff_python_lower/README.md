@@ -38,7 +38,9 @@ One TOML file, and nothing else, names the application:
   `transparent`. A method of a model may have one that is `transparent`, or
   `kept`: what the method gives is kept, by the model and by the texts that the
   decorator is given, each an expression over the arguments
-  (`@ormcache('self.id')`), until the host calls `Ctx::forget`.
+  (`@ormcache('self.id')`), until the host calls `Ctx::forget`. One that is
+  `conditional` stands for the `kept` one that is its second argument: whether it
+  applies that is its first one, and to list it says that it does.
 - `[aliases]`: what a name that leaves the slice means, as a primitive of
   `ruff_python_polyfill` or as the slice module that defines it.
 - `[boundary]`: `calls` are the methods the host answers, also where the slice
