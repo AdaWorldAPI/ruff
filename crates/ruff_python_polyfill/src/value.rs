@@ -621,7 +621,11 @@ impl Value {
                 _ => "iterator",
             },
             Self::Object(_) => "object",
-            Self::Manager(_) => "_GeneratorContextManager",
+            Self::Manager(m) => match **m {
+                Manager::Null(_) => "nullcontext",
+                Manager::Suppress(_) => "suppress",
+                Manager::Once(_) => "_GeneratorContextManager",
+            },
             Self::ExitStack(_) => "ExitStack",
             Self::Pattern(_) => "re.Pattern",
             Self::Match(_) => "re.Match",

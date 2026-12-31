@@ -302,7 +302,7 @@ case_with_passes_exceptions	[['open', 'guarded', ('caught', 'ends'), 'closed', '
 case_with_raises_at_the_entry	['cleaned', 'raised']
 case_with_runs_a_manager_once	'refused'
 case_with_runs_entry_body_and_exit	['made', ('enter', 'a'), 5, ('exit', 'a', 102), ('enter', 'pair'), ('enter', 1), [1, 2, 3, None], ('exit', 1, 106), ('exit', 'pair', 105)]
-case_with_suppressed_errors	[None, 'no error', 'another one', 'none is named', (True, False, True)]
+case_with_suppressed_errors	[None, 'no error', 'another one', 'none is named', (True, False, True), (True, False, 'suppress'), (True, True, False)]
 case_with_yields_twice	!RuntimeError
 case_yield_from	['a', 'b', 2, 1, 2, 2, 'k', 1]
 case_zero_division	!ZeroDivisionError

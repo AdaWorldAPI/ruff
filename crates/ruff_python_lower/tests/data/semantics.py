@@ -1127,6 +1127,8 @@ def case_with_suppressed_errors():
         with held:
             log.append([][0])
     log.append((isinstance(held, suppress), isinstance(held, nullcontext), held == held))
+    log.append((type(held) is suppress, type(held) is nullcontext, type(held).__name__))
+    log.append((type(nullcontext()) is nullcontext, type(ExitStack()) is ExitStack, type(noted([], 'a')) is suppress))
     return log
 
 

@@ -949,7 +949,9 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
 
 #[cfg(test)]
 mod tests {
-    use super::{Date, DateTime};
+    use super::*;
+    use crate::value::NOT_LOWERED;
+    use crate::{Env, Host, Records};
 
     #[test]
     fn a_time_reads_back() {
@@ -985,5 +987,54 @@ mod tests {
             }
         }
         assert!(Date::from_ordinal(0).is_err() && Date::from_ordinal(3_652_060).is_err());
+    }
+
+    /// Where it is already the next day for a user, and the clock has microseconds.
+    struct Late;
+
+    impl Host for Late {
+        fn field_type(&self, _: &str, _: &str) -> Option<crate::FieldType> {
+            None
+        }
+
+        fn field(&self, _: &Ctx, _: &Records, name: &str) -> R {
+            Err(Exc::not_lowered(name))
+        }
+
+        fn now(&self, _: Option<&Value>) -> R<DateTime> {
+            DateTime::parse("2024-02-29 23:30:15.250000")
+        }
+
+        fn today(&self, env: Option<&Env>) -> R<Date> {
+            match env.and_then(|env| env.user) {
+                Some(7) => Date::parse("2024-03-01"),
+                _ => Date::parse("2024-02-29"),
+            }
+        }
+    }
+
+    /// `Datetime.now()` has whole seconds. Of another time the day is not known.
+    #[test]
+    fn the_day_of_the_current_time_is_that_of_the_user() {
+        let ctx = Ctx::new(Rc::new(Late), &[], 12);
+        let day = |user, time: Option<&str>| -> R<String> {
+            let env = Env {
+                user: Some(user),
+                ..Env::default()
+            };
+            let mut args = crate::Args::new().pos(Value::records("m", vec![], Rc::new(env)));
+            if let Some(time) = time {
+                args = args.pos(Value::DateTime(Rc::new(DateTime::parse(time)?)));
+            }
+            let day = crate::builtins::call(&ctx, "odoo.fields.Date.context_today", args)?;
+            crate::format::text(&day)
+        };
+        let now = Some("2024-02-29 23:30:15");
+        assert_eq!(day(7, now).unwrap(), "2024-03-01");
+        assert_eq!(day(7, None).unwrap(), "2024-03-01");
+        assert_eq!(day(8, now).unwrap(), "2024-02-29");
+        for other in ["2024-02-29 23:30:14", "2024-02-28 23:30:15"] {
+            assert_eq!(&*day(7, Some(other)).unwrap_err().kind, NOT_LOWERED);
+        }
     }
 }
