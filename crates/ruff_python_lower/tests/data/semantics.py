@@ -303,6 +303,10 @@ def case_generators_for_a_method_that_a_class_has_not():
         return str(e)
 
 
+def case_text_found_from_the_end():
+    return ['añb.ñb'.rfind('b'), 'añb.ñb'.rfind('ñ'), 'añb.ñb'.find('ñ'), 'ab'.rfind('c'), 'añ'.rfind(''), ''.rfind('a')]
+
+
 def remember(v):
     LOG.append(v)
     return LOG

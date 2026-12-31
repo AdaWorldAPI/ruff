@@ -72,6 +72,7 @@ pub const NAMES: &[&str] = &[
     "removesuffix",
     "replace",
     "reverse",
+    "rfind",
     "rjust",
     "rpartition",
     "rsplit",
@@ -590,9 +591,13 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 Value::Bool(!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
             }
             "isascii" => Value::Bool(s.is_ascii()),
-            "find" => {
+            "find" | "rfind" => {
                 let part = text(&p.required("sub")?)?;
-                let at = s.find(&*part).map(|at| s[..at].chars().count());
+                let at = match name {
+                    "find" => s.find(&*part),
+                    _ => s.rfind(&*part),
+                };
+                let at = at.map(|at| s[..at].chars().count());
                 let at = at.map_or(Ok(-1), i64::try_from);
                 Value::Int(at.map_err(|_| Exc::not_lowered("a position"))?)
             }
