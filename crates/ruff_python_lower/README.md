@@ -124,8 +124,9 @@ an exit may end the exception. A function decorated with `contextmanager` become
 two halves that share its locals: what runs up to the `yield`, and what runs
 after it, with the `except` and `finally` around it. A `yield` may stand in
 branches, in `with` and in `try`; one in a loop, in an `except` or a `finally`,
-or in a `try` with an `else`, is refused. `contextlib.ExitStack` and
-`contextlib.nullcontext` are primitives, and a host makes its own managers with
+or in a `try` with an `else`, is refused. `contextlib.ExitStack`,
+`contextlib.nullcontext` and `contextlib.suppress` are primitives, and a host
+makes its own managers with
 `ruff_python_polyfill::context::{manager, leaving}`.
 
 ## Slag

@@ -38,6 +38,7 @@ pub const NAMES: &[&str] = &[
     "collections.deque",
     "contextlib.ExitStack",
     "contextlib.nullcontext",
+    "contextlib.suppress",
     "copy.copy",
     "copy.deepcopy",
     "datetime.date",
@@ -679,6 +680,9 @@ fn is_instance(ctx: &Ctx, value: &Value, class: &Value) -> R<bool> {
             ("contextlib.ExitStack", v) => matches!(v, Value::ExitStack(_)),
             ("contextlib.nullcontext", v) => {
                 matches!(v, Value::Manager(m) if matches!(**m, crate::context::Manager::Null(_)))
+            }
+            ("contextlib.suppress", v) => {
+                matches!(v, Value::Manager(m) if matches!(**m, crate::context::Manager::Suppress(_)))
             }
             ("odoo.tools.misc.StackMap", v) => matches!(v, Value::StackMap(_)),
             // It is kept as a plain dictionary, so the two cannot be told apart.
@@ -1441,6 +1445,22 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
         "contextlib.nullcontext" => {
             let value = p.optional("enter_result")?.unwrap_or(Value::None);
             Value::Manager(Rc::new(crate::context::Manager::Null(value)))
+        }
+        "contextlib.suppress" => {
+            let mut kinds = Vec::new();
+            for class in iter(&p.varargs())?.collect()? {
+                match class {
+                    Value::ErrorClass(of) => kinds.extend_from_slice(of),
+                    // As Python, which only says so when something is raised.
+                    other => {
+                        return Err(Exc::not_lowered(format!(
+                            "contextlib.suppress() of a '{}'",
+                            other.type_name()
+                        )));
+                    }
+                }
+            }
+            Value::Manager(Rc::new(crate::context::Manager::Suppress(kinds)))
         }
         "object" => Value::Object(Rc::new(())),
         "chr" => {

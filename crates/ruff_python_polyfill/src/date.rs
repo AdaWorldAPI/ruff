@@ -150,6 +150,14 @@ impl DateTime {
         Ok(Self { date, microseconds })
     }
 
+    /// `replace(microsecond=0)`.
+    fn whole(&self) -> Self {
+        Self {
+            date: self.date,
+            microseconds: self.microseconds - self.microseconds % 1_000_000,
+        }
+    }
+
     fn plus(&self, span: i128) -> R<Self> {
         let at = i128::from(self.microseconds) + span;
         let days = i64::try_from(at.div_euclid(DAY)).unwrap_or(i64::MAX / 2);
@@ -857,6 +865,14 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
             }
         },
         "datetime.date.fromisoformat" => match p.required("date_string")? {
+            // Any other form of ISO 8601 has digits, a `W` and dashes.
+            Value::Str(s) if !s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'W' | b'-')) => {
+                let what = format!(
+                    "Invalid isoformat string: {}",
+                    crate::format::repr(&Value::Str(s))
+                );
+                return Err(Exc::new("ValueError", what));
+            }
             Value::Str(s) => Value::Date(Date::parse(&s)?),
             _ => {
                 return Err(Exc::type_error("fromisoformat: argument must be str"));
@@ -870,8 +886,11 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
         }
         "odoo.fields.Date.context_today" => {
             let record = p.required("record")?;
-            if p.optional("timestamp")?.is_some_and(|v| v.truthy()) {
-                return Err(Exc::not_lowered("context_today() of a time"));
+            match p.optional("timestamp")?.filter(Value::truthy) {
+                None => {}
+                // `Datetime.now()`, which has whole seconds: the day is today's.
+                Some(Value::DateTime(time)) if *time == ctx.host.now(None)?.whole() => {}
+                Some(_) => return Err(Exc::not_lowered("context_today() of another time")),
             }
             let Value::Records(record) = record else {
                 return Err(ops::no_attribute(&record, "env"));

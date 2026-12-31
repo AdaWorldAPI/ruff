@@ -24,7 +24,7 @@ import types
 import urllib.parse
 from collections import Counter, defaultdict, deque
 from collections.abc import Iterable, Sized
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from datetime import date, datetime, time, timedelta
 from functools import cached_property
 from itertools import zip_longest
@@ -1100,6 +1100,47 @@ def case_with_an_exit_stack():
     with nullcontext(3) as three, nullcontext() as nothing:
         log.append((three, nothing))
     return log
+
+
+def case_with_suppressed_errors():
+    log = []
+    with suppress(ValueError, KeyError) as nothing:
+        log.append(nothing)
+        int('none')
+        log.append('never')
+    with suppress(LookupError):
+        {}['a']
+    with suppress(ValueError):
+        log.append('no error')
+    try:
+        with suppress(ValueError):
+            raise TypeError('another one')
+    except TypeError as e:
+        log.append(str(e))
+    try:
+        with suppress():
+            raise ValueError('none is named')
+    except ValueError as e:
+        log.append(str(e))
+    held = suppress(IndexError)
+    for _ in range(2):
+        with held:
+            log.append([][0])
+    log.append((isinstance(held, suppress), isinstance(held, nullcontext), held == held))
+    return log
+
+
+def case_dates_that_are_none():
+    out = []
+    for text in ('today', "it's", '+1d', '=monday', '2024-02-30', '2024/02/01', ' 2024-02-01'):
+        with suppress(ValueError):
+            out.append(str(date.fromisoformat(text)))
+            continue
+        try:
+            date.fromisoformat(text)
+        except ValueError as e:
+            out.append(str(e))
+    return out
 
 
 def case_with_needs_a_manager():

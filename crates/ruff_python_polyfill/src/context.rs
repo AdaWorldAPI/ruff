@@ -23,6 +23,8 @@ pub enum Manager {
     Once(RefCell<Option<Enter>>),
     /// `contextlib.nullcontext(value)`.
     Null(Value),
+    /// `contextlib.suppress(*exceptions)`: the kinds that end there.
+    Suppress(Vec<&'static str>),
 }
 
 /// A context manager from its `__enter__`, which can be entered once.
@@ -129,6 +131,15 @@ pub fn enter(ctx: &Ctx, value: &Value) -> R<Entered> {
                 value: value.clone(),
                 exit: Box::new(|_, _| Ok(false)),
             }),
+            Manager::Suppress(kinds) => {
+                let kinds = kinds.clone();
+                Ok(Entered {
+                    value: Value::None,
+                    exit: Box::new(move |_, thrown| {
+                        Ok(thrown.is_some_and(|e| kinds.contains(&&*e.kind)))
+                    }),
+                })
+            }
         },
         Value::ExitStack(stack) => {
             let stack = Rc::clone(stack);
