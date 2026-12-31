@@ -17,6 +17,7 @@ roots = []
 classes = ["semantics", "collections.abc"]
 
 [generators.eager]
+"semantics.case_generators_for_a_method_of_a_class.<genexpr>" = "reads a list that nothing changes"
 "semantics.flattened" = "reads only its argument, which list() does not change"
 "semantics.Shape.__iter__" = "reads what nothing changes"
 

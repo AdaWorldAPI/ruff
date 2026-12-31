@@ -1456,7 +1456,7 @@ impl<'l, 'a> Body<'l, 'a> {
         let mut how = None;
         if scope.yields && !context_manager {
             let path = self.path.join(".");
-            if self.l.config.generators.eager.contains_key(&path) {
+            if self.is_eager(&path) {
                 self.l.out.eager.insert(path);
                 how = Some(Yields::AtOnce);
             } else if let Some(within) = body.iter().find_map(yields_within) {
@@ -3108,8 +3108,8 @@ impl<'l, 'a> Body<'l, 'a> {
                 format!("rt::Value::str([{}].concat())", parts.join(", "))
             }
             Expr::Generator(g) => {
-                let path = format!("{}.<genexpr>", self.path.join("."));
-                if !self.l.config.generators.eager.contains_key(&path) {
+                let path = self.generator_path();
+                if !self.is_eager(&path) {
                     return self.fail(e, Reason::Generator, path);
                 }
                 self.l.out.eager.insert(path);
@@ -3117,6 +3117,16 @@ impl<'l, 'a> Body<'l, 'a> {
             }
             other => return self.syntax(other, expr_kind(other)),
         })
+    }
+
+    /// What the generator expressions here are called.
+    fn generator_path(&self) -> String {
+        format!("{}.<genexpr>", self.path.join("."))
+    }
+
+    /// Whether a generator may run to its end before what takes its items starts.
+    fn is_eager(&self, path: &str) -> bool {
+        self.l.config.generators.eager.contains_key(path)
     }
 
     fn interpolated<'e>(
@@ -3530,7 +3540,10 @@ impl<'l, 'a> Body<'l, 'a> {
                     self.l.out.open.insert(open);
                 }
             }
+            // One that is declared eager is given as a whole, also to a method of a class,
+            // which may do with it what it likes.
             if FEEDING_METHODS.contains(&name)
+                && !self.is_eager(&self.generator_path())
                 && let [Expr::Generator(g)] = &*c.arguments.args
                 && c.arguments.keywords.is_empty()
             {

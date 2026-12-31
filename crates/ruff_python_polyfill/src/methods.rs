@@ -878,6 +878,11 @@ impl<'a> Feed<'a> {
             (Value::List(_), "extend") | (Value::Set(_) | Value::Dict(_), "update") => {
                 Ok(Self { to })
             }
+            // What a class does with the generator is its own.
+            (Value::Instance(_), _) => Err(Exc::not_lowered(format!(
+                "a generator for {name}() of '{}'",
+                to.type_name()
+            ))),
             _ => Err(ops::no_attribute(to, name)),
         }
     }
