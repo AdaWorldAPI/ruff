@@ -182,6 +182,22 @@ class Circle(models.Model):
             self.width
         except AccessError:
             raise
+
+    @whenever(True, remembered('self.id'))
+    def chosen(self):
+        return 1
+
+    @whenever(True, property)
+    def sometimes_read(self):
+        return 1
+
+    @whenever(*(), remembered('self.id'))
+    def spread(self):
+        return 1
+
+    @whenever(remembered('self.id'))
+    def alone(self):
+        return 1
 "#;
 
 const EXTENSION: &str = r"
@@ -402,6 +418,22 @@ fn a_decorator_is_transparent_by_the_config() {
     // A property is none of a model that is called.
     assert_eq!(slag("property").len(), 1);
     assert_eq!(run(&config(&["circle.kept"], "")).2.len(), 1);
+}
+
+/// One that applies another may apply one that keeps results. How a class binds a method
+/// is not read from it, and neither is a call of which it is open what it is given.
+#[test]
+fn a_conditional_decorator_stands_for_one_that_keeps() {
+    let own = "[decorators]\n'app.tools.remembered' = 'kept'\n'app.tools.whenever' = 'conditional'";
+    let run = |of: &str| run(&config(&[of], own));
+    let (code, _, slag) = run("circle.chosen");
+    assert_eq!(slag, [""; 0]);
+    assert!(code.contains("ctx.remember("), "{code}");
+    for of in ["circle.sometimes_read", "circle.spread", "circle.alone"] {
+        let slag = run(of).2;
+        assert_eq!(slag.len(), 1, "{of}: {slag:?}");
+        assert!(slag[0].contains("app.tools.whenever"), "{slag:?}");
+    }
 }
 
 #[test]

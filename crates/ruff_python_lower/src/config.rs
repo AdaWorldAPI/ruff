@@ -53,8 +53,8 @@ pub enum Decorator {
     /// the decorator is given as text, each an expression over the arguments,
     /// until the host forgets it.
     Kept,
-    /// The decorator that is its second argument. The first one says whether, and
-    /// the application says here that it does.
+    /// The decorator that is its second argument, which is one that is [`Kept`](Self::Kept).
+    /// The first one says whether, and the application says here that it does.
     Conditional,
 }
 

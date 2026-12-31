@@ -1329,13 +1329,24 @@ impl<'l, 'a> Body<'l, 'a> {
                 let mut names = known.iter().flat_map(|d| config.names(d));
                 names.any(|d| config.decorators.get(&d) == Some(&kind))
             };
-            let mut applied = &decorator.expression;
-            while let Expr::Call(call) = applied
-                && of_kind(&named(applied), Decorator::Conditional)
-                && let ([_, other], []) = (&*call.arguments.args, &*call.arguments.keywords)
-            {
-                applied = other;
-            }
+            // Only what keeps results may stand in one: how a class binds a method says a
+            // decorator that is there by itself.
+            let applied = match &decorator.expression {
+                Expr::Call(call)
+                    if of_kind(&named(&decorator.expression), Decorator::Conditional) =>
+                {
+                    match (&*call.arguments.args, &*call.arguments.keywords) {
+                        ([condition, other], [])
+                            if !condition.is_starred_expr()
+                                && of_kind(&named(other), Decorator::Kept) =>
+                        {
+                            other
+                        }
+                        _ => &decorator.expression,
+                    }
+                }
+                other => other,
+            };
             let known = named(applied);
             let is = |wanted| {
                 known
