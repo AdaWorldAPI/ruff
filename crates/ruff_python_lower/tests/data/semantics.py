@@ -260,6 +260,49 @@ def case_generators_that_read_what_they_feed():
     return [items, sorted(seen), d, partial]
 
 
+class Gathering:
+    """Its methods have the names of those that take one item after the other."""
+    def __init__(self):
+        self.calls = []
+
+    def update(self, items):
+        self.calls.append(list(items))
+
+    def extend(self, items):
+        self.calls.append(sorted(items))
+
+
+def case_generators_for_a_method_of_a_class():
+    gathering, of = Gathering(), [3, 1, 2]
+    gathering.update(v * 2 for v in of if v > 1)
+    gathering.extend(v for v in of)
+    # The same generator where a dictionary takes the items, up to one that is no pair.
+    seen = {}
+    for to in (gathering, seen):
+        try:
+            to.update((v, v) if v else 0 for v in (3, 0, 1))
+        except TypeError:
+            seen['stopped'] = True
+    return [gathering.calls, seen]
+
+
+def case_not_lowered_is_a_generator_for_a_method_of_a_class():
+    gathering = Gathering()
+    gathering.update(v for v in [1])
+    return gathering.calls
+
+
+class WithoutUpdate:
+    pass
+
+
+def case_generators_for_a_method_that_a_class_has_not():
+    try:
+        WithoutUpdate().update(v for v in [1])
+    except AttributeError as e:
+        return str(e)
+
+
 def remember(v):
     LOG.append(v)
     return LOG

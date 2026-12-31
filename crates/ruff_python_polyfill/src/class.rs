@@ -483,7 +483,7 @@ impl Instance {
         }
     }
 
-    fn ctx(&self) -> R<Ctx> {
+    pub(crate) fn ctx(&self) -> R<Ctx> {
         let of = &self.within;
         let results = of.results.upgrade();
         match (of.host.upgrade(), of.globals.upgrade(), results) {

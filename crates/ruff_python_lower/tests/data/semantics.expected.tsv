@@ -135,6 +135,8 @@ case_formats	['1.234567890000000e+03', '1234.57', '1234.568', '1.23e-04', '007',
 case_formats_an_object_with_items	['x %s y %s %s', [2, 1, 2]]
 case_formats_with_a_fill	['0000000042', '42****', '  42   ', '-_____42', '000-42', '   42', '   ab', '..ab...', 'ab00', 'éabéé', 'xxx-1.50', '-1.5    |', '-00001.5', '-4200', '000ab', 'ab000', '   ab', '   42', '   -42', '2147483642', "'=' alignment not allowed in string format specifier"]
 case_functions_of_operators	[[[False, True, False], [True, True, False], [False, False, True], [True, False, True], [True, False, False], [False, True, True], [2, 3, 3], [0, -1, 1], [1, 2, 2]], [3], 5, True, False, [True, False]]
+case_generators_for_a_method_of_a_class	[[[6, 4], [1, 2, 3], [(3, 3), 0, (1, 1)]], {3: 3, 'stopped': True}]
+case_generators_for_a_method_that_a_class_has_not	"'WithoutUpdate' object has no attribute 'update'"
 case_generators_that_read_what_they_feed	[[1, 2, 3], [0, 1, 2, 3, 4, 5], {'a': 2, 'b': 1}, [1, 'stopped']]
 case_generators_within_generators	[[1, 2, 3, 4], 43935, 59]
 case_getattr	[2024, 'none', True, False]
@@ -197,6 +199,7 @@ case_not_implemented	[True, False, True]
 case_not_lowered_is_a_comparison_of_its_own_within_a_sequence	False
 case_not_lowered_is_a_digit_after_the_number_of_a_group	True
 case_not_lowered_is_a_field_that_a_markup_formats	Markup('&#39;&lt;&#39;')
+case_not_lowered_is_a_generator_for_a_method_of_a_class	[[1]]
 case_not_lowered_is_a_generator_of_a_module	!ValueError
 case_not_lowered_is_a_getter_that_the_class_renamed	'local'
 case_not_lowered_is_a_group_with_its_own_spaces	True
