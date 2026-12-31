@@ -276,17 +276,31 @@ def case_generators_for_a_method_of_a_class():
     gathering, of = Gathering(), [3, 1, 2]
     gathering.update(v * 2 for v in of if v > 1)
     gathering.extend(v for v in of)
-    # The same generator where it is a set that takes the items.
-    seen = {0}
+    # The same generator where a dictionary takes the items, up to one that is no pair.
+    seen = {}
     for to in (gathering, seen):
-        to.update((v, v) for v in of[:2])
-    return [gathering.calls, len(seen)]
+        try:
+            to.update((v, v) if v else 0 for v in (3, 0, 1))
+        except TypeError:
+            seen['stopped'] = True
+    return [gathering.calls, seen]
 
 
 def case_not_lowered_is_a_generator_for_a_method_of_a_class():
     gathering = Gathering()
     gathering.update(v for v in [1])
     return gathering.calls
+
+
+class WithoutUpdate:
+    pass
+
+
+def case_generators_for_a_method_that_a_class_has_not():
+    try:
+        WithoutUpdate().update(v for v in [1])
+    except AttributeError as e:
+        return str(e)
 
 
 def remember(v):

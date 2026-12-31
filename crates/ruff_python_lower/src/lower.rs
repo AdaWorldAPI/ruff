@@ -3540,10 +3540,7 @@ impl<'l, 'a> Body<'l, 'a> {
                     self.l.out.open.insert(open);
                 }
             }
-            // One that is declared eager is given as a whole, also to a method of a class,
-            // which may do with it what it likes.
             if FEEDING_METHODS.contains(&name)
-                && !self.is_eager(&self.generator_path())
                 && let [Expr::Generator(g)] = &*c.arguments.args
                 && c.arguments.keywords.is_empty()
             {
@@ -3551,9 +3548,20 @@ impl<'l, 'a> Body<'l, 'a> {
                 let body = self.comprehension(&[&g.elt], &g.generators, |parts| {
                     format!("{feed}.push({})?;", parts[0])
                 })?;
-                return Ok(format!(
-                    "{{ let {to} = {receiver}; let {feed} = rt::methods::Feed::new(&{to}, {})?; {body} {NONE} }}",
+                let feeds = format!(
+                    "let {feed} = rt::methods::Feed::new(&{to}, {})?; {body} {NONE}",
                     string(name)
+                );
+                // A method of a class may do with its items what it likes, so it is given
+                // all of them, if they may be made before it starts.
+                if !self.is_eager(&self.generator_path()) {
+                    return Ok(format!("{{ let {to} = {receiver}; {feeds} }}"));
+                }
+                let args = self.args(&c.arguments, false)?;
+                return Ok(format!(
+                    "{{ let {to} = {receiver}; if rt::methods::Feed::is_for(&{to}) {{ {feeds} }} \
+                     else {{ rt::ops::call_method(ctx, &{to}, {}, {args})? }} }}",
+                    self.place(name)
                 ));
             }
             let args = self.args(&c.arguments, CONSUMER_METHODS.contains(&name))?;

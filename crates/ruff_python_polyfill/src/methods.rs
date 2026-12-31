@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 use std::rc::Rc;
 
 use crate::call::{Args, Ctx, Params};
+use crate::class;
 use crate::iter::{Part, iter};
 use crate::ops;
 use crate::value::{Exc, Key, R, Set, Value};
@@ -873,16 +874,20 @@ pub struct Feed<'a> {
 }
 
 impl<'a> Feed<'a> {
+    /// Whether it takes the items one by one, whatever they are asked for.
+    pub fn is_for(to: &Value) -> bool {
+        matches!(to, Value::List(_) | Value::Set(_) | Value::Dict(_))
+    }
+
     pub fn new(to: &'a Value, name: &str) -> R<Self> {
         match (to, name) {
             (Value::List(_), "extend") | (Value::Set(_) | Value::Dict(_), "update") => {
                 Ok(Self { to })
             }
             // What a class does with the generator is its own.
-            (Value::Instance(_), _) => Err(Exc::not_lowered(format!(
-                "a generator for {name}() of '{}'",
-                to.type_name()
-            ))),
+            (Value::Instance(i), _) if class::attr(&i.ctx()?, to, name)?.is_some() => Err(
+                Exc::not_lowered(format!("a generator for {name}() of '{}'", to.type_name())),
+            ),
             _ => Err(ops::no_attribute(to, name)),
         }
     }
