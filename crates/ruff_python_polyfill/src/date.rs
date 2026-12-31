@@ -150,6 +150,14 @@ impl DateTime {
         Ok(Self { date, microseconds })
     }
 
+    /// `replace(microsecond=0)`.
+    fn whole(&self) -> Self {
+        Self {
+            date: self.date,
+            microseconds: self.microseconds - self.microseconds % 1_000_000,
+        }
+    }
+
     fn plus(&self, span: i128) -> R<Self> {
         let at = i128::from(self.microseconds) + span;
         let days = i64::try_from(at.div_euclid(DAY)).unwrap_or(i64::MAX / 2);
@@ -857,6 +865,14 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
             }
         },
         "datetime.date.fromisoformat" => match p.required("date_string")? {
+            // Any other form of ISO 8601 has digits, a `W` and dashes.
+            Value::Str(s) if !s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'W' | b'-')) => {
+                let what = format!(
+                    "Invalid isoformat string: {}",
+                    crate::format::repr(&Value::Str(s))
+                );
+                return Err(Exc::new("ValueError", what));
+            }
             Value::Str(s) => Value::Date(Date::parse(&s)?),
             _ => {
                 return Err(Exc::type_error("fromisoformat: argument must be str"));
@@ -870,8 +886,11 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
         }
         "odoo.fields.Date.context_today" => {
             let record = p.required("record")?;
-            if p.optional("timestamp")?.is_some_and(|v| v.truthy()) {
-                return Err(Exc::not_lowered("context_today() of a time"));
+            match p.optional("timestamp")?.filter(Value::truthy) {
+                None => {}
+                // `Datetime.now()`, which has whole seconds: the day is today's.
+                Some(Value::DateTime(time)) if *time == ctx.host.now(None)?.whole() => {}
+                Some(_) => return Err(Exc::not_lowered("context_today() of another time")),
             }
             let Value::Records(record) = record else {
                 return Err(ops::no_attribute(&record, "env"));
@@ -930,7 +949,9 @@ pub(crate) fn call(ctx: &Ctx, name: &'static str, p: &mut Params) -> R<Option<Va
 
 #[cfg(test)]
 mod tests {
-    use super::{Date, DateTime};
+    use super::*;
+    use crate::value::NOT_LOWERED;
+    use crate::{Env, Host, Records};
 
     #[test]
     fn a_time_reads_back() {
@@ -966,5 +987,54 @@ mod tests {
             }
         }
         assert!(Date::from_ordinal(0).is_err() && Date::from_ordinal(3_652_060).is_err());
+    }
+
+    /// Where it is already the next day for a user, and the clock has microseconds.
+    struct Late;
+
+    impl Host for Late {
+        fn field_type(&self, _: &str, _: &str) -> Option<crate::FieldType> {
+            None
+        }
+
+        fn field(&self, _: &Ctx, _: &Records, name: &str) -> R {
+            Err(Exc::not_lowered(name))
+        }
+
+        fn now(&self, _: Option<&Value>) -> R<DateTime> {
+            DateTime::parse("2024-02-29 23:30:15.250000")
+        }
+
+        fn today(&self, env: Option<&Env>) -> R<Date> {
+            match env.and_then(|env| env.user) {
+                Some(7) => Date::parse("2024-03-01"),
+                _ => Date::parse("2024-02-29"),
+            }
+        }
+    }
+
+    /// `Datetime.now()` has whole seconds. Of another time the day is not known.
+    #[test]
+    fn the_day_of_the_current_time_is_that_of_the_user() {
+        let ctx = Ctx::new(Rc::new(Late), &[], 12);
+        let day = |user, time: Option<&str>| -> R<String> {
+            let env = Env {
+                user: Some(user),
+                ..Env::default()
+            };
+            let mut args = crate::Args::new().pos(Value::records("m", vec![], Rc::new(env)));
+            if let Some(time) = time {
+                args = args.pos(Value::DateTime(Rc::new(DateTime::parse(time)?)));
+            }
+            let day = crate::builtins::call(&ctx, "odoo.fields.Date.context_today", args)?;
+            crate::format::text(&day)
+        };
+        let now = Some("2024-02-29 23:30:15");
+        assert_eq!(day(7, now).unwrap(), "2024-03-01");
+        assert_eq!(day(7, None).unwrap(), "2024-03-01");
+        assert_eq!(day(8, now).unwrap(), "2024-02-29");
+        for other in ["2024-02-29 23:30:14", "2024-02-28 23:30:15"] {
+            assert_eq!(&*day(7, Some(other)).unwrap_err().kind, NOT_LOWERED);
+        }
     }
 }

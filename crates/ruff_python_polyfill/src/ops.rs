@@ -6,6 +6,7 @@ use std::rc::Rc;
 use crate::call::{Args, Ctx, Func, call};
 use crate::class;
 use crate::codebook::Name;
+use crate::context::Manager;
 use crate::iter::Part;
 use crate::value::{Dict, Exc, Key, R, Set, Value};
 
@@ -1128,6 +1129,13 @@ pub(crate) fn class_of(value: &Value) -> R {
         }),
         // By the name that a module has it under.
         Value::Markup(_) => Value::Builtin("markupsafe.Markup"),
+        Value::ExitStack(_) => Value::Builtin("contextlib.ExitStack"),
+        Value::Manager(m) if matches!(**m, Manager::Null(_)) => {
+            Value::Builtin("contextlib.nullcontext")
+        }
+        Value::Manager(m) if matches!(**m, Manager::Suppress(_)) => {
+            Value::Builtin("contextlib.suppress")
+        }
         value => Value::Builtin(value.type_name()),
     })
 }
