@@ -57,8 +57,8 @@ One TOML file, and nothing else, names the application:
   there.
 - `[generators.eager]`: generator functions and expressions (`<path>.<genexpr>`) that may run to their end before
   their consumer starts, each with the reason why that makes no difference. An
-  expression has to be here, unless it is all that `extend()` or `update()` of a list, a
-  set or a dictionary is given. A function that is not runs up to each `yield` as it
+  expression has to be here, unless it is the only argument, given by position, of
+  `extend()` or `update()` of a list, a set or a dictionary. A function that is not runs up to each `yield` as it
   is asked, on a stack of its own, as in Python.
 - `[exceptions]`: the application's exception classes and what each derives
   from, so that an `except` catches what it does in Python.
