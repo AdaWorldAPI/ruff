@@ -38,7 +38,7 @@ Ok(rt::Value::None)
 
 /// `shape._name`, base.py:26-26
 pub fn shape___name_get(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
-rt::ops::class_value(ctx.global("shape._name#0.633", |ctx| {
+rt::ops::class_value(ctx.global("shape._name#0.643", |ctx| {
 Ok(rt::Value::str("shape"))
 })?, args)
 }
@@ -79,7 +79,7 @@ let mut p = rt::Params::new("by_token", args);
 let mut l_self = p.required("self")?;
 let mut l_token = p.required("token")?;
 p.finish()?;
-let kept = ("base#813", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::__name)?, rt::call::load(&l_token, "token")?]));
+let kept = ("base#823", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::__name)?, rt::call::load(&l_token, "token")?]));
 ctx.remember(kept, || {
 return Ok(rt::ops::attr(ctx, &rt::ops::attr(ctx, &rt::call::load(&l_token, "token")?, n::_shape)?, n::_width)?);
 Ok(rt::Value::None)
@@ -140,7 +140,7 @@ let mut p = rt::Params::new("measured", args);
 let mut l_self = p.required("self")?;
 let mut l_by = p.optional("by")?.unwrap_or(rt::Value::Int(1));
 p.finish()?;
-let kept = ("base#1632", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::__name)?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_ids)?))?, rt::call::load(&l_by, "by")?]));
+let kept = ("base#1672", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::__name)?, rt::builtins::call(ctx, "tuple", rt::Args::new().pos(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_ids)?))?, rt::call::load(&l_by, "by")?]));
 ctx.remember(kept, || {
 if { let c1 = rt::call::load(&l_by, "by")?; let c2 = rt::Value::None; rt::ops::is(&c1, &c2) } {
 return Ok(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_missing)?);
@@ -182,7 +182,7 @@ let mut p = rt::Params::new("nested", args);
 let mut l_self = p.required("self")?;
 let mut l_what = p.required("what")?;
 p.finish()?;
-let kept = ("base#1310", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::__name)?, rt::call::load(&l_what, "what")?]));
+let kept = ("base#1320", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::__name)?, rt::call::load(&l_what, "what")?]));
 ctx.remember(kept, || {
 if { let c1 = rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_width)?; let c2 = rt::Value::Int(100); rt::ops::lt(&c1, &c2)? } {
 {
@@ -220,7 +220,7 @@ let mut p = rt::Params::new("sized", args);
 let mut l_self = p.required("self")?;
 let mut l_what = p.required("what")?;
 p.finish()?;
-let kept = ("base#730", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::__name)?, rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_what, "what")?, &rt::Value::str(""))?, rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_id)?]));
+let kept = ("base#740", rt::Value::tuple(vec![rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::__name)?, rt::ops::binary(rt::ops::Op::Add, &rt::call::load(&l_what, "what")?, &rt::Value::str(""))?, rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_id)?]));
 ctx.remember(kept, || {
 return Ok(rt::ops::attr(ctx, &rt::call::load(&l_self, "self")?, n::_width)?);
 Ok(rt::Value::None)
@@ -367,7 +367,7 @@ Ok(rt::Value::None)
 
 /// `shape.wide`, base.py:67-67
 pub fn shape__wide_get(ctx: &rt::Ctx, args: rt::Args) -> rt::R {
-rt::ops::class_value(ctx.global("shape.wide#0.1801", |ctx| {
+rt::ops::class_value(ctx.global("shape.wide#0.1841", |ctx| {
 Ok(ctx.global("base.widened", |_| Ok(rt::func("base.widened", self::base__widened)))?)
 })?, args)
 }

@@ -384,7 +384,7 @@ impl Module {
                 Some(DecoratorKind::CachedProperty) => Bind::Cached,
                 Some(DecoratorKind::ClassProperty) => Bind::ClassProperty,
                 Some(DecoratorKind::Transparent) => continue,
-                Some(DecoratorKind::Kept) => return Bound::Unknown,
+                Some(DecoratorKind::Kept | DecoratorKind::Conditional) => return Bound::Unknown,
                 None => match name.as_str() {
                     "staticmethod" => Bind::Static,
                     "classmethod" => Bind::Class,

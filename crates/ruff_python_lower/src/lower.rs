@@ -12,10 +12,9 @@ use std::fmt::Write as _;
 use ruff_python_ast::relocate::relocate_expr;
 use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::{
-    ArgOrKeyword, Arguments, CmpOp, Comprehension, ConversionFlag, Decorator as AstDecorator,
-    ExceptHandlerExceptHandler, Expr, ExprCall, ExprCompare, FStringPartRef,
-    InterpolatedStringElement, Number, Operator, Parameters, Pattern, Singleton, Stmt,
-    StmtFunctionDef, StmtMatch, StmtTry, UnaryOp, WithItem,
+    ArgOrKeyword, Arguments, CmpOp, Comprehension, ConversionFlag, ExceptHandlerExceptHandler,
+    Expr, ExprCall, ExprCompare, FStringPartRef, InterpolatedStringElement, Number, Operator,
+    Parameters, Pattern, Singleton, Stmt, StmtFunctionDef, StmtMatch, StmtTry, UnaryOp, WithItem,
 };
 use ruff_python_parser::{ParseError, parse_expression, parse_expression_range};
 use ruff_python_polyfill as polyfill;
@@ -1321,11 +1320,23 @@ impl<'l, 'a> Body<'l, 'a> {
             _ => &[][..],
         };
         for decorator in decorators {
-            let known = match &decorator.expression {
+            let config = self.l.config;
+            let named = |of: &Expr| match of {
                 Expr::Call(c) => self.dotted(&c.func),
                 e => self.dotted(e),
             };
-            let config = self.l.config;
+            let of_kind = |known: &Option<String>, kind| {
+                let mut names = known.iter().flat_map(|d| config.names(d));
+                names.any(|d| config.decorators.get(&d) == Some(&kind))
+            };
+            let mut applied = &decorator.expression;
+            while let Expr::Call(call) = applied
+                && of_kind(&named(applied), Decorator::Conditional)
+                && let ([_, other], []) = (&*call.arguments.args, &*call.arguments.keywords)
+            {
+                applied = other;
+            }
+            let known = named(applied);
             let is = |wanted| {
                 known
                     .as_deref()
@@ -1351,13 +1362,10 @@ impl<'l, 'a> Body<'l, 'a> {
                 self.context_manager = true;
                 continue;
             }
-            let keeps = known.as_deref().is_some_and(|d| {
-                let mut names = config.names(d);
-                names.any(|d| config.decorators.get(&d) == Some(&Decorator::Kept))
-            });
+            let keeps = of_kind(&known, Decorator::Kept);
             // Above another decorator it would keep what that one makes.
             if keeps && self.owner.is_some() && self.kept.is_none() {
-                self.kept = Some(self.kept_by(decorator)?);
+                self.kept = Some(self.kept_by(applied)?);
                 continue;
             }
             let getter = known.as_deref() == Some("property") && self.owner.is_some();
@@ -1395,8 +1403,8 @@ impl<'l, 'a> Body<'l, 'a> {
     }
 
     /// What the texts that a decorator is given say, as expressions.
-    fn kept_by(&mut self, decorator: &AstDecorator) -> R<Vec<Expr>> {
-        let Expr::Call(call) = &decorator.expression else {
+    fn kept_by(&mut self, decorator: &Expr) -> R<Vec<Expr>> {
+        let Expr::Call(call) = decorator else {
             return self.syntax(decorator, "a decorator that keeps results, uncalled");
         };
         let source = &self.l.slice.modules[self.module].text;

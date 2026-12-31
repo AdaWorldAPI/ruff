@@ -17,7 +17,7 @@ const BASE: &str = r#"
 from odoo import api, models
 from contextlib import contextmanager
 from app.errors import AccessError
-from app.tools import remembered
+from app.tools import remembered, whenever
 
 def widened(self, by=1):
     return self.width + by
@@ -72,7 +72,7 @@ class Shape(models.Model):
     def total(self, shapes):
         return sum(shape.area() for shape in shapes)
 
-    @remembered('tuple(self.ids)', 'by', cache='sizes')
+    @whenever('xml' not in modes, remembered('tuple(self.ids)', 'by', cache='sizes'))
     def measured(self, by=1):
         if by is None:
             return self.missing
@@ -227,7 +227,7 @@ fn running() -> Config {
     config(
         roots,
         "parts = ''\nclasses = ['base']\n[boundary]\ncalls = ['unlink']\ninstead = { unlink = 'the host deletes' }\n\
-         [decorators]\n'app.tools.remembered' = 'kept'\n",
+         [decorators]\n'app.tools.remembered' = 'kept'\n'app.tools.whenever' = 'conditional'\n",
     )
 }
 
