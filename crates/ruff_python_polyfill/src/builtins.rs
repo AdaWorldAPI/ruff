@@ -976,6 +976,68 @@ fn parse_int(s: &str) -> R {
     }
 }
 
+/// The same with digits of another base.
+fn parse_int_of_base(s: &str, base: &Value) -> R {
+    let radix = match base {
+        Value::Int(10) => return parse_int(s),
+        Value::Int(base @ 2..=36) => u32::try_from(*base).unwrap_or_default(),
+        Value::Int(0) => return Err(Exc::not_lowered("int() of a number that says its base")),
+        Value::Int(_) => {
+            let why = "int() base must be >= 2 and <= 36, or 0";
+            return Err(Exc::new("ValueError", why));
+        }
+        _ => return Err(Exc::not_lowered("int() with a base that is no integer")),
+    };
+    let digits = ascii_digits(s);
+    let text = digits.trim();
+    let prefix = text.trim_start_matches(['+', '-']).get(..2);
+    let has_prefix = matches!(
+        (radix, prefix),
+        (2, Some("0b" | "0B")) | (8, Some("0o" | "0O")) | (16, Some("0x" | "0X"))
+    );
+    if has_prefix || text.contains('_') {
+        return Err(Exc::not_lowered(
+            "int() of digits with a prefix or a line between them",
+        ));
+    }
+    match i64::from_str_radix(text, radix) {
+        Ok(number) => Ok(Value::Int(number)),
+        Err(e)
+            if matches!(
+                e.kind(),
+                IntErrorKind::PosOverflow | IntErrorKind::NegOverflow
+            ) =>
+        {
+            Err(Exc::not_lowered("an integer beyond 64 bits"))
+        }
+        Err(_) => Err(Exc::new(
+            "ValueError",
+            format!(
+                "invalid literal for int() with base {radix}: {}",
+                crate::format::repr(&Value::str(s))
+            ),
+        )),
+    }
+}
+
+/// `int(x)`.
+fn int(x: Option<Value>) -> R {
+    Ok(match x {
+        None => Value::Int(0),
+        Some(Value::Float(f)) => to_int(f.trunc())?,
+        Some(Value::Str(s)) => parse_int(&s)?,
+        Some(v @ (Value::Int(_) | Value::Bool(_))) => ops::binary(Op::Add, &v, &Value::Int(0))?,
+        Some(Value::Instance(i)) if let Some(n) = i.number => Value::Int(n),
+        Some(Value::Instance(i)) if let Some(real) = i.real => to_int(real.trunc())?,
+        Some(v) => {
+            return Err(Exc::type_error(format!(
+                "int() argument must be a number, not '{}'",
+                v.type_name()
+            )));
+        }
+    })
+}
+
 fn parse_float(s: &str) -> R {
     number_text(s)
         .and_then(|text| text.parse().ok())
@@ -1145,19 +1207,13 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 }
             }
         }
-        "int" => match p.optional("x")? {
-            None => Value::Int(0),
-            Some(Value::Float(f)) => to_int(f.trunc())?,
-            Some(Value::Str(s)) => parse_int(&s)?,
-            Some(v @ (Value::Int(_) | Value::Bool(_))) => ops::binary(Op::Add, &v, &Value::Int(0))?,
-            Some(Value::Instance(i)) if let Some(n) = i.number => Value::Int(n),
-            Some(Value::Instance(i)) if let Some(real) = i.real => to_int(real.trunc())?,
-            Some(v) => {
-                return Err(Exc::type_error(format!(
-                    "int() argument must be a number, not '{}'",
-                    v.type_name()
-                )));
+        "int" => match (p.optional("x")?, p.optional("base")?) {
+            (Some(Value::Str(s)), Some(base)) => parse_int_of_base(&s, &base)?,
+            (_, Some(_)) => {
+                let why = "int() can't convert non-string with explicit base";
+                return Err(Exc::type_error(why));
             }
+            (x, None) => int(x)?,
         },
         "isinstance" => {
             let (value, class) = (p.required("obj")?, p.required("class")?);
@@ -1489,16 +1545,26 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
         "range" => {
             let a = p.required("start")?;
             let (b, step) = (p.optional("stop")?, p.optional("step")?);
-            let (Value::Int(a), None | Some(Value::Int(_)), None | Some(Value::Int(1))) =
+            let (Value::Int(a), None | Some(Value::Int(_)), None | Some(Value::Int(_))) =
                 (&a, &b, &step)
             else {
-                return Err(Exc::not_lowered("range() with a step or a non-integer"));
+                return Err(Exc::not_lowered("range() with a non-integer"));
             };
             let (from, to) = match b {
                 Some(Value::Int(b)) => (*a, b),
                 _ => (0, *a),
             };
-            Value::list((from..to).map(Value::Int).collect())
+            let step = match step {
+                Some(Value::Int(0)) => {
+                    return Err(Exc::new("ValueError", "range() arg 3 must not be zero"));
+                }
+                Some(Value::Int(step)) => step,
+                _ => 1,
+            };
+            let next = |at: &i64| at.checked_add(step);
+            let is_in = |at: &i64| if step > 0 { *at < to } else { *at > to };
+            let all = std::iter::successors(Some(from), next).take_while(is_in);
+            Value::list(all.map(Value::Int).collect())
         }
         "repr" => Value::str(crate::format::repr(&p.required("obj")?)),
         "reversed" => crate::iter::reversed(&p.required("sequence")?)?.into_value(),

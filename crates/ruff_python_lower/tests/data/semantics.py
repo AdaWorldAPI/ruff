@@ -3342,6 +3342,30 @@ def case_divmod():
     return out
 
 
+def case_range_with_a_step():
+    out = [list(range(*of)) for of in [(0, 10, 3), (3, 9, 3), (3, 3, 2), (10, 0, -4), (-1, -9, -3), (0, 5, -1), (5, 0, 2), (2, 5, 1), (4,), (9223372036854775805, 9223372036854775807, 5)]]
+    out.append([i for i in reversed(range(-1, -9, -3))])
+    try:
+        range(1, 2, 0)
+    except ValueError as e:
+        out.append(str(e))
+    return out
+
+
+def case_int_of_another_base():
+    out = [int('Z', 36), int(' -ff ', 16), int('777', 8), int('101', base=2), int('12', 10), int('+b1', 36), int('١٢', 36)]
+    for text, base in [('9', 8), ('', 36), ('-', 36), ('1 2', 36), ('1', 1), ('é', 36)]:
+        try:
+            int(text, base)
+        except ValueError as e:
+            out.append(str(e))
+    try:
+        int(12, 36)
+    except TypeError as e:
+        out.append(str(e))
+    return out
+
+
 def case_repr_of_what_is_not_printed():
     return ['a\xa0b', '\u202f', '\ufeff', 'a\u200d\u200c', '\u2028', '\u20dd', '\x7f\x00', '\xad', '\ue000', '\u0378', '\U000e0001', 'e\u0301', '\u0301', 'é €😀', {'\u3000': "it's\u200b"}]
 
