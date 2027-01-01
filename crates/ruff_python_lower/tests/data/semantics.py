@@ -521,6 +521,21 @@ def case_raise_with_a_cause():
     raise ValueError('x') from KeyError('y')
 
 
+class Parted:
+    def __floordiv__(self, other):
+        return 1
+
+    def __mod__(self, other):
+        return 2
+
+    def __divmod__(self, other):
+        return 3
+
+
+def case_not_lowered_is_divmod_of_an_object():
+    return divmod(Parted(), 2)
+
+
 def case_not_lowered_is_a_nan_in_a_sequence():
     nan = float('nan')
     return sorted([1, 0], key=lambda at: (nan, at))

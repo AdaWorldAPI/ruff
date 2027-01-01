@@ -1286,12 +1286,14 @@ impl Slice {
                 .keys()
                 .filter(|(of, _)| *of == m)
                 .all(|(_, name)| {
-                    let own = self.methods.get(&(model.to_owned(), name.clone()));
+                    // A method and an attribute of one name hide each other.
+                    let name = name.trim_end_matches(GETTER);
+                    let mut own = [name.to_owned(), format!("{name}{GETTER}")]
+                        .into_iter()
+                        .filter_map(|name| self.methods.get(&(model.to_owned(), name)))
+                        .flatten();
                     // Every class says these of itself alone.
-                    ITS_OWN.contains(&name.trim_end_matches(GETTER))
-                        || own.is_none_or(|defs| {
-                            defs.iter().all(|def| (def.module, def.class) >= place)
-                        })
+                    ITS_OWN.contains(&name) || own.all(|def| (def.module, def.class) >= place)
                 })
         })
     }

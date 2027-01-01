@@ -221,6 +221,7 @@ case_not_lowered_is_an_import_that_may_not_happen	!UnboundLocalError
 case_not_lowered_is_an_integer_that_json_has_beyond_64_bits	9223372036854775808
 case_not_lowered_is_an_object_of_a_module_with_a_generator	True
 case_not_lowered_is_asking_whether_a_list_is_a_queue	True
+case_not_lowered_is_divmod_of_an_object	3
 case_not_lowered_is_not_caught	datetime.datetime(2024, 1, 1, 1, 0)
 case_not_lowered_is_not_replaced_by_an_exit	'replaced'
 case_not_lowered_is_sorting_many_nan	[1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5, 1.0, nan, 0.5]

@@ -684,6 +684,12 @@ class More(Model):
     // One that the shape has as well would be between.
     let unlink = "    def unlink(self):\n        return super().unlink()";
     assert_ne!(slag(unlink, "    def more(self):\n        return 1").1, 0);
+    // And so would be an attribute that has the name of a method.
+    let attribute = "    ask = 1";
+    assert_ne!(
+        slag(attribute, "    def more(self):\n        return 1").1,
+        0
+    );
 }
 
 #[test]
