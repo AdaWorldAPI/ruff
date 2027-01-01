@@ -642,6 +642,50 @@ fn super_follows_the_order_of_inheritance() {
     assert!(code.contains("call_super(") && !code.contains("fn mixin__unlink("));
 }
 
+/// A mixin that an extension names before the model stands between its definitions, which
+/// is told apart from one below them only by what has the same name.
+#[test]
+fn a_mixin_comes_between_the_definitions_of_a_model() {
+    const BASE: &str = "[boundary]\nbase = ['unlink']";
+    let slag = |mixin: &str, extension: &str| {
+        let config = config(&["shape.unlink", "shape.ask"], BASE);
+        let text = format!(
+            "
+class Mixin(Model):
+    _name = 'mixin'
+    _description = 'A mixin'
+    def _own(self):
+        return 'mixin'
+{mixin}
+class Shape(Model):
+    _name = 'shape'
+    _description = 'A shape'
+    def unlink(self):
+        return super().unlink()
+    def ask(self):
+        return self._own()
+class More(Model):
+    _name = 'shape'
+    _inherit = ['mixin', 'shape']
+{extension}
+"
+        );
+        let read = |p: &str| Ok(if p == "base.py" { text.as_str() } else { "" }.to_owned());
+        let compiled = compile(&config, &read).unwrap();
+        let slag = report::report(&config, &compiled).slag;
+        (emit::lib_rs(&config, &compiled), slag.len())
+    };
+    let (code, none) = slag("", "    def more(self):\n        return 1");
+    assert_eq!(none, 0);
+    assert!(code.contains(r#"rt::Method { model: "shape", name: "_own", f: mixin___own }"#));
+    // The extension comes before the mixin in any case.
+    let own = "    def _own(self):\n        return super()._own()";
+    assert_eq!(slag("", own).1, 0);
+    // One that the shape has as well would be between.
+    let unlink = "    def unlink(self):\n        return super().unlink()";
+    assert_ne!(slag(unlink, "    def more(self):\n        return 1").1, 0);
+}
+
 #[test]
 fn a_model_has_the_methods_it_inherits() {
     let (code, slag) = mixed("'between'", &["shape.ask"], "");

@@ -57,6 +57,7 @@ pub const NAMES: &[&str] = &[
     "dateutil.relativedelta.relativedelta",
     "dict",
     "dict.fromkeys",
+    "divmod",
     "enumerate",
     "eval",
     "filter",
@@ -1090,6 +1091,13 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 dict.insert(key, value.clone())?;
             }
             Value::dict(dict)
+        }
+        "divmod" => {
+            let (a, b) = (p.required("x")?, p.required("y")?);
+            Value::tuple(vec![
+                ops::binary(Op::FloorDiv, &a, &b)?,
+                ops::binary(Op::Mod, &a, &b)?,
+            ])
         }
         "enumerate" => {
             let inner = iter(&p.required("iterable")?)?;

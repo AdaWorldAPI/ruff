@@ -3317,6 +3317,16 @@ def case_a_class_of_floats():
     return out
 
 
+def case_divmod():
+    out = [divmod(a, b) for a, b in [(17, 5), (-17, 5), (17, -5), (7.5, 2), (-7.5, 2), (True, 2)]]
+    for a, b in [(1, 0), (1.0, 0)]:
+        try:
+            divmod(a, b)
+        except ZeroDivisionError:
+            out.append((a, b))
+    return out
+
+
 def case_repr_of_what_is_not_printed():
     return ['a\xa0b', '\u202f', '\ufeff', 'a\u200d\u200c', '\u2028', '\u20dd', '\x7f\x00', '\xad', '\ue000', '\u0378', '\U000e0001', 'e\u0301', '\u0301', 'é €😀', {'\u3000': "it's\u200b"}]
 
