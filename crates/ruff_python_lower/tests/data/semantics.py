@@ -307,6 +307,17 @@ def case_text_found_from_the_end():
     return ['añb.ñb'.rfind('b'), 'añb.ñb'.rfind('ñ'), 'añb.ñb'.find('ñ'), 'ab'.rfind('c'), 'añ'.rfind(''), ''.rfind('a')]
 
 
+def case_the_index_of_a_text():
+    line = 'ñ %(zip)s %(city)s'
+    found = [line.index('city'), line.rindex('%'), line.index(''), sorted(['city', 'zip'], key=line.index)]
+    for missing in (line.index, line.rindex):
+        try:
+            missing('state')
+        except ValueError as e:
+            found.append(str(e))
+    return found
+
+
 def remember(v):
     LOG.append(v)
     return LOG

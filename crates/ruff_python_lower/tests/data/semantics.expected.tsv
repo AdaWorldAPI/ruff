@@ -280,6 +280,7 @@ case_sum_is_compensated	[948209374.5979555, -43994.58020056962, 1.0, 0.0, 1.0, 6
 case_text_found_from_the_end	[5, 4, 1, -1, 2, -1]
 case_the_character_of_a_number	['a', '€', True, '\x00', 'chr() arg not in range(0x110000)', 'chr() arg not in range(0x110000)', 'Python int too large to convert to C int', 'Python int too large to convert to C int', '\x01']
 case_the_first_items	[[0, 1], 2, [], [], [3, 4, 5], []]
+case_the_index_of_a_text	[12, 10, 0, ['zip', 'city'], 'substring not found', 'substring not found']
 case_the_least_time_of_day_is_shown_as_a_time	['datetime.time(0, 0)', '00:00:00', 'datetime.time(0, 0)', '23:59:59.999999', 'datetime.time(23, 59, 59, 999999)']
 case_the_numbers_in_a_bytearray	['-000AB -ab A', [32, 47, 58, 97], 'a/%C3%BC %62', [120, 121], False, True, 0, (1, 2), [0, 122], True]
 case_too_many_values	!ValueError
