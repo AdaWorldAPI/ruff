@@ -127,6 +127,34 @@ fn lines(text: &str, kept: bool) -> Vec<&str> {
     out
 }
 
+/// The part of a text that `find` and its like look in, and how many characters are before
+/// it. None when it ends before it begins.
+fn between(text: &str, start: Option<Value>, end: Option<Value>) -> R<Option<(usize, &str)>> {
+    let all = text.chars().count();
+    let place = |given: Option<Value>, otherwise: usize| match given {
+        None | Some(Value::None) => Ok(otherwise),
+        Some(Value::Int(at)) if at < 0 => {
+            let back = usize::try_from(at.unsigned_abs()).unwrap_or(usize::MAX);
+            Ok(all.saturating_sub(back))
+        }
+        Some(Value::Int(at)) => Ok(usize::try_from(at).unwrap_or(usize::MAX)),
+        Some(Value::Bool(at)) => Ok(usize::from(at)),
+        Some(_) => Err(Exc::type_error(
+            "slice indices must be integers or None or have an __index__ method",
+        )),
+    };
+    let (start, end) = (place(start, 0)?, place(end, all)?.min(all));
+    if start > end {
+        return Ok(None);
+    }
+    let byte = |at: usize| {
+        text.char_indices()
+            .nth(at)
+            .map_or(text.len(), |(byte, _)| byte)
+    };
+    Ok(Some((start, &text[byte(start)..byte(end)])))
+}
+
 /// The words of a text, of which the last of `most + 1` is all that is left; from
 /// its end when `backwards`.
 fn words(text: &str, most: usize, backwards: bool) -> Vec<&str> {
@@ -594,23 +622,24 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             "isascii" => Value::Bool(s.is_ascii()),
             "find" | "rfind" | "index" | "rindex" => {
                 let part = text(&p.required("sub")?)?;
-                let at = match name {
-                    "find" | "index" => s.find(&*part),
-                    _ => s.rfind(&*part),
-                };
+                let within = between(s, p.optional("start")?, p.optional("end")?)?;
+                let at = within.and_then(|(before, s)| {
+                    let at = match name {
+                        "find" | "index" => s.find(&*part),
+                        _ => s.rfind(&*part),
+                    };
+                    at.map(|at| before + s[..at].chars().count())
+                });
                 if at.is_none() && name.ends_with("index") {
                     return Err(Exc::new("ValueError", "substring not found"));
                 }
-                let at = at.map(|at| s[..at].chars().count());
                 let at = at.map_or(Ok(-1), i64::try_from);
                 Value::Int(at.map_err(|_| Exc::not_lowered("a position"))?)
             }
             "count" => {
                 let part = text(&p.required("sub")?)?;
-                if p.optional("start")?.is_some() || p.optional("end")?.is_some() {
-                    return Err(Exc::not_lowered("count() in a part of a text"));
-                }
-                let n = s.matches(&*part).count();
+                let within = between(s, p.optional("start")?, p.optional("end")?)?;
+                let n = within.map_or(0, |(_, s)| s.matches(&*part).count());
                 Value::Int(i64::try_from(n).map_err(|_| Exc::not_lowered("count()"))?)
             }
             "isidentifier" => {

@@ -364,6 +364,20 @@ def case_views_and_what_is_no_set():
     return [sorted(one) for one in out]
 
 
+def case_find_between():
+    t = 'naïve//naïve'
+    out = [t.find('n', 1), t.find('/', -7, -4), t.find('e', 5, 6), t.find('ï', None, 3), t.rfind('n', 0, 7), t.rfind('n', 0, 8)]
+    out += [t.find('', 12), t.find('', 13), t.find('', 3, 2), t.find('n', True), t.count('n', 1), t.count('', 3, 2), t.count('', 10), t.count('ï', -99, 99), t.index('a', 2)]
+    for act in (lambda: t.index('v', 0, 3), lambda: t.find('n', 'x')):
+        try:
+            act()
+        except ValueError:
+            out.append('no value')
+        except TypeError:
+            out.append('no type')
+    return out
+
+
 def case_identity():
     t, s, f = (1, 2), frozenset('a'), lambda: 1
     u = t
