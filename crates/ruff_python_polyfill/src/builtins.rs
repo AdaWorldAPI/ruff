@@ -57,6 +57,7 @@ pub const NAMES: &[&str] = &[
     "dateutil.relativedelta.relativedelta",
     "dict",
     "dict.fromkeys",
+    "divmod",
     "enumerate",
     "eval",
     "filter",
@@ -1090,6 +1091,21 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 dict.insert(key, value.clone())?;
             }
             Value::dict(dict)
+        }
+        "divmod" => {
+            let (a, b) = (p.required("x")?, p.required("y")?);
+            // Another class has `__divmod__` for it, which nothing here asks for.
+            let of_python =
+                |v: &Value| matches!(v, Value::Int(_) | Value::Bool(_) | Value::Float(_));
+            if !of_python(&a) || !of_python(&b) {
+                return Err(Exc::not_lowered(
+                    "divmod() of what is no number of Python's",
+                ));
+            }
+            Value::tuple(vec![
+                ops::binary(Op::FloorDiv, &a, &b)?,
+                ops::binary(Op::Mod, &a, &b)?,
+            ])
         }
         "enumerate" => {
             let inner = iter(&p.required("iterable")?)?;

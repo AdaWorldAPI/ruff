@@ -901,6 +901,9 @@ pub enum Definer {
     Unknown,
 }
 
+/// What Odoo takes of the classes of a model itself, and of none that it inherits from.
+const ITS_OWN: [&str; 5] = ["_name", "_description", "_inherit", "_table", "_log_access"];
+
 /// Python's linear order of `own` and what it derives from: the line of each
 /// parent, and last the parents themselves.
 fn linear(own: &str, mut lines: Vec<Vec<String>>) -> Option<Vec<String>> {
@@ -939,6 +942,7 @@ impl Slice {
             intake: Vec::new(),
         };
         let mut base = config.slice.base.as_ref();
+        let mut between = Vec::new();
         for (layer, paths) in &config.boundary.intake {
             for path in paths {
                 let module = Module::new(path, path, read(path)?)?;
@@ -972,18 +976,25 @@ impl Slice {
                     slice.made_in.entry(model.clone()).or_insert(at);
                 }
                 let known = slice.parents.entry(model.clone()).or_default();
-                for (at, other) in inherited(&class.body).into_iter().enumerate() {
-                    // What is named before the model itself would come between
-                    // its definitions, which nothing here can say.
-                    let other = if other.as_ref() == Some(&model) {
-                        if at == 0 {
-                            continue;
-                        }
-                        None
-                    } else {
-                        other
-                    };
-                    // Of two mentions the later counts.
+                let mut others = inherited(&class.body);
+                if let Some(own) = others
+                    .iter()
+                    .position(|other| other.as_ref() == Some(&model))
+                {
+                    let later = others.split_off(own + 1);
+                    others.pop();
+                    // Of two mentions the later counts: what the model has already
+                    // stays where it is.
+                    others.retain(|other| !known.contains(other));
+                    // What is named before the model itself comes between its
+                    // definitions.
+                    for other in others.iter().flatten() {
+                        between.push((model.clone(), other.clone(), (at, c)));
+                    }
+                    known.splice(0..0, others);
+                    others = later;
+                }
+                for other in others {
                     known.retain(|known| *known != other);
                     known.push(other);
                 }
@@ -1009,6 +1020,20 @@ impl Slice {
             bail!("no module has the class {} of [slice.base]", base.class);
         }
         slice.load_classes(config)?;
+        // A definition that comes between two others of a model is as good as one
+        // below all of them when they have nothing of one name. Nothing here can say
+        // what comes of it otherwise.
+        let unclear: Vec<_> = between
+            .iter()
+            .filter(|(model, other, place)| !slice.is_apart(model, other, *place))
+            .collect();
+        for (model, other, _) in unclear {
+            for known in slice.parents.entry(model.clone()).or_default() {
+                if known.as_ref() == Some(other) {
+                    *known = None;
+                }
+            }
+        }
         Ok(slice)
     }
 
@@ -1238,6 +1263,39 @@ impl Slice {
         below.pop();
         lines.push(parents);
         linear(model, lines)
+    }
+
+    /// Whether nothing that `model` has from `other`, and from nothing else, has the
+    /// name of one of its own definitions before this place. Those of a model that the
+    /// slice did not see made are not all known.
+    fn is_apart(&self, model: &str, other: &str, place: (usize, usize)) -> bool {
+        let Some(theirs) = self.lineage(other).filter(|_| self.made.contains(model)) else {
+            return false;
+        };
+        let mut rest = BTreeSet::new();
+        for parent in self.parents[model].iter().flatten().filter(|m| *m != other) {
+            let Some(lineage) = self.lineage(parent) else {
+                return false;
+            };
+            rest.extend(lineage);
+        }
+        rest.extend(self.base.clone());
+        let mut theirs = theirs.into_iter().filter(|m| !rest.contains(m));
+        theirs.all(|m| {
+            self.methods
+                .keys()
+                .filter(|(of, _)| *of == m)
+                .all(|(_, name)| {
+                    // A method and an attribute of one name hide each other.
+                    let name = name.trim_end_matches(GETTER);
+                    let mut own = [name.to_owned(), format!("{name}{GETTER}")]
+                        .into_iter()
+                        .filter_map(|name| self.methods.get(&(model.to_owned(), name)))
+                        .flatten();
+                    // Every class says these of itself alone.
+                    ITS_OWN.contains(&name) || own.all(|def| (def.module, def.class) >= place)
+                })
+        })
     }
 
     /// The model whose definition of `method` a record of `model` has, after
