@@ -73,6 +73,7 @@ pub const NAMES: &[&str] = &[
     "replace",
     "reverse",
     "rfind",
+    "rindex",
     "rjust",
     "rpartition",
     "rsplit",
@@ -591,12 +592,15 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
                 Value::Bool(!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
             }
             "isascii" => Value::Bool(s.is_ascii()),
-            "find" | "rfind" => {
+            "find" | "rfind" | "index" | "rindex" => {
                 let part = text(&p.required("sub")?)?;
                 let at = match name {
-                    "find" => s.find(&*part),
+                    "find" | "index" => s.find(&*part),
                     _ => s.rfind(&*part),
                 };
+                if at.is_none() && name.ends_with("index") {
+                    return Err(Exc::new("ValueError", "substring not found"));
+                }
                 let at = at.map(|at| s[..at].chars().count());
                 let at = at.map_or(Ok(-1), i64::try_from);
                 Value::Int(at.map_err(|_| Exc::not_lowered("a position"))?)

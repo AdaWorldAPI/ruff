@@ -194,8 +194,9 @@ pub fn method(ctx: &Ctx, text: &Rc<str>, name: &'static str, mut args: Args) -> 
         }
         // What only reads the text, or cuts it where nothing is escaped.
         "strip" | "lstrip" | "rstrip" | "lower" | "upper" | "split" | "rsplit" | "splitlines"
-        | "partition" | "rpartition" | "startswith" | "endswith" | "find" | "rfind" | "count"
-        | "isdigit" | "isspace" | "isalpha" | "isalnum" | "removeprefix" | "removesuffix" => {
+        | "partition" | "rpartition" | "startswith" | "endswith" | "find" | "rfind" | "index"
+        | "rindex" | "count" | "isdigit" | "isspace" | "isalpha" | "isalnum" | "removeprefix"
+        | "removesuffix" => {
             let odd = |value: &Value| match value {
                 Value::Str(given) => escape_text(given) != **given,
                 Value::Markup(_) | Value::None | Value::Int(_) | Value::Bool(_) => false,
