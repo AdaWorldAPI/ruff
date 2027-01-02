@@ -258,7 +258,9 @@ fn in_view(view: &Value, item: &Value) -> R<bool> {
         (Value::View(d, Part::Items), Value::Tuple(pair)) => match &**pair {
             [key, value] => {
                 let key = Key::new(key.clone())?;
-                Ok(d.borrow().map.get(&key).is_some_and(|own| own.py_eq(value)))
+                // To compare may run `__eq__`, which may change the dictionary.
+                let own = d.borrow().map.get(&key).cloned();
+                Ok(own.is_some_and(|own| own.py_eq(value)))
             }
             _ => Ok(false),
         },
