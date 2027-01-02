@@ -147,6 +147,7 @@ pub const NAMES: &[&str] = &[
     "operator.ne",
     "operator.or_",
     "operator.sub",
+    "ord",
     "range",
     "re.compile",
     "re.escape",
@@ -1153,6 +1154,31 @@ fn answer(ctx: &Ctx, name: &'static str, args: Args) -> R {
                 dict.insert(key, value.clone())?;
             }
             Value::dict(dict)
+        }
+        "ord" => {
+            let one = p
+                .positional_only()
+                .ok_or_else(|| Exc::type_error("ord() takes exactly one argument (0 given)"))?;
+            let (at, length) = match &one {
+                Value::Str(text) | Value::Markup(text) => {
+                    (text.chars().next().map(u32::from), text.chars().count())
+                }
+                Value::Bytes(bytes) => (bytes.first().map(|b| u32::from(*b)), bytes.len()),
+                _ => {
+                    return Err(Exc::type_error(format!(
+                        "ord() expected string of length 1, but {} found",
+                        one.type_name()
+                    )));
+                }
+            };
+            match at {
+                Some(at) if length == 1 => Value::Int(i64::from(at)),
+                _ => {
+                    return Err(Exc::type_error(format!(
+                        "ord() expected a character, but string of length {length} found"
+                    )));
+                }
+            }
         }
         "divmod" => {
             let (a, b) = (p.required("x")?, p.required("y")?);
