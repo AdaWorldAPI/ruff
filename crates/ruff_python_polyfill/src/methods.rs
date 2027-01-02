@@ -18,6 +18,7 @@ pub const NAMES: &[&str] = &[
     "clear",
     "copy",
     "count",
+    "critical",
     "date",
     "debug",
     "decode",
@@ -27,6 +28,8 @@ pub const NAMES: &[&str] = &[
     "end",
     "endswith",
     "enter_context",
+    "error",
+    "exception",
     "extend",
     "find",
     "findall",
@@ -822,7 +825,12 @@ pub fn call(ctx: &Ctx, value: &Value, name: &'static str, args: Args) -> R {
             p.required("level")?;
             Value::Bool(false)
         }
-        Value::Logger if matches!(name, "debug" | "info" | "warning") => {
+        Value::Logger
+            if matches!(
+                name,
+                "critical" | "debug" | "error" | "exception" | "info" | "warning"
+            ) =>
+        {
             p.varargs();
             p.kwargs()?;
             Value::None
