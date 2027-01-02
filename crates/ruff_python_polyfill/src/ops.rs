@@ -248,6 +248,37 @@ fn as_set(value: &Value) -> R<Option<Set>> {
     }
 }
 
+/// `a op b` where one is a view of keys or items and the other is no set: Python goes
+/// through that one as through any iterable.
+fn view_op(op: Op, a: &Value, b: &Value) -> R<Option<Value>> {
+    let is_view = |v: &Value| matches!(v, Value::View(_, Part::Keys | Part::Items));
+    let is_plain = |v: &Value| matches!(v, Value::List(_) | Value::Tuple(_) | Value::Dict(_));
+    let (view, other) = match (is_view(a), is_view(b)) {
+        (true, _) if is_plain(b) => (a, b),
+        (_, true) if is_plain(a) => (b, a),
+        _ => return Ok(None),
+    };
+    let items = crate::iter(other)?.collect()?;
+    let out = match op {
+        Op::BitAnd => {
+            let (own, mut both) = (Set::collect(crate::iter(view)?.collect()?)?, Vec::new());
+            for item in items {
+                if own.has(&Key::new(item.clone())?) {
+                    both.push(item);
+                }
+            }
+            Set::collect(both)?
+        }
+        Op::BitOr | Op::Sub => {
+            let own = |v: &Value| Set::collect(crate::iter(v)?.collect()?);
+            set_op(op, &own(a)?, &own(b)?, false).ok_or_else(|| unsupported(op, a, b))?
+        }
+        Op::BitXor => return Err(Exc::not_lowered("^ of a view and what is no set")),
+        _ => return Ok(None),
+    };
+    Ok(Some(Value::Set(Rc::new(std::cell::RefCell::new(out)))))
+}
+
 fn is_counter(factory: &Value) -> bool {
     matches!(factory, Value::Builtin("collections.Counter"))
 }
@@ -343,6 +374,9 @@ pub fn binary(op: Op, a: &Value, b: &Value) -> R {
         return Ok(out);
     }
     if let Some(out) = crate::domain::binary(op, a, b)? {
+        return Ok(out);
+    }
+    if let Some(out) = view_op(op, a, b)? {
         return Ok(out);
     }
     match (op, a, b) {

@@ -357,6 +357,27 @@ def case_views_and_sets_compare():
     return [d.keys() == e.keys(), d.items() == e.items(), d.keys() == {'x', 'y'}, {'x'} == d.keys(), {'x': 1}.items() == {('x', 1): 0}.keys(), d.values() == d.values(), d.keys() == ['x', 'y'], d.keys() != e.keys()]
 
 
+def case_views_and_what_is_no_set():
+    d = {'x': 1, 'y': 2, 'z': 3}
+    out = [d.keys() & ['z', 'x', 'q'], ['y', 'y'] & d.keys(), d.keys() & (), d.items() & [('x', 1), ('y', 3)], d.keys() & {'x': 0}]
+    out += [d.keys() - ['x'], ['x', 'w'] - d.keys(), d.keys() | ('w',)]
+    return [sorted(one) for one in out]
+
+
+def case_find_between():
+    t = 'naïve//naïve'
+    out = [t.find('n', 1), t.find('/', -7, -4), t.find('e', 5, 6), t.find('ï', None, 3), t.rfind('n', 0, 7), t.rfind('n', 0, 8)]
+    out += [t.find('', 12), t.find('', 13), t.find('', 3, 2), t.find('n', True), t.count('n', 1), t.count('', 3, 2), t.count('', 10), t.count('ï', -99, 99), t.index('a', 2)]
+    for act in (lambda: t.index('v', 0, 3), lambda: t.find('n', 'x')):
+        try:
+            act()
+        except ValueError:
+            out.append('no value')
+        except TypeError:
+            out.append('no type')
+    return out
+
+
 def case_identity():
     t, s, f = (1, 2), frozenset('a'), lambda: 1
     u = t
