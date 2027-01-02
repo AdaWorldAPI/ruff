@@ -153,6 +153,7 @@ case_identifiers	[[True, False, True, False, True], [True, True, False, False, T
 case_identity	[True, False, True, True, True, True, False]
 case_import_before_what_is_around	[True, 'outer']
 case_import_of_another_function	[datetime.date(2024, 1, 1), [1, 2]]
+case_import_within_a_statement	[[True, True, False], False, []]
 case_imports_of_its_own	[datetime.date(2024, 1, 2), datetime.date(9999, 12, 31)]
 case_int_of_another_base	[35, -255, 511, 5, 12, 397, 38, "invalid literal for int() with base 8: '9'", "invalid literal for int() with base 36: ''", "invalid literal for int() with base 36: '-'", "invalid literal for int() with base 36: '1 2'", 'int() base must be >= 2 and <= 36, or 0', "invalid literal for int() with base 36: 'é'", "int() can't convert non-string with explicit base"]
 case_integer_edges	[False, True, True, [9007199254740992.0, 9007199254740993], 'i', 'i', 'ab', [], (1, 1), 'x', 1000, -7, 10.5]
@@ -220,6 +221,7 @@ case_not_lowered_is_a_tuple_with_names_that_is_replaced	Pair(a=3, b=2)
 case_not_lowered_is_a_zero_of_json_with_a_sign	[0]
 case_not_lowered_is_an_error	'n=1'
 case_not_lowered_is_an_import_for_what_is_around	True
+case_not_lowered_is_an_import_read_by_another_branch	!UnboundLocalError
 case_not_lowered_is_an_import_that_may_not_happen	!UnboundLocalError
 case_not_lowered_is_an_integer_that_json_has_beyond_64_bits	9223372036854775808
 case_not_lowered_is_an_object_of_a_module_with_a_generator	True

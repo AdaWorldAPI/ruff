@@ -2377,6 +2377,29 @@ def case_not_lowered_is_an_import_that_may_not_happen():
     return leap(2024)
 
 
+def import_within(given):
+    if isinstance(given, int):
+        from calendar import isleap as leap
+        return [leap(year) for year in (given, given + 4)] + [(lambda: leap(given + 1))()]
+    for part in given:
+        from calendar import isleap
+        given = isleap(part)
+    return given
+
+
+def case_import_within_a_statement():
+    return [import_within(2024), import_within([2023, 2100]), import_within([])]
+
+
+def case_not_lowered_is_an_import_read_by_another_branch():
+    if LIMITS['low'] > 1:
+        from calendar import isleap as leap
+        found = leap(2024)
+    else:
+        found = leap(2023)
+    return found
+
+
 ORDER = re.compile(r'''
     ^
     (\s*                              # a part, ( or [ in a comment
