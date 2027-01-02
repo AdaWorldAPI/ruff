@@ -248,6 +248,26 @@ fn as_set(value: &Value) -> R<Option<Set>> {
     }
 }
 
+/// `item in view`, for a view of keys or items.
+fn in_view(view: &Value, item: &Value) -> R<bool> {
+    match (view, item) {
+        (Value::View(d, Part::Keys), key) => {
+            let key = Key::new(key.clone())?;
+            Ok(d.borrow().map.contains_key(&key))
+        }
+        (Value::View(d, Part::Items), Value::Tuple(pair)) => match &**pair {
+            [key, value] => {
+                let key = Key::new(key.clone())?;
+                // To compare may run `__eq__`, which may change the dictionary.
+                let own = d.borrow().map.get(&key).cloned();
+                Ok(own.is_some_and(|own| own.py_eq(value)))
+            }
+            _ => Ok(false),
+        },
+        _ => Ok(false),
+    }
+}
+
 /// `a op b` where one is a view of keys or items and the other is no set: Python goes
 /// through that one as through any iterable.
 fn view_op(op: Op, a: &Value, b: &Value) -> R<Option<Value>> {
@@ -261,9 +281,10 @@ fn view_op(op: Op, a: &Value, b: &Value) -> R<Option<Value>> {
     let items = crate::iter(other)?.collect()?;
     let out = match op {
         Op::BitAnd => {
-            let (own, mut both) = (Set::collect(crate::iter(view)?.collect()?)?, Vec::new());
+            // What is in the view is looked up in it: a value there need not be hashable.
+            let mut both = Vec::new();
             for item in items {
-                if own.has(&Key::new(item.clone())?) {
+                if in_view(view, &item)? {
                     both.push(item);
                 }
             }
