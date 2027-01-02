@@ -361,6 +361,7 @@ def case_views_and_what_is_no_set():
     d = {'x': 1, 'y': 2, 'z': 3}
     out = [d.keys() & ['z', 'x', 'q'], ['y', 'y'] & d.keys(), d.keys() & (), d.items() & [('x', 1), ('y', 3)], d.keys() & {'x': 0}]
     out += [d.keys() - ['x'], ['x', 'w'] - d.keys(), d.keys() | ('w',)]
+    out += [{'bad': [], 'good': 1}.items() & [('good', 1), 'x', ('good', 2), (1, 2, 3)]]
     return [sorted(one) for one in out]
 
 
