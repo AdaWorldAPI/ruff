@@ -365,6 +365,22 @@ def case_views_and_what_is_no_set():
     return [sorted(one) for one in out]
 
 
+def case_a_group_that_took_part():
+    named = re.compile(r"""(?P<minus>-)?(?P<open>[(])? [0-9]{2} (?(open)[)]) (?(minus)-|x)""", re.VERBOSE)
+    texts = ['12x', '(12)x', '(12x', '12)x', '-12-', '-(12)-', '-12x', '12-', 'open']
+    return [[bool(named.fullmatch(t)) for t in texts], [bool(re.match(r'(a)?b(?(1)c)$', t)) for t in ('b', 'abc', 'ab', 'bc', 'babc')], bool(re.match(r'[(?(]+$', '(?('))]
+
+
+def case_ord():
+    out = [ord('A'), ord('é'), ord('😀'), ord(b'z'), [ord(n) - 48 for n in '0Z9']]
+    for wrong in ('', 'ab', 1, b''):
+        try:
+            out.append(ord(wrong))
+        except TypeError:
+            out.append('no type')
+    return out
+
+
 def case_find_between():
     t = 'naïve//naïve'
     out = [t.find('n', 1), t.find('/', -7, -4), t.find('e', 5, 6), t.find('ï', None, 3), t.rfind('n', 0, 7), t.rfind('n', 0, 8)]

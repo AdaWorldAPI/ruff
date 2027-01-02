@@ -144,6 +144,17 @@ fn translated(pattern: &str) -> String {
                 class = false;
                 out.push(']');
             }
+            // Whether a group took part: `(?(name)` is a pattern of its own for the other.
+            '(' if !class && chars.clone().take(2).eq("?(".chars()) => {
+                out.push_str("(?(");
+                let group: String = chars.by_ref().skip(2).take_while(|c| *c != ')').collect();
+                if group.bytes().all(|c| c.is_ascii_digit()) {
+                    out.push_str(&group);
+                } else {
+                    out.extend(["<", group.as_str(), ">"]);
+                }
+                out.push(')');
+            }
             // Also before the newline that ends the text.
             '$' if !class => out.push_str(r"(?=\n?\z)"),
             c => out.push(c),
