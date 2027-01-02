@@ -37,10 +37,12 @@ impl Scope {
         }
         // Where only the rest of its block reads what such an import binds, no
         // read is without it. Elsewhere it is for the run to say.
-        for (name, read) in std::mem::take(&mut scope.within) {
-            if Reads::of(&name, body) != read {
-                scope.bound.insert(name);
-            }
+        let within = std::mem::take(&mut scope.within);
+        if !within.is_empty() {
+            let mut all = Reads::default();
+            all.visit_body(body);
+            let elsewhere = within.into_iter().filter(|(name, n)| all.of(name) != *n);
+            scope.bound.extend(elsewhere.map(|(name, _)| name));
         }
         scope.settle();
         let bound = std::mem::take(&mut scope.imports);
@@ -128,27 +130,22 @@ impl Scope {
     }
 }
 
-/// How often statements read a name, those of functions within them too.
-struct Reads<'n> {
-    name: &'n str,
-    times: usize,
-}
+/// How often statements read each name, those of functions within them too.
+#[derive(Default)]
+struct Reads<'a>(std::collections::HashMap<&'a str, usize>);
 
 impl Reads<'_> {
-    fn of(name: &str, body: &[Stmt]) -> usize {
-        let mut reads = Reads { name, times: 0 };
-        reads.visit_body(body);
-        reads.times
+    fn of(&self, name: &str) -> usize {
+        self.0.get(name).copied().unwrap_or_default()
     }
 }
 
-impl<'a> Visitor<'a> for Reads<'_> {
+impl<'a> Visitor<'a> for Reads<'a> {
     fn visit_expr(&mut self, expr: &'a Expr) {
         if let Expr::Name(n) = expr
             && n.ctx == ExprContext::Load
-            && n.id == self.name
         {
-            self.times += 1;
+            *self.0.entry(n.id.as_str()).or_default() += 1;
         }
         walk_expr(self, expr);
     }
@@ -156,14 +153,20 @@ impl<'a> Visitor<'a> for Reads<'_> {
 
 impl<'a> Visitor<'a> for Scope {
     fn visit_body(&mut self, body: &'a [Stmt]) {
-        for (at, stmt) in body.iter().enumerate() {
-            if let Stmt::ImportFrom(from) = stmt {
-                for alias in &from.names {
-                    let local = alias.asname.as_ref().unwrap_or(&alias.name);
-                    let read = Reads::of(local, &body[at + 1..]);
-                    self.within.insert(local.to_string(), read);
+        if body.iter().any(Stmt::is_import_from_stmt) {
+            // From the end, for what counts is what comes after each.
+            let mut after = Reads::default();
+            for stmt in body.iter().rev() {
+                if let Stmt::ImportFrom(from) = stmt {
+                    for alias in &from.names {
+                        let local = alias.asname.as_ref().unwrap_or(&alias.name);
+                        self.within.insert(local.to_string(), after.of(local));
+                    }
                 }
+                after.visit_stmt(stmt);
             }
+        }
+        for stmt in body {
             self.visit_stmt(stmt);
         }
     }
