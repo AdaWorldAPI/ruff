@@ -1466,7 +1466,8 @@ def case_set_intersection():
 
 
 def case_logging_returns_nothing():
-    return [_logger.info('a %s', 1), _logger.warning('b', exc_info=False), __name__]
+    told = [_logger.error('c %s', 2), _logger.exception('d'), _logger.critical('e')]
+    return [_logger.info('a %s', 1), _logger.warning('b', exc_info=False), __name__, told]
 
 
 def flattened(items):
