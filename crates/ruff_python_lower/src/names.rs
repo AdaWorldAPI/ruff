@@ -23,6 +23,9 @@ pub(crate) struct Scope {
     /// What only the imports of a function bind, by qualified base and name:
     /// the level, the module and the name there.
     pub imports: std::collections::BTreeMap<String, (u32, Option<String>, String)>,
+    /// How often the rest of its block reads what an import within another
+    /// statement binds.
+    within: std::collections::BTreeMap<String, usize>,
 }
 
 impl Scope {
@@ -31,6 +34,13 @@ impl Scope {
         scope.parameters(parameters);
         for stmt in body {
             scope.visit_stmt(stmt);
+        }
+        // Where only the rest of its block reads what such an import binds, no
+        // read is without it. Elsewhere it is for the run to say.
+        for (name, read) in std::mem::take(&mut scope.within) {
+            if Reads::of(&name, body) != read {
+                scope.bound.insert(name);
+            }
         }
         scope.settle();
         let bound = std::mem::take(&mut scope.imports);
@@ -45,6 +55,9 @@ impl Scope {
     pub(crate) fn statement(stmt: &Stmt) -> Self {
         let mut scope = Self::default();
         scope.visit_stmt(stmt);
+        scope
+            .bound
+            .extend(std::mem::take(&mut scope.within).into_keys());
         scope.settle();
         scope
     }
@@ -115,7 +128,46 @@ impl Scope {
     }
 }
 
+/// How often statements read a name, those of functions within them too.
+struct Reads<'n> {
+    name: &'n str,
+    times: usize,
+}
+
+impl Reads<'_> {
+    fn of(name: &str, body: &[Stmt]) -> usize {
+        let mut reads = Reads { name, times: 0 };
+        reads.visit_body(body);
+        reads.times
+    }
+}
+
+impl<'a> Visitor<'a> for Reads<'_> {
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        if let Expr::Name(n) = expr
+            && n.ctx == ExprContext::Load
+            && n.id == self.name
+        {
+            self.times += 1;
+        }
+        walk_expr(self, expr);
+    }
+}
+
 impl<'a> Visitor<'a> for Scope {
+    fn visit_body(&mut self, body: &'a [Stmt]) {
+        for (at, stmt) in body.iter().enumerate() {
+            if let Stmt::ImportFrom(from) = stmt {
+                for alias in &from.names {
+                    let local = alias.asname.as_ref().unwrap_or(&alias.name);
+                    let read = Reads::of(local, &body[at + 1..]);
+                    self.within.insert(local.to_string(), read);
+                }
+            }
+            self.visit_stmt(stmt);
+        }
+    }
+
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         self.depth += 1;
         match stmt {
@@ -128,16 +180,23 @@ impl<'a> Visitor<'a> for Scope {
                 }
                 self.nested(&Self::function(&f.parameters, &f.body));
             }
+            // What the body of a class imports is not read by its methods.
+            Stmt::ClassDef(_) => {
+                let around = std::mem::take(&mut self.within);
+                walk_stmt(self, stmt);
+                let own = std::mem::replace(&mut self.within, around);
+                self.bound.extend(own.into_keys());
+            }
             Stmt::ImportFrom(from) => {
                 for alias in &from.names {
                     let local = alias.asname.as_ref().unwrap_or(&alias.name).to_string();
                     let module = from.module.as_ref().map(ToString::to_string);
                     let own = (from.level, module, alias.name.to_string());
-                    // Two imports of one name, one within another statement and
-                    // one after a use of the name leave it to the run.
+                    // Two imports of one name and one after a use of the name
+                    // leave it to the run.
                     let used = self.used.contains(&local) || self.captured.contains(&local);
                     let again = self.imports.insert(local.clone(), own).is_some();
-                    if used || again || self.depth > 1 {
+                    if used || again || self.depth > 1 && !self.within.contains_key(&local) {
                         self.bound.insert(local);
                     }
                 }
